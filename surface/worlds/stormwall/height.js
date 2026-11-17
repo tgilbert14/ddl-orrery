@@ -1,0 +1,126 @@
+// Stormwall: the ground, as plain JavaScript functions of (x, z) in metres.
+// This is the reference: tsl-material.js carries the same maths in the same order, and the look test
+// checks the two against each other at 64 points (see stormwall-look/main.js).
+//
+// The plain is dark layered stone. A slow surface (three octaves of value noise, a few metres over
+// hundreds) is cut into terraces: flat treads stepG.step metres apart, joined by risers G.riserW
+// metres wide whatever the slope (so a gentle slope gives broad treads and a steeper one narrow
+// ones). Each tread carries a few centimetres of relief; water lies on a tread wherever that relief
+// is below the tread's own level (tread height + the ground variant's water level), so every pool is
+// flat and has a level per basin. One rare taller ledge stands behind the standing point.
+// Cracks are level lines of a noise stretched along the bedding (two families: long major cracks,
+// short minor ones), measured in metres; they are shading only, never geometry.
+//
+// Function order (kept identical in tsl-material.js):
+//   hash2 -> vnoise -> vnoiseD -> base -> ledge -> ground -> crackFamily -> cracks -> river
+
+import { G, DEG } from './params.js';
+
+const CX = Math.cos(G.crackDeg * DEG), CZ = Math.sin(G.crackDeg * DEG);
+
+// Integer hash of a lattice point -> [0, 1); 32-bit maths, bit-identical in JS, GLSL and WGSL.
+export function hash2(ix, iy) {
+  let h = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return (h >>> 8) / 16777216;
+}
+
+export function vnoise(x, y) {
+  const fx0 = Math.floor(x), fy0 = Math.floor(y);
+  const ix = fx0 | 0, iy = fy0 | 0;
+  const fx = x - fx0, fy = y - fy0;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const a = hash2(ix, iy), b = hash2(ix + 1, iy);
+  const c = hash2(ix, iy + 1), d = hash2(ix + 1, iy + 1);
+  const ab = a + (b - a) * ux, cd = c + (d - c) * ux;
+  return (ab + (cd - ab) * uy) * 2 - 1;
+}
+
+export function vnoiseD(x, y) {
+  const fx0 = Math.floor(x), fy0 = Math.floor(y);
+  const ix = fx0 | 0, iy = fy0 | 0;
+  const fx = x - fx0, fy = y - fy0;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const dux = 6 * fx * (1 - fx), duy = 6 * fy * (1 - fy);
+  const a = hash2(ix, iy), b = hash2(ix + 1, iy);
+  const c = hash2(ix, iy + 1), d = hash2(ix + 1, iy + 1);
+  const ab = a + (b - a) * ux, cd = c + (d - c) * ux;
+  return [
+    (ab + (cd - ab) * uy) * 2 - 1,
+    2 * dux * ((b - a) + ((d - c) - (b - a)) * uy),
+    2 * duy * (cd - ab),
+  ];
+}
+
+// the slow surface the terraces are cut from, with its gradient: [b, db/dx, db/dz]
+export function base(x, z) {
+  let b = 0, bx = 0, bz = 0;
+  for (let i = 0; i < G.baseF.length; i++) {
+    const f = G.baseF[i], o = G.baseO[i];
+    const n = vnoiseD(x * f + o, z * f - o);
+    b += G.baseA[i] * n[0]; bx += G.baseA[i] * f * n[1]; bz += G.baseA[i] * f * n[2];
+  }
+  return [b, bx, bz];
+}
+
+// the ledge: a raised slab with a ragged edge (0 off it, G.ledge.h on its top)
+export function ledge(x, z) {
+  const L = G.ledge;
+  const d = Math.hypot(x - L.x, z - L.z) + L.warpA * vnoise(x * L.warpF + 4.1, z * L.warpF - 2.7)
+    + L.warpA * 0.35 * vnoise(x * L.warpF * 3.3 - 8.2, z * L.warpF * 3.3 + 1.9);
+  const t = Math.min(Math.max((L.r + L.edge - d) / (2 * L.edge), 0), 1);
+  return L.h * t * t * (3 - 2 * t);
+}
+
+// The ground: [height, water level here (-1e4 where none can lie), tread index].
+// wl is the ground variant's water level above each tread (m); rw the riser width (the shaders
+// widen it to about a pixel far off, so a riser never draws a sawtooth across the grid).
+export function ground(x, z, wl, rw = G.riserW) {
+  const b = base(x, z);
+  const tw = vnoiseD(x * G.treadWarpF + 9.3, z * G.treadWarpF + 2.6);
+  const bb = b[0] + G.treadWarpA * tw[0];
+  const t = bb / G.step;
+  const k = Math.floor(t);
+  const f = t - k;
+  const g = Math.hypot(b[1] + G.treadWarpA * G.treadWarpF * tw[1], b[2] + G.treadWarpA * G.treadWarpF * tw[2]) + 1e-4;
+  const rf = Math.min(Math.max((rw * g) / G.step, 0.004), 0.6);
+  const u = Math.min(Math.max((f - (1 - rf)) / rf, 0), 1);
+  const rise = u * u * (3 - 2 * u);
+  const micro = G.microA[0] * vnoise(x * G.microF[0] - 3.7, z * G.microF[0] + 5.1)
+    + G.microA[1] * vnoise(x * G.microF[1] + 7.7, z * G.microF[1] - 1.3);
+  const lg = ledge(x, z);
+  const h = G.step * (k + rise) + micro + lg;
+  const W = lg > 0.02 ? -1e4 : G.step * k + wl;
+  return [h, W, k];
+}
+export const height = (x, z, wl) => ground(x, z, wl)[0];
+// what a walker stands on: stone or the water's surface
+export const surface = (x, z, wl) => { const g = ground(x, z, wl); return Math.max(g[0], g[1]); };
+
+// One family of cracks: the level line n = 0 of a noise stretched along the bedding, as a distance
+// in metres (|n| / |grad n|).
+export function crackFamily(x, z, F) {
+  const a = x * CX + z * CZ;
+  const c = -x * CZ + z * CX + F.warp * vnoise(a / F.warpL + 5.5, (-x * CZ + z * CX) / F.warpL - 2.5);
+  const nd = vnoiseD(a / F.along + F.seed, c / F.across + F.seed * 1.7);
+  const gm = Math.max(Math.hypot(nd[1] / F.along, nd[2] / F.across), 1e-3);
+  return Math.abs(nd[0]) / gm;
+}
+// distance to the nearest major and minor crack (m)
+export function cracks(x, z) {
+  return [crackFamily(x, z, G.crack1), crackFamily(x, z, G.crack2)];
+}
+
+// The river of sparks: a band that winds from the wall toward the standing point and past it.
+// R: { o: [x, z] a point on its centre line, d: [x, z] unit direction toward the wall, amp, wl, ph,
+// w0 (half width at o), grow (m over which the width doubles toward the wall) }. Returns 0..1.
+export function river(x, z, R) {
+  const px = x - R.o[0], pz = z - R.o[1];
+  const a = px * R.d[0] + pz * R.d[1];
+  const lat = -px * R.d[1] + pz * R.d[0];
+  const c = R.amp * Math.sin(a / R.wl + R.ph) + R.amp * 0.4 * Math.sin(a / (R.wl * 0.37) + 1.3);
+  const w = R.w0 * (1 + Math.max(a, 0) / R.grow);
+  const q = (lat - c) / w;
+  return Math.exp(-q * q);
+}
