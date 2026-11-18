@@ -16,7 +16,7 @@
 //   hash2 -> vnoise -> vnoiseD -> ledge -> mesa -> warpQ -> voro1 -> voro2 -> openness -> floeLevel ->
 //   ridgeClear -> edgeInfo -> iceGround -> ground -> river
 
-import { G, ICE, DEG, POSES } from './params.js';
+import { G, ICE, DEG, POSES, FORE } from './params.js';
 
 const OPEN = [Math.cos(ICE.open.deg * DEG), Math.sin(ICE.open.deg * DEG)];
 const sstep = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
@@ -145,6 +145,8 @@ export function ridgeClear(x, z) {
   const t = Math.min(Math.max(((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz), 0), 1);
   return sstep(ICE.ridgeClear[0], ICE.ridgeClear[1], Math.hypot(x - ax - vx * t, z - az - vz * t));
 }
+// (round eight) the ridges' sails grow out in the middle distance (1 near, 1.7 beyond about 110 m)
+export function ridgeGrow(x, z) { return 1 + 0.7 * sstep(45, 110, Math.hypot(x, z)); }
 // (round six) a smooth maximum: max(a, b) with the crease rounded over k (where a pile's blocks meet
 // each other or the snow, a crease narrower than the mesh's cells drew a saw along it)
 export function smax(a, b, k) {
@@ -224,7 +226,8 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
   } else if (kind === 3) {
     // a pressure ridge: a low sail of broken slabs and plates over the edge, drifted over
     const cf = ridgeClear(x, z);
-    const H = (I.ridgeH[0] + (I.ridgeH[1] - I.ridgeH[0]) * hq) * (0.5 + 0.5 * sstep(-0.6, 0.6, vnoise(s / 13 + hq * 7, 9.1))) * cf;
+    // (round eight: the sail grows out in the middle distance, so the ridges there are not small)
+    const H = (I.ridgeH[0] + (I.ridgeH[1] - I.ridgeH[0]) * hq) * (0.5 + 0.5 * sstep(-0.6, 0.6, vnoise(s / 13 + hq * 7, 9.1))) * cf * ridgeGrow(x, z);
     const wr = H * I.ridgeW + 0.6;
     const env = H * Math.pow(Math.max(1 - u / wr, 0), 0.85);
     if (env > 0) {
@@ -234,7 +237,8 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
       // tilt across makes a plate on edge or leaning, a ramp up to a broken crest and a drop to the next.
       // No rounding. The drift (below) buries most of each plate, so only crests and a few faces show
       // (the plates lean less where the pile is low: at its foot and where it ends, a full tilt drew spikes)
-      const tk = env / (env + 0.35);
+      // (round eight: where the ridge ends by the visitor its plates stand on edge, less drifted)
+      const tk = env / (env + 0.35) * (1 + 0.6 * (1 - cf));
       const lat = (sc, rot, s0) => {
         const cr = Math.cos(rot), sr = Math.sin(rot);
         const bu0 = (s * cr - d * sr) / (I.block[0] * sc), bv = (s * sr + d * cr) / (I.block[1] * sc);
@@ -274,10 +278,13 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
       const dw = (nx * WIND[0] + ny * WIND[1]) / nl;
       const ue = d * dw < 0 ? u / (wr * (1 + I.ridgeRamp * Math.abs(dw))) : u / wr;
       const envS = H * Math.max(1 - ue * ue, 0);
-      const fill = envS * (I.ridgeFill[0] + I.ridgeFill[1] * (0.6 * Math.sin(s * 0.43 + hq * 11) + 0.4 * Math.sin(s * 1.37 + d * 0.9 + hq * 5)));
-      // (far off, where the plates turn over more than about half their size, the pile is drawn as its
-      // drift and a little more: single plates drew needles there)
-      bt = bt + (fill * 1.25 - bt) * sstep(0.25, 0.7, tw);
+      const fill = envS * (I.ridgeFill[0] + I.ridgeFill[1] * (0.6 * Math.sin(s * 0.43 + hq * 11) + 0.4 * Math.sin(s * 1.37 + d * 0.9 + hq * 5))) * (0.55 + 0.45 * cf);
+      // (far off, where plates would turn over more than about half their size, the pile is drawn as its
+      // drift and a little more: single plates drew needles there. Round eight: its crest broken along its
+      // length in blocks a couple of metres long, each leaning, so the far skyline is jagged, not a hump)
+      const jb = s / 2.3 + hq * 17, ji = Math.floor(jb), jf = jb - ji;
+      const jag = 0.45 + 0.9 * hash2(ji | 0, 23) * (0.55 + 0.45 * (1 - jf));
+      bt = bt + (fill * 1.25 * jag - bt) * sstep(0.25, 0.7, tw);
       // (nb < 1: the ground grid under the ridge mesh carries only the drift)
       bt *= nb;
       ridge = sstep(0.0, 0.08, bt - fill);
@@ -313,12 +320,76 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
   return [h, W, ridge, thin];
 }
 
+// (round eight) the distance to a polyline pts: [signed distance (m, positive to the right of the line's
+// direction seen from above with x forward and z right... the sign of e x p), s (m along it)]
+export function polyline(pts, x, z) {
+  let best = 1e18, sd = 0, sb = 0, acc = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const ax = pts[i][0], az = pts[i][1], ex = pts[i + 1][0] - ax, ez = pts[i + 1][1] - az;
+    const L = Math.hypot(ex, ez);
+    const t = Math.min(Math.max(((x - ax) * ex + (z - az) * ez) / (L * L), 0), 1);
+    const px = x - ax - ex * t, pz = z - az - ez * t, dd = px * px + pz * pz;
+    if (dd < best) { best = dd; sd = (ex * (z - az) - ez * (x - ax)) < 0 ? -1 : 1; sb = acc + t * L; }
+    acc += L;
+  }
+  return [Math.sqrt(best) * sd, sb];
+}
+// a fragment of ice half drifted in, for the cell (ci, cj): its height at (x, z) (0 off it)
+function fragAt(x, z, ci, cj) {
+  const F = FORE.frag;
+  const h1 = hash2(ci + 313, cj - 71);
+  if (h1 > F.p) return 0;
+  const h2 = hash2(ci - 17, cj + 29), h3 = hash2(ci + 5, cj + 433), h4 = fract(h2 * 67), h5 = fract(h3 * 41);
+  const cx = (ci + 0.25 + 0.5 * h2) * F.cell, cz = (cj + 0.25 + 0.5 * h3) * F.cell;
+  const rc = Math.hypot(cx, cz);
+  if (rc < F.r[0] || rc > F.r[1] || cx < 2) return 0;
+  if (Math.abs(polyline(FORE.seam.pts, cx, cz)[0]) < 1.8) return 0;
+  const a = F.size[0] + (F.size[1] - F.size[0]) * h4, b = a * (0.5 + 0.4 * h5), H = F.h[0] + (F.h[1] - F.h[0]) * (h1 / F.p);
+  const th = h4 * 6.2832, c = Math.cos(th), s = Math.sin(th);
+  const lx = x - cx, lz = z - cz, lu = lx * c + lz * s, lv = -lx * s + lz * c;
+  const e = Math.max(Math.abs(lu) / a, Math.abs(lv) / b) + 0.18 * (lu * lu / (a * a) + lv * lv / (b * b));
+  const blk = (H + 0.35 * H * (lu / a) * (h5 * 2 - 1)) * (1 - sstep(0.8, 1.05, e));
+  // half drifted in: a collar of snow about it, and a tail in its lee
+  const al = lx * WIND[0] + lz * WIND[1], ac = -lx * WIND[1] + lz * WIND[0];
+  const col = H * 0.4 * Math.exp(-Math.max(e - 1, 0) * a / 0.07);
+  const tail = H * 0.55 * Math.exp(-Math.max(al, 0) / (0.45 + 2 * a)) * sstep(-a, 0, al) * Math.exp(-(ac * ac) / (b * b * 1.6));
+  return Math.max(blk, col, tail);
+}
+// (round eight) the near ground's own relief, added to the ice (FORE): the rafted lip crossing the view and
+// the fragments. rw: a step's width
+export function fore(x, z, rw = 0.04) {
+  const r = Math.hypot(x, z);
+  if (r > FORE.r) return 0;
+  const P = FORE.lip;
+  const ex = P.b[0] - P.a[0], ez = P.b[1] - P.a[1], L = Math.hypot(ex, ez), tx = ex / L, tz = ez / L;
+  const s = (x - P.a[0]) * tx + (z - P.a[1]) * tz;
+  // (d > 0: the far plate, ridden up; its edge wanders and is broken in short straight pieces)
+  let d = (x - P.a[0]) * tz - (z - P.a[1]) * tx;
+  let h = 0;
+  if (d > -1 && d < 12 && s > -0.6 && s < L + 0.6) {
+    d += P.wander * vnoise(s / 5 + 3.3, 7.7) + 0.06 * blocks1(s / 0.55 + 17, 0.08, 31);
+    const env = sstep(-0.5, 2.5, s) * sstep(L + 0.5, L - 3, s);
+    const rise = (P.rise[0] + (P.rise[1] - P.rise[0]) * (0.5 + 0.5 * vnoise(s / 4.5 + 1.1, 2.9))) * env;
+    const on = sstep(-rw, rw, d);
+    const top = rise * (1 - sstep(0, P.back, d));
+    const tail = rise * 0.75 * Math.exp(-Math.max(d - 0.4, 0) / P.tail) * (0.65 + 0.35 * vnoise(s / 2.1 + 5.5, d / 1.3)) * sstep(0, 0.5, d) * (1 - sstep(9, 11.5, d));
+    h = on * Math.max(top, tail);
+  }
+  const F = FORE.frag;
+  const ci = Math.floor(x / F.cell) | 0, cj = Math.floor(z / F.cell) | 0;
+  h = Math.max(h, fragAt(x, z, ci, cj));
+  return h;
+}
+
 // The ground: [height, water level here (-1e4 where none can lie), ridge, thin]. rw: a step's width.
 export function ground(x, z, wl = 0, rw = 0.04, tw = 0.03) {
   const [qx, qy] = warpQ(x, z);
   const A = voro1(qx, qy), B = voro2(qx, qy, A);
   const E = edgeInfo(A, B, qx, qy, tw);
-  return iceGround(x, z, qx, qy, A, B, E, rw, tw);
+  const g = iceGround(x, z, qx, qy, A, B, E, rw, tw);
+  // (round eight) the near ground's own relief, on the floe only
+  g[0] += fore(x, z, rw) * sstep(0.08, 0.15, g[0]) * (g[1] < -100 ? 0 : 1);
+  return g;
 }
 export const height = (x, z) => ground(x, z)[0];
 // what a walker stands on: ice or the water's surface

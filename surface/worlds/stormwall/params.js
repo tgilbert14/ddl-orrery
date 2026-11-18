@@ -48,9 +48,29 @@ export const ICE = {
   microF: [1 / 9, 1 / 2.7], microA: [0.06, 0.016],  // hummocks and drifts on a floe
   pPool: 0.22, pool: 0.03,  // share of floes with melt pools, and how far below the floe's level they lie
   // the open sea: far off, the floes thin out and go, in a sector about this heading
-  open: { deg: 26, cos: [0.885, 0.975], r: [30, 150] },
+  // (round eight) wider and nearer: loose pack from about r[0] m, open sea beyond about r[1], a sector
+  // about deg; bergs on it: [azimuth deg, distance m, radius m, height m]
+  open: { deg: 20, cos: [0.80, 0.94], r: [90, 240], bergs: [[7, 760, 34, 9], [27, 2100, 120, 19]] },
   windDeg: -40,            // the wind blows toward this heading (sastrugi, scour, drifts, blowing snow,
                            // rime): from behind the visitor's right, so the rimed faces look back at them
+};
+
+// (round eight) the ground in front of the visitor, a closed form of its own laid over the floe (height.js
+// fore and the shading), out to r m from the standing point:
+//   seam: the lit fracture (a refrozen crack scoured bare, clear glazed ice) from beside the visitor's feet
+//     to the lead; pts its line (x, z), half its bare strip's half width (narrowest, widest, m), wander
+//   crack2: a second refrozen crack, narrower, on the left (no light)
+//   lip: a rafted plate's edge crossing the view: from a to b, the far plate ridden up rise m at its broken
+//     edge (a clean blue face toward the visitor), settling over back m, a drift tail tail m in its lee;
+//     it wanders and its ends taper
+//   frag: small ice fragments half drifted in: one chance p per cell (m) between r[0] and r[1] m, half
+//     size (m), height (m)
+export const FORE = {
+  r: 40,
+  seam: { pts: [[2.2, -0.2], [6.5, 0.9], [11.0, 2.6], [15.5, 4.0], [20.5, 6.3], [26.9, 8.7]], half: [0.2, 0.55], wander: 0.28 },
+  crack2: { pts: [[4.6, -1.7], [7.8, -4.0], [11.5, -5.6]], half: [0.02, 0.07], wander: 0.12 },
+  lip: { a: [15.2, -17], b: [11.2, 1.0], rise: [0.1, 0.3], back: 3.0, tail: 2.2, wander: 0.4 },
+  frag: { cell: 2.3, p: 0.13, r: [5, 30], size: [0.1, 0.32], h: [0.05, 0.18] },
 };
 
 export const G = {
@@ -80,7 +100,7 @@ export const GROUNDS = {
   a: { wl: 0, crackW1: 0, crackW2: 0, wet: 0, alb: [0.075, 0.078, 0.084], crackGlow: 1, crackDark: 0, deepW: 0 },
 };
 
-export const GRID = { segments: 1024, r0: 0.2, rMax: 9000, ringK: 4.6e-4 };   // ringK: far ring spacing, dr = ringK r^2
+export const GRID = { segments: 1024, r0: 0.2, rMax: 9000, ringK: 5.3e-4 };   // ringK: far ring spacing, dr = ringK r^2
 // (round seven) the ridges in the middle distance get their own fine mesh: a polar lattice about the
 // eye whose cells are k r across and kr k r along the ray (a few pixels; seen from standing height a
 // cell along the ray is a sliver, so fewer of them), from r0 to r1 m, laid only in tiles of tile x tile
@@ -128,7 +148,7 @@ export const LOOKS = {
     ambSky: [0.165, 0.19, 0.245], ambGround: [0.05, 0.056, 0.068],
     wall: { relAz: -10, D: 38000, lean: 0, half: 60000, hazeY: [7500, 17000], high: [0.235, 0.27, 0.345], grow: 2600,
       shelf: { h: 1150, R: 820, front: 34500, tatter: 0.6 }, strip: { s0: 9000, s1: 16000, k: 0.55 },
-      shelf3: { scallop: 0.35, pouch: 0.35, hang: 0.4, torn: 0.6, scud: 0.7, dissolve: 0.85 },
+      shelf3: { scallop: 0.35, pouch: 0.1, hang: 0.4, torn: 0.6, scud: 0.85, dissolve: 0.85 },   // (round eight: pouch 0.35 hung as drips)
       face3: { small: 0.35, striate: 0, fadeY: 5000, rim: 0.3, stretchY: 1.25, lightUp: 1.0 },
       towers: 0, rain: 0.6, col: [0.085, 0.10, 0.145], lit: [0.225, 0.265, 0.36], fringe: [0.25, 0.28, 0.36], under: [0.075, 0.085, 0.112], relief: 1.6,
       aerial: 1 / 120000, low: [0.15, 900], billow: [7000, 3000, 1100, 400], side: [0, 1] },
@@ -138,7 +158,7 @@ export const LOOKS = {
     fog: [1 / 32000, 1 / 18000],
     river: { amp: 6, wl: 55, ph: 0.6, w0: 1.4, grow: 300, count: 260, glow: 0.15, dim: 0.75 },
     buds: { forms: [[0.42, 520, 34], [-0.62, 900, 52], [0.05, 1700, 70]], near: 60, open: 1, rows: [6, 3200, 0] },
-    mist: [0.0007, 0.9, 30, 1.12], rain: 0.35, blow: 0.12, sast: 1.2, skySide: 1.7, ripple: 0.5, shadow: 0.3,
+    mist: [0.0007, 0.9, 30, 1.12], rain: 0.35, blow: 0.12, sast: 1.0, waterSky: 0.7, skySide: 1.7, ripple: 0.5, shadow: 0.3,
   },
   near: {
     pitchDeg: 9, vfov: 60, vfovPortrait: 80, exposure: 1.8,
@@ -157,8 +177,8 @@ export const LOOKS = {
     streak: [0, 9000, 30, 4000], streakCol: [0, 0, 0],
     fog: [1 / 5600, 1 / 4200],
     river: { amp: 9, wl: 70, ph: 0.4, w0: 6, grow: 160, count: 5200, glow: 0.8 },
-    buds: { forms: [[0.78, 380, 26], [-0.45, 1100, 60]], near: 60, open: 0.35, rows: [9, 2600, 1300], veil: 0.2 },
-    rain: 1.0, blow: 0.3, sast: 1.2, skySide: 1.6, ripple: 0.15, shadow: 0.3,
+    buds: { forms: [[0.78, 380, 26], [-0.45, 1100, 60]], near: 60, open: 0.35, rows: [9, 2600, 1300], veil: 0.4 },
+    rain: 1.0, blow: 0.3, sast: 1.2, skySide: 1.6, ripple: 0.15, shadow: 0.3, waterSky: 0.35,
   },
   after: {
     pitchDeg: 2.6, vfov: 46, vfovPortrait: 66, exposure: 1.2,
@@ -179,7 +199,7 @@ export const LOOKS = {
     fog: [1 / 16000, 1 / 9000],
     river: { amp: 5, wl: 50, ph: 2.0, w0: 1.6, grow: 400, count: 14, glow: 0.12, dim: 0.7, seek: 10 },
     buds: { forms: [[0.38, 640, 44], [-0.7, 420, 22], [0.9, 1400, 64]], near: 60, open: 1, rows: [6, 3000, 0] },
-    mist: [0.0009, 1.0, 26, 1.08], rain: 0, sast: 1.15, skySide: 0.6, shadow: 1,
+    mist: [0.0009, 1.0, 26, 1.08], rain: 0, sast: 1.15, skySide: 0.6, shadow: 1, waterSky: 0.25,
   },
 };
 
@@ -201,7 +221,7 @@ export const UNIFORM_TYPES = {
   uStreak: 'vec4', uStreakCol: 'vec3', uShelf2: 'vec4', uFace2: 'vec4', uFace3: 'vec4', uFace4: 'vec4',
   uGround: 'vec4', uGround2: 'vec4', uAlb: 'vec3',
   uRiverO: 'vec2', uRiverD: 'vec2', uRiverA: 'vec4', uRiverB: 'vec4', uSparkCol: 'vec3', uBudCol: 'vec3',
-  uRipple: 'float', uPxA: 'float', uMist: 'vec4', uRain: 'vec4', uIce: 'vec4', uBudVeil: 'float',
+  uRipple: 'float', uPxA: 'float', uMist: 'vec4', uRain: 'vec4', uIce: 'vec4', uBudVeil: 'float', uOpen: 'vec4',
 };
 
 // Flatten a look and a ground variant into the uniform values the materials receive.
@@ -247,6 +267,8 @@ export function lookUniforms(lookName, groundName, headingDeg, stand) {
     uMist: L.mist ?? [0, 1, 30, 1], uRain: [L.rain ?? 0, 0, 0, 0],
     uIce: [L.shadow ?? 1, L.blow ?? 0, L.sast ?? 1.15, L.skySide ?? 0],
     uBudVeil: L.buds.veil ?? 0,
+    // (round eight) the water sky: the cloud base over the open sea darker (strength), in the sea's sector
+    uOpen: [L.waterSky ?? 0, Math.cos((headingDeg + ICE.open.deg) * DEG), Math.sin((headingDeg + ICE.open.deg) * DEG), 0],
   };
   sheets.forEach((s, i) => { u[`uSheet${i}`] = s; });
   return u;

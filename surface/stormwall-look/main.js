@@ -8,8 +8,8 @@
 //   clean=1                hide the readout (stills for the sheets)
 // window.__lookTest.ready is set once the still is drawn (and the bench, if asked, has run).
 
-import { ICE, GROUNDS, GRID, RIDGE_MESH, POSES, CAM, LOOKS, DEG, lookUniforms, riverOf } from '../worlds/stormwall/params.js';
-import { ground, surface, edgeAt, ridgeClear, vnoise } from '../worlds/stormwall/height.js';
+import { ICE, FORE, GROUNDS, GRID, RIDGE_MESH, POSES, CAM, LOOKS, DEG, lookUniforms, riverOf } from '../worlds/stormwall/params.js';
+import { ground, surface, edgeAt, ridgeClear, vnoise, openness, fore } from '../worlds/stormwall/height.js';
 
 const RENDERERS = ['webgpu', 'webgl2'];
 const q = new URLSearchParams(location.search);
@@ -96,7 +96,7 @@ function buildGrid(THREE, a0, a1) {
 // widest reach plus its own radius is skipped; else at 5 x 5 points for a ridge's edge near enough
 // (only as far as the plates reach, wr at the tallest: beyond that the ridge is its drift, which the grid
 // carries)
-const RIDGE_REACH = ICE.ridgeH[1] * ICE.ridgeW + 0.6 + 0.2;
+const RIDGE_REACH = ICE.ridgeH[1] * 1.7 * ICE.ridgeW + 0.6 + 0.2;   // (round eight: ridgeGrow, up to 1.7)
 function buildRidgeMesh(THREE, eye, a0, a1) {
   const { k, kr, r0, r1, tile: T } = RIDGE_MESH;
   const nR = Math.ceil(Math.log(r1 / r0) / Math.log(1 + k * kr));
@@ -147,70 +147,99 @@ function buildRidgeMesh(THREE, eye, a0, a1) {
 // 0..1, seam 0..1 (a faint light in a seam up one side, on some spires)].
 const WIND = [Math.cos(ICE.windDeg * DEG), Math.sin(ICE.windDeg * DEG)];
 const hash01 = (i) => { let h = Math.imul((i | 0) ^ 0x9e3779b9, 0x85ebca6b) >>> 0; h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
-// (round six) a form, not a lathe: a column of fractured tiers, each its own slab-like cross-section
-// (two or three lobes at its own heading), shifted sideways from the one below (so the column leans and
-// kinks), some wider than the one below (overhangs), with a flat ledge between them; the top is broken
-// off along a tilted, jagged plane, never drawn to a point. Mostly sheathed in pale rime and ice: the
-// dark mineral shows only in patches, on the lee and under the overhangs.
+// (round eight) one fractured mass, not tiers on a pole: a continuous column whose section (two or three
+// lobes, turning slowly with height) swells and narrows in long irregular bulges, bending as it rises; flat
+// spalled faces cut into it (planes that clip the section over long stretches of height), irregular
+// vertical cracks bite deep into it and wander, and the top is broken off along a tilted, jagged plane.
+// No ledges between segments. Mostly sheathed in rime (the shader); the mineral shows on the lee
 function spireInto(out, r, base, H, R0, seamOn) {
-  const NP = 40;
-  const nT = 5 + Math.floor(r() * 5);                    // tiers
+  const NP = 64, NR = 34;
   const seamPhi = r() * 6.28;
   const v0 = out.pos.length / 3;
-  // tier boundaries (share of H), uneven
-  const cuts = [0];
-  for (let i = 1; i < nT; i++) cuts.push(i / nT + (r() - 0.5) * 0.5 / nT);
-  cuts.push(1);
-  const lean = [(r() - 0.5) * 0.3, (r() - 0.5) * 0.3];
-  const topA = r() * 6.28, topTilt = 0.06 + 0.12 * r();
-  const tiers = [];
-  let ox = 0, oz = 0, Rk = 1;
-  for (let i = 0; i < nT; i++) {
-    if (i > 0) { ox += (r() - 0.5) * R0 * 0.32; oz += (r() - 0.5) * R0 * 0.32; Rk *= r() < 0.25 ? 1.03 + 0.1 * r() : 0.8 + 0.17 * r(); }
-    tiers.push({ y0: cuts[i], y1: cuts[i + 1], ox, oz, Rk, th: r() * 6.28, l2: 0.08 + 0.18 * r(), l3: 0.06 + 0.14 * r(), th3: r() * 6.28, sd: Math.floor(r() * 1000) });
+  const sd = r() * 100;
+  const lean = [(r() - 0.5) * 0.22, (r() - 0.5) * 0.22];
+  const bend = [(r() - 0.5) * R0 * 0.9, (r() - 0.5) * R0 * 0.9, 1 + r() * 2];
+  const th0 = r() * 6.28, thTurn = (r() - 0.5) * 2.0, l2 = 0.12 + 0.16 * r(), l3 = 0.06 + 0.12 * r(), th3 = r() * 6.28;
+  const topA = r() * 6.28, topTilt = 0.08 + 0.14 * r();
+  // spalled faces: [normal angle, from t, to t, depth (share of the radius)]
+  const faces = [];
+  for (let i = 0, n = 5 + Math.floor(r() * 4); i < n; i++) {
+    const t0 = r() * 0.7, t1 = Math.min(1.05, t0 + 0.25 + r() * 0.6);
+    faces.push([r() * 6.28, t0, t1, 0.72 + 0.2 * r()]);
   }
-  // rings: each tier from just above its floor to its top; a ledge joins one tier to the next
-  const rings = [];
-  for (let i = 0; i < nT; i++) {
-    const T = tiers[i], n = 3 + Math.floor((T.y1 - T.y0) * 14);
-    for (let k = 0; k <= n; k++) rings.push({ T, t: T.y0 + (T.y1 - T.y0) * (k === 0 ? 0.004 : k / n), first: k === 0, last: k === n });
+  // vertical cracks: [angle, from t, to t, depth, width, wander]
+  const cracks = [];
+  for (let i = 0, n = 3 + Math.floor(r() * 3); i < n; i++) {
+    const t0 = r() * 0.6, t1 = Math.min(1.05, t0 + 0.3 + r() * 0.6);
+    cracks.push([r() * 6.28, t0, t1, 0.12 + 0.18 * r(), 0.05 + 0.08 * r(), r() * 6.28]);
   }
-  for (const ring of rings) {
-    const { T, t } = ring;
+  const sm = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
+  for (let k = 0; k <= NR; k++) {
+    const t = k === 0 ? 0.004 : k / NR;
     const y = H * t;
-    const taper = 1 - 0.35 * t;
+    const taper = 1 - 0.32 * t;
+    const bulge = 1 + 0.16 * vnoise(t * 2.6 + sd, 1.7) + 0.07 * vnoise(t * 7.0 + sd, 5.3);
+    const th = th0 + thTurn * t;
+    const ox = bend[0] * Math.sin(t * bend[2]) + lean[0] * y, oz = bend[1] * Math.sin(t * bend[2] + 1.3) + lean[1] * y;
     for (let i = 0; i <= NP; i++) {
       const phi = (i / NP) * Math.PI * 2, cp = Math.cos(phi), sp = Math.sin(phi);
-      const lob = 1 + T.l2 * Math.cos(2 * (phi - T.th)) + T.l3 * Math.cos(3 * phi + T.th3);
-      const rough = 0.12 * vnoise(cp * 2.2 + y * 0.35 + T.sd, sp * 2.2 - y * 0.4) + 0.06 * vnoise(cp * 6 + y * 1.3, sp * 6 - y * 1.1 + T.sd);
-      // fractures: the radius bites in along a few vertical cracks
-      const crack = -0.1 * Math.pow(Math.max(0, Math.sin(phi * 3 + T.th * 5 + 0.6 * vnoise(y * 0.3, T.sd))), 30);
-      let rr = R0 * T.Rk * taper * lob * (1 + rough + crack);
-      if (ring === rings[0]) rr *= 1.5;                      // its foot spreads into a drift
+      const lob = 1 + l2 * Math.cos(2 * (phi - th)) + l3 * Math.cos(3 * phi + th3);
+      const rough = 0.07 * vnoise(cp * 2.2 + y * 0.22 + sd, sp * 2.2 - y * 0.25) + 0.035 * vnoise(cp * 6 + y * 0.9, sp * 6 - y * 0.8 + sd);
+      let rr = R0 * taper * bulge * lob * (1 + rough);
+      // spalled faces: the section is clipped by a plane over a stretch of height (fading in and out)
+      for (const [fa, f0, f1, fd] of faces) {
+        const w = sm(f0, f0 + 0.06, t) * (1 - sm(f1 - 0.06, f1, t));
+        const c = Math.cos(phi - fa);
+        if (w > 0 && c > 0.05) { const lim = (R0 * taper * bulge * fd) / c; rr = Math.min(rr, rr + (lim - rr) * w); }
+      }
+      // vertical cracks: deep, narrow, wandering round as they rise
+      for (const [ca, c0, c1, cd, cw, cs] of cracks) {
+        const w = sm(c0, c0 + 0.08, t) * (1 - sm(c1 - 0.1, c1, t));
+        let dp = phi - (ca + 0.25 * Math.sin(t * 5 + cs) + 0.08 * vnoise(t * 14, cs));
+        dp = Math.atan2(Math.sin(dp), Math.cos(dp));
+        rr *= 1 - cd * w * Math.exp(-(dp * dp) / (cw * cw * (0.6 + 0.8 * Math.abs(vnoise(t * 9 + cs, 2.2)))));
+      }
+      if (k === 0) rr *= 1.45;                      // its foot spreads into a drift
       let yy = y;
-      // the broken top: cut along a tilted, jagged plane
-      if (ring.last && T === tiers[nT - 1]) yy = H * (1 - topTilt * (0.5 + 0.5 * Math.cos(phi - topA))) + H * 0.04 * vnoise(cp * 3 + T.sd, sp * 3);
-      out.pos.push(base[0] + cp * rr + T.ox + lean[0] * y, base[1] + yy, base[2] + sp * rr + T.oz + lean[1] * y);
-      // rime: most of the surface; thinner on the lee, none under the overhangs (set in the shader by
-      // the normal); bare patches where a noise is low
+      if (k === NR) yy = H * (1 - topTilt * (0.5 + 0.5 * Math.cos(phi - topA))) + H * 0.05 * vnoise(cp * 3 + sd, sp * 3);
+      out.pos.push(base[0] + cp * rr + ox, base[1] + yy, base[2] + sp * rr + oz);
       const wind = -(cp * WIND[0] + sp * WIND[1]);
-      const rime = Math.min(1, Math.max(0, 0.5 + 0.45 * wind + 0.55 * vnoise(cp * 1.7 + y * 0.18 + T.sd, sp * 1.7 - y * 0.21)));
-      let dphi = Math.atan2(Math.sin(phi - seamPhi), Math.cos(phi - seamPhi));
+      const rime = Math.min(1, Math.max(0, 0.5 + 0.45 * wind + 0.55 * vnoise(cp * 1.7 + y * 0.18 + sd, sp * 1.7 - y * 0.21)));
+      const dphi = Math.atan2(Math.sin(phi - seamPhi), Math.cos(phi - seamPhi));
       const seam = seamOn ? Math.exp(-(dphi * dphi) / 0.004) * (t > 0.15 && t < 0.7 ? 1 : 0) : 0;
       out.dat.push(i / NP, y, rime, seam);
     }
   }
-  const NR = rings.length;
-  for (let j = 0; j < NR - 1; j++) for (let i = 0; i < NP; i++) {
+  for (let j = 0; j < NR; j++) for (let i = 0; i < NP; i++) {
     const a = v0 + j * (NP + 1) + i, b = a + 1, c = a + NP + 1, d = c + 1;
     out.idx.push(a, c, b, b, c, d);
   }
-  // close the top (a rough cap at the mean of the last ring)
-  const top = out.pos.length / 3, last = v0 + (NR - 1) * (NP + 1);
+  const top = out.pos.length / 3, last = v0 + NR * (NP + 1);
   let cx = 0, cy = 0, cz = 0;
   for (let i = 0; i < NP; i++) { cx += out.pos[(last + i) * 3]; cy += out.pos[(last + i) * 3 + 1]; cz += out.pos[(last + i) * 3 + 2]; }
   out.pos.push(cx / NP, cy / NP - H * 0.02, cz / NP); out.dat.push(0, H, 0.8, 0);
   for (let i = 0; i < NP; i++) out.idx.push(last + i, top, last + i + 1);
+}
+// (round eight) a tabular berg on the open sea: an uneven outline (radius R) of cliffs H m tall, a little
+// undercut at the waterline, a flat top that dips toward its edges; all pale ice (rime 1 in aBud)
+function bergInto(out, r, base, R, H) {
+  const NP = 72, v0 = out.pos.length / 3, sd = r() * 100;
+  const rings = [[0, 0.93], [0.06, 1.0], [0.75, 1.0], [0.97, 0.985], [1.0, 0.93], [1.02, 0.6], [1.03, 0.0]];
+  for (const [t, k] of rings) {
+    for (let i = 0; i <= NP; i++) {
+      const phi = (i / NP) * Math.PI * 2, cp = Math.cos(phi), sp = Math.sin(phi);
+      const rad = R * (1 + 0.22 * vnoise(cp * 1.3 + sd, sp * 1.3) + 0.08 * vnoise(cp * 4.5, sp * 4.5 + sd)) * (1 + 0.35 * cp * cp);
+      // (its top is not level: it dips toward one end, and a lower broken shelf runs along part of it)
+      const hk = 1 + 0.12 * vnoise(cp * 1.1 + sd, sp * 1.1 - sd) - 0.28 * Math.max(0, Math.cos(phi - sd)) ** 3;
+      const y = H * t * hk * (1 + 0.05 * vnoise(cp * 5 + sd, sp * 5 + t));
+      out.pos.push(base[0] + cp * rad * k, base[1] + y, base[2] + sp * rad * k * 0.8);
+      out.dat.push((i / NP) * 0.12, y * 0.4, 1, 0);
+    }
+  }
+  for (let j = 0; j < rings.length - 1; j++) for (let i = 0; i < NP; i++) {
+    const a = v0 + j * (NP + 1) + i, b = a + 1, c = a + NP + 1, d = c + 1;
+    out.idx.push(a, c, b, b, c, d);
+  }
 }
 function growthGeometry(THREE, out) {
   const g = new THREE.BufferGeometry();
@@ -382,6 +411,7 @@ async function run() {
     // a crack reaching the surface: a plain seam, a refrozen lead's edge or a rafted edge, within a hand
     const crack = !water && ek !== 1 && ek !== 3 && eu < 0.12 + 0.25 * rnd();
     if (!water && !crack) continue;
+    if (openness(x, z) > 0.15) continue;   // (round eight: none out on the open sea)
     if (!inView(x, z)) continue;
     // direction of travel: along the crack or the water's edge (the level line of the edge distance),
     // else straight away from the wall
@@ -466,6 +496,12 @@ async function run() {
       if (!inView(x, z, 1.05)) continue;
       addLight([x, g[0] + 1.2, z], 0.02, 0.9 + 0.8 * rnd(), 1);
     }
+  }
+  // (round eight) tabular bergs out on the open sea
+  for (const [azB, dB, RB, HB] of ICE.open.bergs) {
+    const az = (headingDeg + azB) * DEG;
+    bergInto(gOut, rnd, [eye[0] + Math.cos(az) * dB, -0.4, eye[2] + Math.sin(az) * dB], RB, HB);
+    budCount++;
   }
   const cores = { length: seams };
   if (gOut.pos.length) {
@@ -585,8 +621,20 @@ async function runProbe(THREE, renderer, mats, eye, wl) {
     if (edgeAt(x, z)[1] === 3 && ground(x, z, wl)[2] > 0.5) ridgeAt = [x, z];
   }
   const rid = ridgeAt ? await probeAt(THREE, renderer, mats, ridgeAt, 0.04, wl) : null;
-  return { points: wide.points + (rid ? rid.points : 0), maxDiff: Math.max(wide.maxDiff, rid ? rid.maxDiff : 0), maxDiffW: wide.maxDiffW,
-    ridge: rid ? { at: ridgeAt.map((v) => +v.toFixed(2)), maxDiff: rid.maxDiff, hRange: rid.hRange } : null };
+  // (round eight) and 64 points over the rafted lip's edge, and 64 over a fragment half drifted in
+  const lip = await probeAt(THREE, renderer, mats, [12.6, -8.6], 0.03, wl);
+  let fragAt = null;
+  for (let x = 5; x < 30 && !fragAt; x += 0.2) for (let z = -15; z < 15 && !fragAt; z += 0.2) {
+    const P = FORE.lip, L = Math.hypot(P.b[0] - P.a[0], P.b[1] - P.a[1]);
+    const dl = ((x - P.a[0]) * (P.b[1] - P.a[1]) - (z - P.a[1]) * (P.b[0] - P.a[0])) / L;
+    if (Math.abs(dl) > 13 && fore(x, z) > 0.07) fragAt = [x - 0.2, z - 0.2];
+  }
+  const frg = fragAt ? await probeAt(THREE, renderer, mats, fragAt, 0.008, wl) : null;
+  const all = [wide, rid, lip, frg].filter(Boolean);
+  return { points: all.reduce((a, q) => a + q.points, 0), maxDiff: Math.max(...all.map((q) => q.maxDiff)), maxDiffW: wide.maxDiffW,
+    ridge: rid ? { at: ridgeAt.map((v) => +v.toFixed(2)), maxDiff: rid.maxDiff, hRange: rid.hRange } : null,
+    lip: { maxDiff: lip.maxDiff, hRange: lip.hRange },
+    frag: frg ? { at: fragAt.map((v) => +v.toFixed(2)), maxDiff: frg.maxDiff, hRange: frg.hRange } : null };
 }
 async function probeAt(THREE, renderer, mats, org, sc, wl) {
   mats.set('uProbeO', org);

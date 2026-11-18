@@ -1,3 +1,144 @@
+# Stormwall look test: round eight results
+
+Measured 18 Nov 2026, same machine and method as round seven. Stills, sheets and 1:1 crops are in the work
+folder: `sw/work/sheets8/` (sources in `sw/work/final8/`, bench logs in `sw/work/bench8/`). The owner asked
+for more refinement toward a photograph; the lead named six items, in order. A new sheet,
+`6-open-sea-and-near-foreground-crops.jpg`, holds 1:1 crops of the open sea (far, after) and of near's left
+foreground.
+
+## What changed
+
+1. **The light under the ice: one seam, seen through clear ice** (`FORE.seam` in `params.js`; the strip and
+   the light in `tsl-material.js`).
+   - The seam is its own closed form now, not a floe joint: a polyline from beside the visitor's feet
+     (2.2, -0.2) to the lead's lit shore (26.9, 8.7), with a wander and short straight kinks. From standing it
+     runs up from the bottom of the frame to the brightest sparks on the lead.
+   - It is a strip of bare, glazed, dark blue-green ice, 0.4 to 1.1 m wide in near, its edges cut by the
+     wind (from the baked ice tile and the sastrugi, not a noise, which drew paper-cut facets). Snow does not
+     lie on it except dusted patches; its glazed surface mirrors the horizon.
+   - The light (near only, and now built only for near): a deep bluish-violet glow read 0.32 m under the
+     surface along the view ray (so it shifts against the surface like a thing inside the ice), patchy
+     through cloudy ice; the fracture as broken bright hairlines with a second strand in places and a soft
+     scatter beside them; short internal crack planes off it, lit on one side; sparse bubbles lit by the glow.
+     The snow at the strip's edge is rim-lit faintly from below.
+   - Round seven's lit joint and its bare stretches are gone, and the broad glow through snow is cut to a
+     sixth (`trans` 0.45 -> 0.85, spill 0.02 -> 0.008), so nothing lies on the snow as a smudge.
+   - In far and after the seam is a narrow refrozen crack (a sixth of the width): wide or drifted in
+     stretches it read as a road, or as painted dashes.
+2. **The foreground** (`FORE` and `fore()` in `height.js`, mirrored in the shader; it is added to the ground,
+   so the height check covers it).
+   - A rafted plate's edge crosses the view at 11 to 15 m, from the left edge to near the seam: the far
+     plate ridden up 10 to 30 cm at a broken, wandering edge, its blue face toward the visitor, settling over
+     3 m, a drift tail in its lee, its ends tapering. The mesh is snapped onto its edge as on the rafted floe
+     edges, so the face is crisp.
+   - A second refrozen crack on the left (4 to 7 cm half width, no light).
+   - A few small ice fragments half drifted in (one chance in eight per 2.3 m cell from 5 to 30 m; none near
+     the seam): a tilted block with a drift collar and a tail in its lee.
+   - Bare patches: the ice is less saturated and glossier; the tile's fractures read as pale lines (air in
+     the cracks) with a little blue at their sides. The snow's edge is as sharp as the pixel allows, and it
+     lies on the ice as a crust about 2 cm thick: its edge is a small step, lit on one side, shaded on the
+     other (from the pixel quad's differences). This replaces the soft blue paint and cotton tufts.
+3. **The towers are one fractured mass** (`spireInto` in `main.js`). No tiers or ledges: a continuous column
+   whose section (two or three lobes turning slowly with height) swells and narrows in long bulges and bends
+   as it rises; five to eight spalled faces (planes clipping the section over long stretches of height);
+   three to five deep vertical cracks that wander; a broken, tilted top. The same in every look. Near's veil
+   now reaches 2.6 km (`buds.veil` 0.4), so its forms and the bergs sit in the squall.
+4. **The ocean** (`ICE.open`).
+   - The sector is wider and nearer: loose pack from about 90 m and open sea beyond about 240 m, centred 20
+     degrees right of the heading (it was 26 degrees, 30 to 150 m, narrower).
+   - The open sea was drawn half as ice far off: the water mask there blended by the pixel's footprint. Where
+     the pack has gone it is now sea at any distance, and it is near black and ruffled (its mirror held under
+     a third of the haze).
+   - Two tabular bergs on it (`ICE.open.bergs`: 34 m by 9 m at 760 m, 120 m by 19 m at 2.1 km), uneven
+     outlines, undercut at the waterline, tops dipping toward one end with a lower shelf; pale ice.
+   - A water sky (`waterSky` per look: far 0.7, near 0.35, after 0.25): over the sea's sector, from the
+     horizon to about 7 degrees up, the sky and cloud base are darker, as over open water.
+   - Sparks no longer land on the open sea (no ice for the light to run under), which kept near's lead lit.
+5. **Ridges.**
+   - The sail grows out in the middle distance (`ridgeGrow`: 1 near, 1.7 beyond about 110 m), so the 80 to
+     95 m ridge is about 1.5 times taller. The ridge mesh's reach follows.
+   - Far ridges on the grid (beyond 150 m) are no longer smooth humps: the drifted crest is broken in leaning
+     blocks about 2.3 m long, a jagged skyline.
+   - At the end by the lead (27 to 34 m) the plates lean more (tilt x1.6 where the ridge fades) and the drift
+     is lower (to 55 percent), so it reads as plates on edge rather than lumps.
+6. **Smaller.**
+   - Far's shelf pouches (0.35 -> 0.1), which hung as drips, are mostly gone; the scud is stronger (0.85) and
+     reads as horizontal tatters.
+   - Near's lilac triangle (a lead mirroring the lit squall, right of centre) is gone with the new sea and
+     sector; that part of the horizon is now the dark sea with a berg.
+   - Far's foreground sastrugi are calmer (`sast` 1.2 -> 1.0).
+
+Bugs found and fixed on the way (both would bite again):
+- *A TSL `If` body is built after the JS around it has run on:* a loop's running sum read inside an `If`
+  callback took its final value, so the polyline's distance along was wrong for every segment but the last.
+  Constants for an `If` body are copied per iteration now.
+- *A derivative first used inside an `If` is taken there:* `dFdx(xz).toVar()` declared at the top but first
+  read in a branch was computed in the branch (non-uniform control flow) and drew the strip in stretches.
+  Derivatives are assigned at the top level now (one Jacobian, `slopeOf`, shared by the ridge mesh, the
+  near ground's relief and the snow crust).
+
+## Measured
+
+Frame time at 2880x1800 standing, ms per frame, two sessions (`bench8/session1.log`, `session2.log`):
+
+| look  | WebGPU batched | WebGPU synced | WebGL2 GPU timer | WebGL2 synced | limit |
+|-------|----------------|---------------|------------------|---------------|-------|
+| far   | 6.04 / 6.06    | 6.50 / 6.49   | 6.23 / 6.23      | 6.61 / 6.63   | 6.5   |
+| near  | 6.13 / 6.12    | 6.59 / 6.57   | 6.13 / 6.14      | 6.53 / 6.54   | 6.5   |
+| after | 6.89 / 6.82    | 7.30 / 7.29   | 6.96 / 6.96      | 7.36 / 7.36   | 7.0   |
+
+Round seven (WebGPU / WebGL2 GPU timer): far 6.22 / 6.30, near 6.24 / 6.09, after 6.94 / 6.96. Every figure is
+within its limit; after on WebGL2 has 0.04 ms to spare.
+
+- *What it cost first:* as first written the round cost 1.2 to 1.4 ms in every look (near 7.6, after 8.2 on
+  WebGPU). The lip and fragments in the ground cost 0.3, their slope by two more evaluations 0.6, the seam 0.6.
+- *Savings:* the near ground's slope from the pixel quad instead of two more evaluations (-0.6); the lip
+  evaluated only within its own bounds and the seam only within a band about its chord (-0.5 in near); the
+  lit fracture built only for near (-0.1 in after: the code alone, unrun, cost that); round seven's faint
+  under-ice trace taken only where the current runs (-0.15 in after; elsewhere it was a few thousandths);
+  far ring spacing `ringK` 4.6e-4 -> 5.3e-4 (-0.1 in after; about 2.2 px a ring at the horizon).
+- *What the round costs now* (after, WebGPU, each switched off on the day's build, not additive): the near
+  ground's relief 0.12, the seam 0.2 (before the last savings), the snow crust 0.08, the water sky nothing
+  measurable. The open sea saves a little: fewer floe edges far off.
+- Console: empty on all 24 pages of the final set and on the 12 bench pages.
+- *Height check, GPU against height.js*, now 256 points: the wide pattern, the ridge probe, and two new ones,
+  64 points over the rafted lip's edge (h 0.34 to 0.49 m) and 64 over a fragment (h 0.43 to 0.51 m). Max |dh|
+  1.3e-4 m (the ridge probe, as in round seven); the lip 1.8e-6, the fragment 2.3e-6. Max |dW| 6.0e-8 m. The
+  same on both backends and from the ledge.
+- Ridge mesh 10.4 to 13.5k vertices (was 9.2 to 11.8k), laid in 13 to 17 ms. First frame 620 to 2100 ms
+  after navigation (the slow ones are the first page of a session).
+- Both backends agree by eye on the sheets and the 1:1 crops.
+
+## Judged against "would this pass as a photograph" (my own sheets and 1:1 crops)
+
+1. **Seam light: much closer, not yet a photograph.** From standing at fit-to-screen it reads as light inside
+   a crack in the ice and leads the eye from the bottom of the frame to the lit lead, second to the wall and
+   the lead. At 1:1 the hairline and the patchy deep glow read as inside the ice; the strip's dark glazed
+   ice is still a little uniform (a purple band more than clear ice with depth), its edge steps slightly in
+   places, and the crack planes are faint. Blowing-snow streamers cross it as faint brownish arcs.
+2. **Foreground: no longer empty.** The lip reads as a rafted plate edge with a blue face, though its face
+   still shows vertical streaks from the ice tile read standing up, and in far it is a bright band. The
+   snow crust on bare ice reads as crusted snow, not cotton. Fragments are small and few; at 1:1 the nearer
+   ones read as little rocks more than ice. The second crack is a dark line, a little too even.
+3. **Towers: the stacking is gone.** They read as single fractured, rimed masses. Near's nearest is a lumpy
+   mass at 1:1, believable as a sea stack in haze, still a little soft-modelled.
+4. **Ocean: visible, not unmistakable.** In far and after a near-black band lies along the right horizon
+   beyond loose floes, with bergs on it and a darker sky above it. At eye height 1.7 m the sea beyond 240 m
+   is about 14 px tall at 2880x1800 (7 at fit-to-screen); the water sky does most of the telling. The bergs
+   are hazy flat boxes at 1:1; in near they are dark slabs in the squall that could read as barges.
+5. **Ridges:** the 80 to 95 m ridge reads larger and broken; the far skyline is jagged in places. The 27 to
+   34 m end is sharper but its crests are tent-like spikes more than plates.
+6. **Smaller:** far's shelf base reads as tatters, not drips; near's lilac triangle is gone; far's mottle is
+   calmer but still present.
+
+## Not measured
+
+- No real phone; seed 1 only; standing pose benched only; nothing moves (whether the seam's hairlines,
+  bubbles or the snow crust's edge shimmer in motion is unchecked).
+- No 1:1 crops of the ledge pose.
+- Reversed-edge `smoothstep` calls remain in older code (spec-undefined in GLSL); they agree across backends
+  on this machine, but were not audited this round.
+
 # Stormwall look test: round seven results
 
 Measured 18 Nov 2026, same machine and method as round six. Stills, sheets and 1:1 crops are in the work
