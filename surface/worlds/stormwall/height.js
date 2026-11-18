@@ -2,23 +2,24 @@
 // This is the reference: tsl-material.js carries the same maths in the same order, and the look test
 // checks the two against each other at 64 points (see stormwall-look/main.js).
 //
-// The plain is dark layered stone. A slow surface (three octaves of value noise, a few metres over
-// hundreds) is cut into terraces: flat treads stepG.step metres apart, joined by risers G.riserW
-// metres wide whatever the slope (so a gentle slope gives broad treads and a steeper one narrow
-// ones). Each tread carries a few centimetres of relief; water lies on a tread wherever that relief
-// is below the tread's own level (tread height + the ground variant's water level), so every pool is
-// flat and has a level per basin. One rare taller ledge stands behind the standing point.
-// Cracks are level lines of a noise stretched along the bedding (two families: long major cracks,
-// short minor ones), measured in metres; they are shading only, never geometry.
-//
-// Rare low mesas stand far out on the plain (never near the standing ground): one chance per cell of
-// G.mesa.cell metres, a ragged two-tier slab, dry on top. They are the scale cue at the wall's foot.
+// Round five: sea ice over a black ocean. The floes are the cells of a warped Voronoi (ICE.floe); each
+// floe has its own freeboard and tilt, a few are thin, and toward the open sea (one sector, far off)
+// they go. Only the edge nearest a point is shaped: one of a plain step, an open lead (water with a rim
+// of new ice), a refrozen lead (dark ice a little lower), a pressure ridge of tilted blocks, or a rafted
+// edge (one plate ridden over the next). The edge's shape is a function of the signed distance across
+// it and the distance along it, taken from the two floes it divides, so it is the same seen from either
+// side. Hummocks and drifts lie on the floes; melt pools lie in their low places on some floes. The sea
+// is level 0 everywhere.
+// One rare taller hummock of old ice stands behind the standing point (the ledge); far out, rare
+// tabular icebergs frozen into the pack (the mesas) are the scale cue at the wall's foot.
 // Function order (kept identical in tsl-material.js):
-//   hash2 -> vnoise -> vnoiseD -> base -> ledge -> mesa -> ground -> crackFamily -> cracks -> river
+//   hash2 -> vnoise -> vnoiseD -> ledge -> mesa -> warpQ -> voro1 -> voro2 -> openness -> floeLevel ->
+//   edgeInfo -> iceGround -> ground -> river
 
-import { G, DEG } from './params.js';
+import { G, ICE, DEG } from './params.js';
 
-const CX = Math.cos(G.crackDeg * DEG), CZ = Math.sin(G.crackDeg * DEG);
+const OPEN = [Math.cos(ICE.open.deg * DEG), Math.sin(ICE.open.deg * DEG)];
+const sstep = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
 
 // Integer hash of a lattice point -> [0, 1); 32-bit maths, bit-identical in JS, GLSL and WGSL.
 export function hash2(ix, iy) {
@@ -55,18 +56,7 @@ export function vnoiseD(x, y) {
   ];
 }
 
-// the slow surface the terraces are cut from, with its gradient: [b, db/dx, db/dz]
-export function base(x, z) {
-  let b = 0, bx = 0, bz = 0;
-  for (let i = 0; i < G.baseF.length; i++) {
-    const f = G.baseF[i], o = G.baseO[i];
-    const n = vnoiseD(x * f + o, z * f - o);
-    b += G.baseA[i] * n[0]; bx += G.baseA[i] * f * n[1]; bz += G.baseA[i] * f * n[2];
-  }
-  return [b, bx, bz];
-}
-
-// the ledge: a raised slab with a ragged edge (0 off it, G.ledge.h on its top)
+// the ledge: a hummock of old ice with a ragged edge (0 off it, G.ledge.h on its top)
 export function ledge(x, z) {
   const L = G.ledge;
   const d = Math.hypot(x - L.x, z - L.z) + L.warpA * vnoise(x * L.warpF + 4.1, z * L.warpF - 2.7)
@@ -75,8 +65,8 @@ export function ledge(x, z) {
   return L.h * t * t * (3 - 2 * t);
 }
 
-// a far mesa (0 off it); rw widens its edge far off like a riser's
-export function mesa(x, z, rw = G.riserW) {
+// a far tabular iceberg (0 off it); rw widens its edge far off like a riser's
+export function mesa(x, z, rw = 0.04) {
   const M = G.mesa;
   const cx = Math.floor(x / M.cell) | 0, cz = Math.floor(z / M.cell) | 0;
   if (hash2(cx + 101, cz - 37) > M.p) return 0;
@@ -92,70 +82,205 @@ export function mesa(x, z, rw = G.riserW) {
   return H * (0.65 * t1 * t1 * (3 - 2 * t1) + 0.35 * t2 * t2 * (3 - 2 * t2));
 }
 
-// The ground: [height, water level here (-1e4 where none can lie), tread index].
-// wl is the ground variant's water level above each tread (m); rw the riser width (the shaders
-// widen it to about a pixel far off, so a riser never draws a sawtooth across the grid).
-// ed (round four): how much of the broken-edge detail to keep (the shaders fade it far off)
-export function ground(x, z, wl, rw = G.riserW, ed = 1) {
-  const b = base(x, z);
-  const tw = vnoiseD(x * G.treadWarpF + 9.3, z * G.treadWarpF + 2.6);
-  // (round four) broken tread edges: a wander and a stepped (quantised) jump; moves the edges only
-  const E = G.edge;
-  const en = vnoise(x * E.f1 + 2.3, z * E.f1 - 7.1);
-  const blk = (c, a, s0) => {
-    const qx = (x * Math.cos(a) - z * Math.sin(a)) / c + en * 0.55, qy0 = (x * Math.sin(a) + z * Math.cos(a)) / c + en * 0.55;
-    const qy = qy0 + qx * 0.37;
-    const fx = Math.floor(qx), fy = Math.floor(qy);
-    const ss = (t) => { const k = Math.min(Math.max((t - 0.35) / 0.3, 0), 1); return k * k * (3 - 2 * k); };
-    const ux = ss(qx - fx), uy = ss(qy - fy);
-    const ix = (fx | 0) + s0, iy = fy | 0;
-    const ab = hash2(ix, iy) + (hash2(ix + 1, iy) - hash2(ix, iy)) * ux;
-    const cd = hash2(ix, iy + 1) + (hash2(ix + 1, iy + 1) - hash2(ix, iy + 1)) * ux;
-    return (ab + (cd - ab) * uy) * 2 - 1;
-  };
-  const eq = blk(E.c1, 0.44, 17);
-  const ek = Math.abs(vnoise(x * E.f3 + 1.7, z * E.f3 - 2.9)) * 2 - 1;
-  // (the shaders skip the kinked wander where the widened riser is over 2-3 m, past about 100 m)
-  const t2 = Math.min(Math.max((rw - 2) / 1, 0), 1), ef = 1 - t2 * t2 * (3 - 2 * t2);
-  const bb = b[0] + G.treadWarpA * tw[0] + (E.a1 * en + E.a2 * eq) * ed + E.a3 * ek * ef;
-  const t = bb / G.step;
-  const k = Math.floor(t);
-  const f = t - k;
-  const g = Math.hypot(b[1] + G.treadWarpA * G.treadWarpF * tw[1], b[2] + G.treadWarpA * G.treadWarpF * tw[2]) + 1e-4;
-  const rf = Math.min(Math.max((rw * g) / G.step, 0.004), 0.6);
-  const u = Math.min(Math.max((f - (1 - rf)) / rf, 0), 1);
-  const rise = u * u * (3 - 2 * u);
-  const micro = G.microA[0] * vnoise(x * G.microF[0] - 3.7, z * G.microF[0] + 5.1)
-    + G.microA[1] * vnoise(x * G.microF[1] + 7.7, z * G.microF[1] - 1.3);
+// the floe lattice's coordinates: the point, warped (so no edge runs ruler-straight), in cells
+export function warpQ(x, z) {
+  const F = ICE.floe;
+  const wx = F.warpA * vnoise(x / F.warpL + 3.1, z / F.warpL - 1.7) + F.warp2A * vnoise(x / F.warp2L - 5.2, z / F.warp2L + 2.3);
+  const wz = F.warpA * vnoise(x / F.warpL - 7.4, z / F.warpL + 4.6) + F.warp2A * vnoise(x / F.warp2L + 1.9, z / F.warp2L - 6.1);
+  return [(x + wx) / F.cell, (z + wz) / F.cell];
+}
+const featX = (ix, iy) => ix + 0.5 + ICE.floe.jit * (hash2(ix, iy) - 0.5);
+const featY = (ix, iy) => iy + 0.5 + ICE.floe.jit * (hash2(ix + 913, iy - 271) - 0.5);
+
+// the floe the point lies in: [cell x, cell y, its centre x, y] (in cells)
+export function voro1(qx, qy) {
+  const ix = Math.floor(qx) | 0, iy = Math.floor(qy) | 0;
+  let best = 1e9, c = [0, 0, 0, 0];
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const fx = featX(ix + i, iy + j), fy = featY(ix + i, iy + j);
+    const d = (qx - fx) * (qx - fx) + (qy - fy) * (qy - fy);
+    if (d < best) { best = d; c = [ix + i, iy + j, fx, fy]; }
+  }
+  return c;
+}
+// the floe across the nearest edge (the nearest bisector): [cell x, cell y, centre x, y]
+export function voro2(qx, qy, A) {
+  let best = 1e9, c = [0, 0, 0, 0];
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    if (i === 0 && j === 0) continue;
+    const cx = A[0] + i, cy = A[1] + j;
+    const fx = featX(cx, cy), fy = featY(cx, cy);
+    const nx = fx - A[2], ny = fy - A[3], l = Math.hypot(nx, ny);
+    const e = (((fx + A[2]) * 0.5 - qx) * nx + ((fy + A[3]) * 0.5 - qy) * ny) / l;
+    if (e < best) { best = e; c = [cx, cy, fx, fy]; }
+  }
+  return c;
+}
+
+// 0 in the pack, 1 where the ice has broken up into open sea (one sector, far off)
+export function openness(x, z) {
+  const r = Math.hypot(x, z) + 1e-3;
+  const n = vnoise(x / 260 + 4.4, z / 260 - 2.2);
+  return sstep(ICE.open.cos[0], ICE.open.cos[1], (x * OPEN[0] + z * OPEN[1]) / r + 0.08 * n) * sstep(ICE.open.r[0], ICE.open.r[1], r * (1 + 0.35 * n));
+}
+
+// a floe's surface level at the point (its freeboard and its tilt; ICE.sea where it has gone)
+// C: [cell x, cell y, centre x, centre y]; q the point in cells; o the openness here
+export function floeLevel(C, qx, qy, o) {
+  const cx = C[0], cy = C[1];
+  const h1 = hash2(cx + 51, cy - 13), h2 = hash2(cx - 23, cy + 71), h3 = hash2(cx + 7, cy + 19), h4 = hash2(cx - 3, cy - 41);
+  const cell = ICE.floe.cell;
+  let L = ICE.level[0] + (ICE.level[1] - ICE.level[0]) * h1 + ICE.tilt * cell * ((h3 * 2 - 1) * (qx - C[2]) + (h4 * 2 - 1) * (qy - C[3]));
+  if (h2 < ICE.pThin) L = ICE.thin;
+  if (h2 > 1.04 - o * 1.1) L = ICE.sea;
+  return L;
+}
+
+// a 1D run of blocks along x (cells of 1), -1..1, each a value; it turns to the next over a share k of
+// a cell (k small: a broken notch; large: a soft wander)
+function blocks1(x, k, s) {
+  const i = Math.floor(x), f = x - i, ii = i | 0;
+  const u = sstep(0.5 - k, 0.5 + k, f);
+  return (hash2(ii, s) + (hash2(ii + 1, s) - hash2(ii, s)) * u) * 2 - 1;
+}
+
+// The edge between floes A and B: [d (m, signed across the edge: negative on the lesser floe's side,
+// with the edge's wander and broken notches), s (m along it), kind (0 plain step, 1 open lead,
+// 2 refrozen lead, 3 pressure ridge, 4 rafted), hq (0..1, the edge's own number)].
+// tw: the width (m) over which a notch turns (the shaders widen it with distance)
+export function edgeInfo(A, B, qx, qy, tw) {
+  const less = A[0] < B[0] || (A[0] === B[0] && A[1] < B[1]);
+  const P = less ? A : B, Q = less ? B : A;
+  const ax = P[0], ay = P[1], bx = Q[0], by = Q[1];
+  const hp = hash2((ax + bx) * 7 + 3, (ay + by) * 13 + ((ax - bx) * (ax - bx) + (ay - by) * (ay - by)) * 31);
+  const hq = hash2((ax + bx) * 5 - 11, (ay + by) * 3 + 17);
+  let nx = Q[2] - P[2], ny = Q[3] - P[3];
+  const l = Math.hypot(nx, ny); nx /= l; ny /= l;
+  const mx = (P[2] + Q[2]) * 0.5, my = (P[3] + Q[3]) * 0.5;
+  const cell = ICE.floe.cell;
+  const d = ((qx - mx) * nx + (qy - my) * ny) * cell;
+  const s = ((qx - mx) * -ny + (qy - my) * nx) * cell;
+  const k = Math.min(Math.max(tw / 0.9, 0.04), 0.5);
+  const rag = ICE.rag[0] * vnoise(s / 1.3 + hq * 37, 2.3) + ICE.rag[1] * blocks1(s / 0.9 + hq * 91, k, 77);
+  // the kind: chains along the level lines of two slow noises at the edge's middle (m), and a few strays
+  const I = ICE, wx = mx * cell, wz = my * cell;
+  const nL = vnoise(wx / I.leadLine[0] + I.leadLine[1], wz / I.leadLine[0] + I.leadLine[2]);
+  const nR = vnoise(wx / I.ridgeLine[0] + I.ridgeLine[1], wz / I.ridgeLine[0] + I.ridgeLine[2]);
+  let kind = hp < I.pRaft ? 4 : 0;
+  if (Math.abs(nR - I.ridgeAt) < I.ridgeBand || hp > 1 - I.pRidge) kind = 3;
+  if (Math.abs(nR) < I.refBand) kind = 2;
+  // (just outside a lead's line, where the lead has closed again, the plates are rafted)
+  if (Math.abs(nL) < I.leadBand * 1.7 && kind === 0) kind = 4;
+  if (Math.abs(nL) < I.leadBand || hp > 1 - I.pLead) kind = 1;
+  // a lead is widest along the middle of its line (hq is replaced by how near: 1 on the line)
+  const hq2 = kind === 1 ? Math.max(1 - Math.abs(nL) / I.leadBand, 0.15 * hq) : hq;
+  return [d + rag, s, kind, hq2, less ? 1 : 0];
+}
+
+// The ice: [height, water level here, ridge (0..1, on a ridge's blocks; under water, metres from the
+// ice's edge), thin (0..1: 1 new ice, about
+// 0.8 refrozen, 0.6 a thin floe, 0 thick)]. A, B the two floes (voro1, voro2), E their edge (edgeInfo),
+// rw the width of a step (the shaders widen it with distance), tw the width over which a ridge's
+// blocks turn one into the next.
+export function iceGround(x, z, qx, qy, A, B, E, rw, tw) {
+  const I = ICE;
+  const o = openness(x, z);
+  const less = E[4] === 1;
+  const LA = floeLevel(less ? A : B, qx, qy, o), LB = floeLevel(less ? B : A, qx, qy, o);
+  const d = E[0], s = E[1], kind = E[2], hq = E[3], u = Math.abs(d);
+  const jw = kind === 0 ? Math.max(rw, I.joint) : rw;
+  const side = sstep(-jw, jw, d);
+  const Ls = LA + (LB - LA) * side;
+  let h = Ls, ridge = 0;
+  if (kind === 1 || kind === 2) {
+    // a lead: open water with a rim of new ice, or refrozen; narrowing and widening along its length
+    const lead = kind === 1;
+    const W0 = lead ? I.lead : I.ref;
+    const w = W0[0] + (W0[1] - W0[0]) * hq * hq * (0.35 + 0.65 * sstep(-0.5, 0.6, vnoise(s / 19 + hq * 13, 5.5)));
+    const inner = 1 - sstep(w - rw, w + rw, u);
+    const rimW = lead ? I.rim * (0.5 + 0.5 * vnoise(s / 3.1 + hq * 5, 8.8)) : 0;
+    const rimIn = 1 - sstep(w + rimW - rw, w + rimW + rw, u);
+    h = Ls + (I.newIce - Ls) * rimIn;
+    h = h + ((lead ? I.sea : I.refrozen) - h) * inner;
+    h = Math.min(h, Math.max(Ls, I.newIce));
+    ridge = lead ? Math.max(w - u, 0) : 0;
+  } else if (kind === 3) {
+    // a pressure ridge: a sail of broken blocks over the edge, each block tilted its own way
+    const H = (I.ridgeH[0] + (I.ridgeH[1] - I.ridgeH[0]) * hq) * (0.5 + 0.5 * sstep(-0.6, 0.6, vnoise(s / 13 + hq * 7, 9.1)));
+    const wr = H * I.ridgeW + 0.6;
+    const env = H * Math.pow(Math.max(1 - u / wr, 0), 0.85);
+    if (env > 0) {
+      // two lattices of blocks, of different sizes and headings; the higher block wins, so the pile is
+      // a jumble, not a run of steps
+      const lat = (sc, rot, s0) => {
+        const cr = Math.cos(rot), sr = Math.sin(rot);
+        const bu = (s * cr - d * sr) / (I.block[0] * sc), bv = (s * sr + d * cr) / (I.block[1] * sc);
+        const fu = Math.floor(bu), fv = Math.floor(bv);
+        const k = Math.min(Math.max(tw / (I.block[0] * sc), 0.03), 0.5);
+        const uu = sstep(0.5 - k, 0.5 + k, bu - fu), uv = sstep(0.5 - k, 0.5 + k, bv - fv);
+        const top = (i, j) => {
+          const ci = (fu | 0) + i + s0, cj = (fv | 0) + j;
+          const b1 = hash2(ci + 3, cj - 7), b2 = hash2(ci - 11, cj + 5), b3 = hash2(ci + 29, cj + 13);
+          return env * (0.2 + 0.95 * b1 * b1) + (b2 * 2 - 1) * I.blockTilt * (bu - fu - i) * I.block[0] * sc * 0.5 + (b3 * 2 - 1) * I.blockTilt * (bv - fv - j) * I.block[1] * sc * 0.5;
+        };
+        const t0 = top(0, 0) + (top(1, 0) - top(0, 0)) * uu, t1 = top(0, 1) + (top(1, 1) - top(0, 1)) * uu;
+        return t0 + (t1 - t0) * uv;
+      };
+      const bt = Math.max(lat(1, 0.18, 0), lat(0.55, -0.5, 911) * 0.85, 0) * sstep(0, 0.25, env);
+      ridge = sstep(0.02, 0.15, bt);
+      h = Ls + bt;
+    }
+  } else if (kind === 4) {
+    // a rafted edge: one plate (O) reaches over the other by o metres, rising toward its broken edge
+    const oA = hq < 0.5;                      // the overriding plate is the lesser floe's
+    const dO = oA ? -d : d;                   // into the overriding plate (> 0), into the other (< 0)
+    const LO = oA ? LA : LB, LU = oA ? LB : LA;
+    const ov = I.raft[0] + (I.raft[1] - I.raft[0]) * hash2(Math.floor(hq * 4096) | 0, 5) * (0.55 + 0.45 * vnoise(s / 7 + hq * 3, 1.9));
+    const rb = I.raftRise[0] + (I.raftRise[1] - I.raftRise[0]) * hq * hq;
+    const top = LO + rb * (1 - sstep(0, 4.5, Math.max(dO, 0)));
+    const on = sstep(-ov - rw, -ov + rw, dO);
+    h = LU + (Math.max(top, LU + 0.05) - LU) * on;
+    if (LO < 0 || LU < 0) h = Ls;           // no rafting against open water
+  }
+  // hummocks and drifts on a floe (not on new or refrozen ice, not on the sea)
+  const mr = I.microA[0] * vnoise(x * I.microF[0] - 3.7, z * I.microF[0] + 5.1) + I.microA[1] * vnoise(x * I.microF[1] + 7.7, z * I.microF[1] - 1.3);
+  h += mr * sstep(0.08, 0.15, h);
+  // melt pools: on some thick floes, in their low places, away from the edges
+  const own = d < 0 ? (less ? A : B) : (less ? B : A);
+  const Lown = d < 0 ? LA : LB;
+  let W = 0;
+  if (hash2(own[0] - 77, own[1] + 33) < I.pPool && Lown > 0.12 && kind !== 3 && u > 2.5) W = Lown - I.pool;
   const lg = ledge(x, z) + mesa(x, z, rw);
-  const h = G.step * (k + rise) + micro + lg;
-  const W = lg > 0.02 ? -1e4 : G.step * k + wl;
-  return [h, W, k];
-}
-export const height = (x, z, wl) => ground(x, z, wl)[0];
-// what a walker stands on: stone or the water's surface
-export const surface = (x, z, wl) => { const g = ground(x, z, wl); return Math.max(g[0], g[1]); };
-
-// One family of cracks: the level line n = 0 of a noise stretched along the bedding, as a distance
-// in metres (|n| / |grad n|).
-export function crackFamily(x, z, F) {
-  const a = x * CX + z * CZ;
-  const c0 = -x * CZ + z * CX;
-  // the warp wanders a crack over metres; the bend swings it over tens of metres, so no long crack
-  // runs ruler-straight
-  const c = c0 + F.warp * vnoise(a / F.warpL + 5.5, c0 / F.warpL - 2.5) + F.bend * vnoise(a / F.bendL - 3.1, c0 / F.bendL + 7.7);
-  const nd = vnoiseD(a / F.along + F.seed, c / F.across + F.seed * 1.7);
-  const gm = Math.max(Math.hypot(nd[1] / F.along, nd[2] / F.across), 1e-3);
-  return Math.abs(nd[0]) / gm;
-}
-// distance to the nearest major and minor crack (m)
-export function cracks(x, z) {
-  return [crackFamily(x, z, G.crack1), crackFamily(x, z, G.crack2)];
+  h += lg;
+  if (lg > 0.02) W = -1e4;
+  // (under water, the third value is how far into the water the point lies from the ice's edge)
+  if (h < 0 && kind !== 1) ridge = u;
+  // thin: 1 new ice, 0.8 refrozen, 0.6 a thin floe, 0 a thick one
+  const thin = h < I.newIce + 0.006 ? 1 : h < I.refrozen + 0.01 ? 0.8 : h < I.thin + 0.03 ? 0.6 : 0;
+  return [h, W, ridge, thin];
 }
 
-// The river of sparks: a band that winds from the wall toward the standing point and past it.
-// R: { o: [x, z] a point on its centre line, d: [x, z] unit direction toward the wall, amp, wl, ph,
-// w0 (half width at o), grow (m over which the width doubles toward the wall) }. Returns 0..1.
+// The ground: [height, water level here (-1e4 where none can lie), ridge, thin]. rw: a step's width.
+export function ground(x, z, wl = 0, rw = 0.04, tw = 0.03) {
+  const [qx, qy] = warpQ(x, z);
+  const A = voro1(qx, qy), B = voro2(qx, qy, A);
+  const E = edgeInfo(A, B, qx, qy, tw);
+  return iceGround(x, z, qx, qy, A, B, E, rw, tw);
+}
+export const height = (x, z) => ground(x, z)[0];
+// what a walker stands on: ice or the water's surface
+export const surface = (x, z) => { const g = ground(x, z); return Math.max(g[0], g[1]); };
+// the nearest floe edge: [distance (m), kind] (for the sparks, which break out at open water and cracks)
+export function edgeAt(x, z) {
+  const [qx, qy] = warpQ(x, z);
+  const A = voro1(qx, qy), B = voro2(qx, qy, A);
+  const E = edgeInfo(A, B, qx, qy, 0.03);
+  return [Math.abs(E[0]), E[2]];
+}
+
+// The river of the light under the ice: a band that winds from the wall toward the standing point and
+// past it. R: { o: [x, z] a point on its centre line, d: [x, z] unit direction toward the wall, amp, wl,
+// ph, w0 (half width at o), grow (m over which the width doubles toward the wall) }. Returns 0..1.
 export function river(x, z, R) {
   const px = x - R.o[0], pz = z - R.o[1];
   const a = px * R.d[0] + pz * R.d[1];
