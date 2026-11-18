@@ -29,13 +29,18 @@ export const ICE = {
   lead: [0.5, 11],         // an open lead's half width, narrowest to widest (m)
   rim: 0.4,                // its rim of new ice and slush (m; round six: thinner, 0.9 before)
   ref: [0.6, 5],           // a refrozen lead's half width
-  ridgeH: [0.7, 2.1],      // a pressure ridge's sail height
+  ridgeH: [0.55, 1.3],     // a pressure ridge's sail height (round seven: low, mostly under 1.5 m; was 0.7 to 2.1)
   ridgeW: 1.9,             // its half width per metre of height (+ 0.6 m)
-  block: [1.15, 0.85],     // its blocks along and across (m)
-  blockTilt: 0.8,          // their tilt (m over m)
-  blockSlope: 3.0,         // (round six) the steepest a step between two blocks may be (m over m)
-  blockRound: 0.16,        // (round six) how far a block's edges are rounded down (m, at the largest size)
-  ridgeFill: [0.36, 0.14], // drifted snow in the ridge's lower gaps: a share of its height, and its wander
+  // (round seven) its blocks are slabs and plates: long along the ridge, thin across it, each leaning
+  // its own way (a steep tilt across: a plate on edge or leaning shows as a ramp up to a broken crest)
+  block: [1.25, 0.5],      // its plates along and across (m)
+  blockTilt: [0.7, 2.6],   // their tilt along and across (m over m, at most)
+  blockSlope: 5.0,         // the steepest a step between two plates may be (m over m)
+  ridgeFill: [0.6, 0.1],   // drifted snow over the ridge: a share of its height, and its wander
+  ridgeRamp: 0.9,          // (round seven) the drift reaches this much further up the windward side
+  // (round seven) where the visitor stands there is no ridge: none within r[0] m of the line between
+  // the two poses, full beyond r[1] (a ridge there ends in a drifted joint)
+  ridgeClear: [24, 34],
   raft: [0.6, 3.2],        // how far the overriding plate reaches over the other (m)
   raftRise: [0.08, 0.5],   // how far its edge stands over its own floe (a hand to most of a metre)
   rag: [0.24, 0.06],       // an edge's wander and its broken notches (m)
@@ -76,6 +81,11 @@ export const GROUNDS = {
 };
 
 export const GRID = { segments: 1024, r0: 0.2, rMax: 9000, ringK: 4.6e-4 };   // ringK: far ring spacing, dr = ringK r^2
+// (round seven) the ridges in the middle distance get their own fine mesh: a polar lattice about the
+// eye whose cells are k r across and kr k r along the ray (a few pixels; seen from standing height a
+// cell along the ray is a sliver, so fewer of them), from r0 to r1 m, laid only in tiles of tile x tile
+// cells that a ridge's plates reach. The ground grid there carries only the ridge's drift, under it
+export const RIDGE_MESH = { k: 0.0035, kr: 2.5, r0: 20, r1: 150, tile: 8, tw: 0.6 };
 
 // where the visitor stands, and how the camera looks (the same ground in every look, so the looks
 // compare like for like); the ledge pose stands on the ledge behind, near its front edge
@@ -105,7 +115,8 @@ export const CAM = { headingDeg: 0, near: 0.1, far: 60000 };
 // river: the sparks' band (see height.js river) in the view frame: amp, wl, ph, w0, grow, and how
 // many sparks and how bright the glow they cast on the stone
 // buds (round six: the growths): forms [[azimuth as a share of the half field of view, distance m,
-// height m], ...], near (none nearer, m), open (chance of a seam light); rows: far bud lights in rows
+// height m], ...], near (none nearer, m), open (chance of a seam light), veil (round seven: more haze
+// over the forms nearer than about 700 m); rows: far bud lights in rows
 // running out toward the wall [count, out to (m), lights out beyond (m, 0 none)]
 export const LOOKS = {
   far: {
@@ -146,7 +157,7 @@ export const LOOKS = {
     streak: [0, 9000, 30, 4000], streakCol: [0, 0, 0],
     fog: [1 / 5600, 1 / 4200],
     river: { amp: 9, wl: 70, ph: 0.4, w0: 6, grow: 160, count: 5200, glow: 0.8 },
-    buds: { forms: [[0.78, 380, 26], [-0.45, 1100, 60]], near: 60, open: 0.35, rows: [9, 2600, 1300] },
+    buds: { forms: [[0.78, 380, 26], [-0.45, 1100, 60]], near: 60, open: 0.35, rows: [9, 2600, 1300], veil: 0.2 },
     rain: 1.0, blow: 0.3, sast: 1.2, skySide: 1.6, ripple: 0.15, shadow: 0.3,
   },
   after: {
@@ -190,7 +201,7 @@ export const UNIFORM_TYPES = {
   uStreak: 'vec4', uStreakCol: 'vec3', uShelf2: 'vec4', uFace2: 'vec4', uFace3: 'vec4', uFace4: 'vec4',
   uGround: 'vec4', uGround2: 'vec4', uAlb: 'vec3',
   uRiverO: 'vec2', uRiverD: 'vec2', uRiverA: 'vec4', uRiverB: 'vec4', uSparkCol: 'vec3', uBudCol: 'vec3',
-  uRipple: 'float', uPxA: 'float', uMist: 'vec4', uRain: 'vec4', uIce: 'vec4',
+  uRipple: 'float', uPxA: 'float', uMist: 'vec4', uRain: 'vec4', uIce: 'vec4', uBudVeil: 'float',
 };
 
 // Flatten a look and a ground variant into the uniform values the materials receive.
@@ -235,6 +246,7 @@ export function lookUniforms(lookName, groundName, headingDeg, stand) {
     uRipple: L.ripple ?? 1, uPxA: 0.001,
     uMist: L.mist ?? [0, 1, 30, 1], uRain: [L.rain ?? 0, 0, 0, 0],
     uIce: [L.shadow ?? 1, L.blow ?? 0, L.sast ?? 1.15, L.skySide ?? 0],
+    uBudVeil: L.buds.veil ?? 0,
   };
   sheets.forEach((s, i) => { u[`uSheet${i}`] = s; });
   return u;

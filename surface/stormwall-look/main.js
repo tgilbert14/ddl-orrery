@@ -8,8 +8,8 @@
 //   clean=1                hide the readout (stills for the sheets)
 // window.__lookTest.ready is set once the still is drawn (and the bench, if asked, has run).
 
-import { ICE, GROUNDS, GRID, POSES, CAM, LOOKS, DEG, lookUniforms, riverOf } from '../worlds/stormwall/params.js';
-import { ground, surface, edgeAt, vnoise } from '../worlds/stormwall/height.js';
+import { ICE, GROUNDS, GRID, RIDGE_MESH, POSES, CAM, LOOKS, DEG, lookUniforms, riverOf } from '../worlds/stormwall/params.js';
+import { ground, surface, edgeAt, ridgeClear, vnoise } from '../worlds/stormwall/height.js';
 
 const RENDERERS = ['webgpu', 'webgl2'];
 const q = new URLSearchParams(location.search);
@@ -87,6 +87,56 @@ function buildGrid(THREE, a0, a1) {
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   return { geometry: g, vertices: pos.length / 3, triangles: idx.length / 3 };
+}
+
+// (round seven) the ridges' own mesh: a fine polar lattice about the eye (cells k r across, rings
+// r_i = r0 (1 + k)^i, spokes every k radians, so neighbouring tiles share their vertices exactly), laid
+// only in the tiles of tile x tile cells that a pressure ridge reaches. Heights come from the same
+// vertex code as the grid. A tile is tested at its centre first: one nearer to no edge than a ridge's
+// widest reach plus its own radius is skipped; else at 5 x 5 points for a ridge's edge near enough
+// (only as far as the plates reach, wr at the tallest: beyond that the ridge is its drift, which the grid
+// carries)
+const RIDGE_REACH = ICE.ridgeH[1] * ICE.ridgeW + 0.6 + 0.2;
+function buildRidgeMesh(THREE, eye, a0, a1) {
+  const { k, kr, r0, r1, tile: T } = RIDGE_MESH;
+  const nR = Math.ceil(Math.log(r1 / r0) / Math.log(1 + k * kr));
+  const ringR = (i) => r0 * Math.pow(1 + k * kr, i);
+  const j0 = Math.floor(a0 / k), j1 = Math.ceil(a1 / k);
+  const pos = [], idx = [];
+  let tiles = 0, tested = 0, rMin = Infinity, rMax = 0;
+  const at = (i, j) => { const r = ringR(i), a = j * k; return [eye[0] + r * Math.cos(a), eye[2] + r * Math.sin(a)]; };
+  for (let ti = 0; ti < nR; ti += T) {
+    for (let tj = j0; tj < j1; tj += T) {
+      const iE = Math.min(ti + T, nR), jE = Math.min(tj + T, j1);
+      const [cx, cz] = at((ti + iE) / 2, (tj + jE) / 2);
+      const rad = 0.75 * ringR(iE) * k * T * Math.max(kr, 1);   // (about half the tile's diagonal)
+      if (edgeAt(cx, cz)[0] > RIDGE_REACH + rad + 0.6) continue;
+      tested++;
+      let hit = false;
+      for (let a = 0; a <= 4 && !hit; a++) for (let b = 0; b <= 4 && !hit; b++) {
+        const [x, z] = at(ti + (iE - ti) * a / 4, tj + (jE - tj) * b / 4);
+        const [u, kind] = edgeAt(x, z);
+        if (kind === 3 && u < RIDGE_REACH + rad * 0.5 && ridgeClear(x, z) > 0) hit = true;
+      }
+      if (!hit) continue;
+      tiles++;
+      const v0 = pos.length / 3, nj = jE - tj + 1;
+      for (let i = ti; i <= iE; i++) {
+        const r = ringR(i);
+        rMin = Math.min(rMin, r); rMax = Math.max(rMax, r);
+        for (let j = tj; j <= jE; j++) pos.push(r * Math.cos(j * k), 0, r * Math.sin(j * k));
+      }
+      for (let i = 0; i < iE - ti; i++) for (let j = 0; j < jE - tj; j++) {
+        const a = v0 + i * nj + j, b = a + nj;
+        idx.push(a, a + 1, b, a + 1, b + 1, b);
+      }
+    }
+  }
+  if (!tiles) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  g.setIndex(new THREE.BufferAttribute(new Uint32Array(idx), 1));
+  return { geometry: g, vertices: pos.length / 3, triangles: idx.length / 3, tiles, tested, range: [rMin, rMax] };
 }
 
 // ---- the growths (round five): ice-crusted mineral spires. A rough column of dark mineral, leaning,
@@ -248,6 +298,17 @@ async function run() {
   groundMesh.position.set(eye[0], 0, eye[2]);
   mats.set('uGridOrigin', [eye[0], eye[2]]);
   scene.add(sky, groundMesh);
+  // (round seven) the ridges' own mesh, drawn first so the grid's drift under it is not shaded
+  const t0R = performance.now();
+  const rm = buildRidgeMesh(THREE, eye, headingDeg * DEG - wedge, headingDeg * DEG + wedge);
+  state.ridgeMesh = rm ? { vertices: rm.vertices, triangles: rm.triangles, tiles: rm.tiles, tested: rm.tested, range: rm.range.map((v) => +v.toFixed(1)), ms: Math.round(performance.now() - t0R) } : null;
+  if (rm) {
+    const ridgeMesh = new THREE.Mesh(rm.geometry, mats.ridge);
+    ridgeMesh.frustumCulled = false; ridgeMesh.renderOrder = -1;
+    ridgeMesh.position.set(eye[0], 0, eye[2]);
+    mats.set('uStripR', [RIDGE_MESH.r0 - 0.01, rm.range[1]]);
+    scene.add(ridgeMesh);
+  }
 
   const rnd = rng(seed);
   const R = riverOf(values);
@@ -506,7 +567,7 @@ async function run() {
     `Stormwall look test - ${look}, ground ${gName.toUpperCase()}, ${pose}, seed ${seed}`,
     `renderer asked: ${rName}; running on: ${backend}`,
     `canvas: ${state.canvas[0]} x ${state.canvas[1]} px (CSS ${state.css[0]} x ${state.css[1]}, DPR ${dpr})`,
-    `grid: ${grid.vertices.toLocaleString()} vertices; sparks ${sparks} (+${state.reflections} seen in the water); buds ${budCount} (${cores.length} open)`,
+    `grid: ${grid.vertices.toLocaleString()} vertices; ridge mesh: ${state.ridgeMesh ? `${state.ridgeMesh.vertices.toLocaleString()} vertices in ${state.ridgeMesh.tiles} tiles, ${state.ridgeMesh.ms} ms to lay` : 'none'}; sparks ${sparks} (+${state.reflections} seen in the water); buds ${budCount} (${cores.length} open)`,
     `first frame: ${state.firstFrameMs} ms after navigation start (includes shader compile)`,
     pr?.error ? `height check: failed (${pr.error})` : `height check: GPU vs height.js at ${pr.points} points, max |dh| ${pr.maxDiff.toExponential(2)} m, max |dW| ${pr.maxDiffW.toExponential(2)} m${pr.ridge ? ` (64 of them over a ridge at ${pr.ridge.at}: |dh| ${pr.ridge.maxDiff.toExponential(2)} m)` : ''}`,
     typeof b === 'object' ? `bench: batched ${b.msPerFrameMedian} ms/frame (${b.runs.join(', ')}); synced ${b.syncedMedian} (${b.synced.join(', ')})${b.gpu ? `; GPU timer ${b.gpuMedian} (${b.gpu.join(', ')})` : ''}` : 'bench: off (add bench=1)',

@@ -14,9 +14,9 @@
 // tabular icebergs frozen into the pack (the mesas) are the scale cue at the wall's foot.
 // Function order (kept identical in tsl-material.js):
 //   hash2 -> vnoise -> vnoiseD -> ledge -> mesa -> warpQ -> voro1 -> voro2 -> openness -> floeLevel ->
-//   edgeInfo -> iceGround -> ground -> river
+//   ridgeClear -> edgeInfo -> iceGround -> ground -> river
 
-import { G, ICE, DEG } from './params.js';
+import { G, ICE, DEG, POSES } from './params.js';
 
 const OPEN = [Math.cos(ICE.open.deg * DEG), Math.sin(ICE.open.deg * DEG)];
 const sstep = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
@@ -137,6 +137,14 @@ export function floeLevel(C, qx, qy, o) {
 }
 
 const fract = (x) => x - Math.floor(x);
+const WIND = [Math.cos(ICE.windDeg * DEG), Math.sin(ICE.windDeg * DEG)];
+// (round seven) 0 near where the visitor stands (within ICE.ridgeClear[0] m of the line between the two
+// poses), 1 beyond ICE.ridgeClear[1]: no pressure ridge in the foreground
+export function ridgeClear(x, z) {
+  const ax = POSES.ledge.x, az = POSES.ledge.z, vx = POSES.stand.x - ax, vz = POSES.stand.z - az;
+  const t = Math.min(Math.max(((x - ax) * vx + (z - az) * vz) / (vx * vx + vz * vz), 0), 1);
+  return sstep(ICE.ridgeClear[0], ICE.ridgeClear[1], Math.hypot(x - ax - vx * t, z - az - vz * t));
+}
 // (round six) a smooth maximum: max(a, b) with the crease rounded over k (where a pile's blocks meet
 // each other or the snow, a crease narrower than the mesh's cells drew a saw along it)
 export function smax(a, b, k) {
@@ -190,13 +198,14 @@ export function edgeInfo(A, B, qx, qy, tw) {
 // 0.8 refrozen, 0.6 a thin floe, 0 thick)]. A, B the two floes (voro1, voro2), E their edge (edgeInfo),
 // rw the width of a step (the shaders widen it with distance), tw the width over which a ridge's
 // blocks turn one into the next.
-export function iceGround(x, z, qx, qy, A, B, E, rw, tw) {
+export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
   const I = ICE;
   const o = openness(x, z);
   const less = E[4] === 1;
   const LA = floeLevel(less ? A : B, qx, qy, o), LB = floeLevel(less ? B : A, qx, qy, o);
   const d = E[0], s = E[1], kind = E[2], hq = E[3], u = Math.abs(d);
-  const jw = kind === 0 ? Math.max(rw, I.joint) : rw;
+  // (round seven: a ridge faded out near the visitor ends in a drifted joint)
+  const jw = kind === 0 ? Math.max(rw, I.joint) : kind === 3 ? Math.max(rw, I.joint * (1 - ridgeClear(x, z))) : rw;
   const side = sstep(-jw, jw, d);
   const Ls = LA + (LB - LA) * side;
   let h = Ls, ridge = 0;
@@ -213,24 +222,26 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw) {
     h = Math.min(h, Math.max(Ls, I.newIce));
     ridge = lead ? Math.max(w - u, 0) : 0;
   } else if (kind === 3) {
-    // a pressure ridge: a sail of broken blocks over the edge, each block tilted its own way
-    const H = (I.ridgeH[0] + (I.ridgeH[1] - I.ridgeH[0]) * hq) * (0.5 + 0.5 * sstep(-0.6, 0.6, vnoise(s / 13 + hq * 7, 9.1)));
+    // a pressure ridge: a low sail of broken slabs and plates over the edge, drifted over
+    const cf = ridgeClear(x, z);
+    const H = (I.ridgeH[0] + (I.ridgeH[1] - I.ridgeH[0]) * hq) * (0.5 + 0.5 * sstep(-0.6, 0.6, vnoise(s / 13 + hq * 7, 9.1))) * cf;
     const wr = H * I.ridgeW + 0.6;
     const env = H * Math.pow(Math.max(1 - u / wr, 0), 0.85);
     if (env > 0) {
-      // (round six) rubble, not folded paper: two lattices of blocks of different sizes and headings
-      // (the highest block wins), each laid in staggered courses whose blocks have their own length, so
-      // sizes run from about four decimetres to nearly two metres; every block is tilted its own way and its
-      // edges are rounded (a pillow, flat in the middle); drifted snow fills the lower gaps as a smooth
-      // surface, so the blocks stand out of the snow half buried. The blocks turn one into the next over
-      // tw, which the shaders keep at least two and a half mesh cells wide, so the mesh can follow them
+      // (round seven) slabs and plates, not pillows: two lattices of them at their own headings and
+      // sizes (the highest wins), each laid in staggered courses whose plates have their own length.
+      // A plate is long along its course and thin across it, its top a plane tilted its own way: a steep
+      // tilt across makes a plate on edge or leaning, a ramp up to a broken crest and a drop to the next.
+      // No rounding. The drift (below) buries most of each plate, so only crests and a few faces show
+      // (the plates lean less where the pile is low: at its foot and where it ends, a full tilt drew spikes)
+      const tk = env / (env + 0.35);
       const lat = (sc, rot, s0) => {
         const cr = Math.cos(rot), sr = Math.sin(rot);
         const bu0 = (s * cr - d * sr) / (I.block[0] * sc), bv = (s * sr + d * cr) / (I.block[1] * sc);
         const fv = Math.floor(bv);
         const row = (j) => {
           const rj = (fv | 0) + j + s0;
-          // (one hash a course and one a block; the other numbers are taken from it, fract(h * k))
+          // (one hash a course and one a plate; the other numbers are taken from it, fract(h * k))
           const hr = hash2(rj + 41, 17), rs = 0.6 + 0.8 * hr;
           const bu = bu0 / rs + 7 * fract(hr * 53);
           const fu = Math.floor(bu);
@@ -239,13 +250,11 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw) {
             const ci = (fu | 0) + i;
             const b1 = hash2(ci + 3, rj - 7), b2 = fract(b1 * 37), b3 = fract(b1 * 91);
             const lu = bu - fu - i;
-            const qu = 4 * lu * lu, qv = 4 * lv * lv;
-            return env * (0.15 + 1.0 * b1 * b1) + (b2 * 2 - 1) * I.blockTilt * lu * I.block[0] * sc * rs * 0.5
-              + (b3 * 2 - 1) * I.blockTilt * lv * I.block[1] * sc * 0.5 - I.blockRound * sc * 0.5 * (qu * qu + qu + qv * qv + qv);
+            return env * (0.22 + 0.95 * b1 * b1) + ((b2 * 2 - 1) * I.blockTilt[0] * lu * I.block[0] * sc * rs
+              + (b3 * 2 - 1) * I.blockTilt[1] * lv * I.block[1] * sc) * tk;
           };
-          // (a block turns into the next over tw, or wider where the step between them is tall: never
-          // steeper than I.blockSlope, up to a fifth of the block, so a tall step spans more mesh cells and the
-          // block keeps its flat middle)
+          // (a plate turns into the next over tw, or wider where the step between them is tall: never
+          // steeper than I.blockSlope, up to a fifth of the plate)
           const t0 = top(0), t1 = top(1);
           const bs = I.block[0] * sc * rs;
           const ku = Math.min(Math.max(tw / bs, Math.min(Math.abs(t1 - t0) / I.blockSlope / bs, 0.22), 0.03), 0.5);
@@ -257,10 +266,20 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw) {
         return r0 + (r1 - r0) * sstep(0.5 - kv, 0.5 + kv, bv - fv);
       };
       const kc = Math.max(Math.min(tw * 1.5, env * 0.5, 0.4), 1e-3);   // (to nothing at the pile's foot)
-      const bt = Math.max(smax(lat(1, 0.18, 0), lat(0.55, -0.5, 911) * 0.9, kc), 0) * sstep(0, 0.25, env);
-      const ue = u / wr, envS = H * Math.max(1 - ue * ue, 0);
-      // (its wander: two sines along and across the ridge, cheaper than a noise and as good under snow)
+      let bt = Math.max(smax(lat(1, 0.18, 0), lat(0.6, -0.55, 911) * 0.9, kc), 0) * sstep(0, 0.25, env);
+      // the drift: snow ramps up the windward side to near the crest and fills the gaps; on the lee it
+      // falls off round. (round seven) Its wander: two sines along and across the ridge
+      const less = E[4] === 1, Pc = less ? A : B, Qc = less ? B : A;
+      const nx = Qc[2] - Pc[2], ny = Qc[3] - Pc[3], nl = Math.hypot(nx, ny);
+      const dw = (nx * WIND[0] + ny * WIND[1]) / nl;
+      const ue = d * dw < 0 ? u / (wr * (1 + I.ridgeRamp * Math.abs(dw))) : u / wr;
+      const envS = H * Math.max(1 - ue * ue, 0);
       const fill = envS * (I.ridgeFill[0] + I.ridgeFill[1] * (0.6 * Math.sin(s * 0.43 + hq * 11) + 0.4 * Math.sin(s * 1.37 + d * 0.9 + hq * 5)));
+      // (far off, where the plates turn over more than about half their size, the pile is drawn as its
+      // drift and a little more: single plates drew needles there)
+      bt = bt + (fill * 1.25 - bt) * sstep(0.25, 0.7, tw);
+      // (nb < 1: the ground grid under the ridge mesh carries only the drift)
+      bt *= nb;
       ridge = sstep(0.0, 0.08, bt - fill);
       h = Ls + smax(bt, fill, kc);
     }

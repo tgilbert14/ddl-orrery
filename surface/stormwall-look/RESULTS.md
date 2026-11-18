@@ -1,3 +1,109 @@
+# Stormwall look test: round seven results
+
+Measured 18 Nov 2026, same machine and method as round six. Stills, sheets and 1:1 crops are in the work
+folder: `sw/work/sheets7/` (sources in `sw/work/final7/`, bench logs in `sw/work/bench7/`). Round seven is
+a narrow pass the owner approved: the pressure ridge and the lit crack in near. Nothing else was meant
+to change (wall, palette, spires, water, foreground detail, after's light).
+
+## What changed
+
+1. **The ridge left the foreground** (`ridgeClear` in `height.js` and the shader).
+   - There is no ridge within 24 m of the line between the two poses. It reaches full height from 34 m.
+     A ridge that fades out there ends in a drifted joint (the joint's 0.7 m drift), with its drift on
+     both sides of the seam.
+   - In every standing view the near-right ground is now floe surface and drift. The ridges that remain
+     cross the middle distance. In near and far that is the line at about 80 to 95 m right of centre and
+     the short end at about 27 to 34 m by the lead.
+2. **Ridge shape: slabs and plates, drifted** (`ICE.block`, `blockTilt`, `ridgeFill`, `ridgeRamp`).
+   - The plates are 1.25 by 0.5 m on the larger lattice. Each top is a plane tilted up to 0.7 along and
+     2.6 across (m over m), so a plate on edge or leaning shows as a ramp up to a broken crest and a drop.
+     There is no rounding (round six's pillows are gone). Tilt scales down where the pile is low, so its
+     foot and its ends do not spike.
+   - The drift is 0.6 of the ridge's height. It reaches 1.9 times further up the windward side, so only
+     crests and a few faces show.
+   - The sail is 0.55 to 1.3 m (was 0.7 to 2.1). Single plates rise to about 1.2 times that.
+   - Far off, where plates would turn over more than about half their size, the ridge is drawn as its
+     drift (this removed the needles).
+   - The facet mosaic in the shading is gone, so no per-facet tone steps remain. Faces keep round six's
+     colour (blue-green clean faces, dusted patches, blue gaps).
+3. **A mesh of its own for the middle-distance ridge** (`RIDGE_MESH`, `buildRidgeMesh` in `main.js`).
+   - The ground grid's rings are 1.7 m apart at 60 m and 3.7 m at 90 m, too coarse to carry a 1 m ridge.
+     So the ridges from 20 to 150 m get a fine polar lattice about the eye. Its cells are 0.0035 r across
+     and 2.5 times that along the ray, so seen from standing height they are not slivers.
+   - The lattice is laid only in 8 x 8-cell tiles that a ridge's plates reach. That is 8.8 to 11.8k
+     vertices in 111 to 146 tiles, laid in 9 to 16 ms on the CPU.
+   - Neighbouring tiles share their vertices exactly. The grid there carries only the drift, under the
+     plates, and the ridge mesh draws first.
+   - On the ridge mesh the slope is taken from the height formula's own differences across the pixel quad,
+     not from the mesh. That costs two fewer ground evaluations per ridge pixel and shows no triangles.
+4. **The lit crack follows the floe's own fractures** (near only; far and after unchanged).
+   - The three freehand lines are gone. The light now comes up through the joints between floes and
+     through the seam the faded ridge leaves. That seam runs from the right edge at about 8 m to the lead
+     at 27 m, inside the light's band. It also comes up faintly through the baked fine cracks in the band.
+   - The seam is lit in stretches (about a third of its length), where it is scoured bare as clear
+     refrozen ice a metre or two wide, and is dark under snow.
+   - Most of the light is a broad, low-contrast, bluish-violet glow about 0.4 to 1.1 m wide whose width
+     wanders. A hairline core shows only in short stretches within the lit ones. Its strength is about 0.4
+     of round six's and the glow's about 0.5.
+5. **Smaller items.**
+   - *The wisp over near's ridge:* it was the under-ice light's "veins" (a noise's zero lines). One ran
+     toward the eye and stood up on screen. Veins are now kept only where the light is a trace (far, after).
+   - *Near's nearest tower (380 m):* `buds.veil` 0.2 adds haze to forms nearer than about 700 m, in near
+     only. It costs nothing measurable.
+
+## Measured
+
+Frame time at 2880x1800 standing, ms per frame, two sessions (`bench7/session1.log`, `session2.log`):
+
+| look  | WebGPU batched | WebGPU synced | WebGL2 GPU timer | WebGL2 synced | limit |
+|-------|----------------|---------------|------------------|---------------|-------|
+| far   | 6.22 / 6.23    | 6.62 / 6.65   | 6.30 / 6.30      | 6.77 / 6.77   | 6.3   |
+| near  | 6.24 / 6.24    | 6.68 / 6.66   | 6.09 / 6.09      | 6.55 / 6.54   | 6.3   |
+| after | 6.94 / 6.94    | 7.37 / 7.37   | 6.96 / 6.96      | 7.42 / 7.43   | 7.0   |
+
+Round six (WebGPU / WebGL2 GPU timer): far 6.26 / 6.31, near 6.25 / 6.10, after 6.98 / 6.96. Every figure is
+within its limit. Far on WebGL2 has no margin (6.30).
+
+- *Where the time went:* with the ridge out of the foreground and the facets gone, near costs 6.11 on WebGPU
+  and far 6.23 on WebGL2 without the ridge mesh, a saving of 0.14 and 0.08 ms. The ridge mesh spends that
+  back: about 0.13 in near on WebGPU and 0.07 in far on WebGL2, about 0.04 of it for the extra draw alone.
+- *Ridge-mesh trials:* the first, denser one (0.0022 r cells, 16-cell tiles, out to 420 m, 196k vertices)
+  cost 0.6 ms. Its slivers, seen edge-on, were shaded many times over.
+- Console: empty on all 24 pages of the final set and on the 12 bench pages.
+- *Height check, GPU against height.js:* max |dh| 1.3e-4 m, on the ridge probe (64 points 4 cm apart at
+  (26.8, 9.8), heights -0.6 to 0.75 m, by the lead). Round six had 2.2e-5. The steeper plates (tilt 2.6)
+  magnify float32 error in the turn between plates. The wide pattern is unchanged. Max |dW| 6.0e-8 m. The
+  figures are the same on both backends and from the ledge.
+- First frame 573 to 701 ms after navigation.
+- Both backends agree by eye on the sheets and on the 1:1 crops.
+
+## Judged against "would this pass as a photograph" (my own 1:1 crops)
+
+1. **Ridge: better, not yet a photograph.**
+   - The foreground is clean in every standing view. The draped boulders and the serration are gone.
+   - At 80 to 95 m (far, after) the ridge is a low line of small angular pieces with blue faces in drift.
+     At 1:1 it reads as broken ice more than as rocks, but it is small and easy to miss. In near it is
+     barely visible behind the lead.
+   - The short end at 27 to 34 m reads as a small broken pile on a drift. Its few pieces are still a
+     little blobby at 1:1.
+   - Beyond 150 m, ridges on the grid are smooth humps (no needles).
+2. **Crack: no longer a neon line; from standing it is now perhaps too weak.**
+   - From standing it is a soft violet glow in two or three stretches along the seam at the right, with a
+     short hairline. You notice it after the wall and the lead.
+   - At 1:1 the glow reads partly as a lit smudge in the snow rather than light inside ice, because the
+     sastrugi streaks run through it.
+   - From the ledge the seam is seen nearer and shows as a broken line with short bright hairlines. That
+     is closer to the target, but its hairline stretches are still a little crisp.
+3. **The nearest tower** is a touch softer. It still reads as a modelled form at 1:1.
+
+## Not measured
+
+- No real phone; seed 1 only; standing pose benched only; nothing moves. Whether the ridge mesh's small
+  plates or the seam's glow shimmer in motion is unchecked.
+- The ridge mesh is laid once for a fixed eye. A walking build would have to re-lay its tiles as the eye
+  moves (about 10 to 16 ms on the CPU for one view's wedge).
+- No 1:1 crops of the ledge pose.
+
 # Stormwall look test: round six results
 
 Measured 18 Nov 2026, same machine and method as round five (headless Chrome through Playwright,
