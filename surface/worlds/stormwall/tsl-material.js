@@ -39,6 +39,12 @@ const RISER_MESH = 0.06;
 // the share of a step within which a riser's foot is read (the grit and fragments there)
 // (round five) a ridge's blocks turn one into the next over this share of their distance (m per m)
 const TW_K = 0.003;
+const TW_CELLS = 2.5;
+// (round six) and never less than a mesh cell and a half (the grid's cell at r: the larger of its
+// ring's arc and its ring spacing), in the mesh and the shading alike: blocks that turned over less
+// than a cell were what drew the saw teeth along the ridges' block edges (the triangles straddled the
+// turn, and the shading's face colour, read from the mesh's height, followed the triangles)
+const twOf = (r0) => max(clamp(r0.mul(TW_K), 0.03, 0.2), max(r0.mul((2 * Math.PI) / GRID.segments), r0.mul(r0).mul(GRID.ringK)).mul(TW_CELLS));
 // wind ripples on the pools (round four): short wavelets, only inside drifting wind patches (a cat's
 // paw), so the water is a still mirror nearly everywhere (angle, wavelength m, slope)
 const RIPS = [[0.30, 0.07, 0.07], [1.20, 0.11, 0.06], [-0.50, 0.17, 0.05], [0.80, 0.27, 0.04], [-1.10, 0.43, 0.03]];
@@ -157,6 +163,7 @@ export function createTslMaterials(values, tex) {
   }
   const uGridOrigin = uniform(new THREE.Vector2());
   const uProbeO = uniform(new THREE.Vector2());
+  const uProbeS = uniform(1.0);   // (round six) the probe pattern's scale: 1 the wide pattern, small to sample one ridge closely
   const domes = bakeDomes();
   const ntex = bakeNoise(TN.N), ntexH = bakeNoise(TNH.N);
   // (texel centres sit at lattice points and half-cells, so offset by half a texel)
@@ -295,6 +302,10 @@ export function createTslMaterials(values, tex) {
     L.assign(select(h2.greaterThan(float(1.04).sub(o.mul(1.1))), float(ICE.sea), L));
     return L;
   }).setLayout({ name: 'swFloeLevel', type: 'float', inputs: [{ name: 'C', type: 'vec4' }, { name: 'q', type: 'vec2' }, { name: 'o', type: 'float' }] });
+  const smax = (a, b, k) => {
+    const hh = max(k.sub(abs(a.sub(b))), 0.0).div(k);
+    return max(a, b).add(hh.mul(hh).mul(k).mul(0.25));
+  };
   const blocks1 = (x, k, s) => {
     const i = floor(x).toVar();
     const u = sst(float(0.5).sub(k), float(0.5).add(k), x.sub(i));
@@ -362,28 +373,51 @@ export function createTslMaterials(values, tex) {
       const wr = H.mul(ICE.ridgeW).add(0.6);
       const env = H.mul(pow(max(float(1.0).sub(u.div(wr)), 0.0), 0.85)).toVar();
       If(env.greaterThan(0.0), () => {
-        // (two lattices of blocks, of different sizes and headings; the higher block wins)
+        // (round six: rubble. Two lattices in staggered courses of blocks of their own lengths, the
+        // highest wins; each block tilted its own way with rounded edges; snow fills the lower gaps)
         const lat = (sc, rot, s0) => {
           const cr = Math.cos(rot), sr = Math.sin(rot);
-          const bu = s.mul(cr).sub(d.mul(sr)).div(ICE.block[0] * sc).toVar();
+          const bu0 = s.mul(cr).sub(d.mul(sr)).div(ICE.block[0] * sc).toVar();
           const bv = s.mul(sr).add(d.mul(cr)).div(ICE.block[1] * sc).toVar();
-          const fu = floor(bu).toVar(), fv = floor(bv).toVar();
-          const k = clamp(tw.div(ICE.block[0] * sc), 0.03, 0.5).toVar();
-          const uu = sst(float(0.5).sub(k), float(0.5).add(k), bu.sub(fu)), uv = sst(float(0.5).sub(k), float(0.5).add(k), bv.sub(fv));
-          const iu = int(fu).add(int(s0)).toVar(), iv = int(fv).toVar();
-          const top = (i, j) => {
-            const ci = iu.add(int(i)), cj = iv.add(int(j));
-            const b1 = hash2(ci.add(int(3)), cj.sub(int(7))), b2 = hash2(ci.sub(int(11)), cj.add(int(5))), b3 = hash2(ci.add(int(29)), cj.add(int(13)));
-            return env.mul(b1.mul(b1).mul(0.95).add(0.2))
-              .add(b2.mul(2.0).sub(1.0).mul(bu.sub(fu).sub(i)).mul(ICE.blockTilt * ICE.block[0] * sc * 0.5))
-              .add(b3.mul(2.0).sub(1.0).mul(bv.sub(fv).sub(j)).mul(ICE.blockTilt * ICE.block[1] * sc * 0.5));
+          const fv = floor(bv).toVar();
+          const iv = int(fv).add(int(s0)).toVar();
+          const row = (j) => {
+            const rj = iv.add(int(j)).toVar();
+            const hr = hash2(rj.add(int(41)), int(17)).toVar();
+            const rs = hr.mul(0.8).add(0.6).toVar();
+            const bu = bu0.div(rs).add(hr.mul(53.0).fract().mul(7.0)).toVar();
+            const fu = floor(bu).toVar();
+            const lv = bv.sub(fv).sub(j).toVar();
+            const qv = lv.mul(lv).mul(4.0).toVar();
+            const iu = int(fu).toVar();
+            const top = (i) => {
+              const ci = iu.add(int(i));
+              const b1 = hash2(ci.add(int(3)), rj.sub(int(7))).toVar();
+              const b2 = b1.mul(37.0).fract(), b3 = b1.mul(91.0).fract();
+              const lu = bu.sub(fu).sub(i).toVar();
+              const qu = lu.mul(lu).mul(4.0);
+              return env.mul(b1.mul(b1).mul(1.0).add(0.15))
+                .add(b2.mul(2.0).sub(1.0).mul(lu).mul(rs).mul(ICE.blockTilt * ICE.block[0] * sc * 0.5))
+                .add(b3.mul(2.0).sub(1.0).mul(lv).mul(ICE.blockTilt * ICE.block[1] * sc * 0.5))
+                .sub(qu.mul(qu).add(qu).add(qv.mul(qv)).add(qv).mul(ICE.blockRound * sc * 0.5));
+            };
+            // (never steeper than ICE.blockSlope: a tall step spans several mesh cells)
+            const t0 = top(0).toVar(), t1 = top(1).toVar();
+            const bs = rs.mul(ICE.block[0] * sc).toVar();
+            const ku = clamp(max(tw.div(bs), min(abs(t1.sub(t0)).div(bs.mul(ICE.blockSlope)), 0.22)), 0.03, 0.5);
+            return mix(t0, t1, sst(float(0.5).sub(ku), float(0.5).add(ku), bu.sub(fu)));
           };
-          const t0 = mix(top(0, 0), top(1, 0), uu), t1 = mix(top(0, 1), top(1, 1), uu);
-          return mix(t0, t1, uv);
+          const r0 = row(0).toVar(), r1 = row(1).toVar();
+          const kv = clamp(max(tw.div(ICE.block[1] * sc), min(abs(r1.sub(r0)).div(ICE.blockSlope * ICE.block[1] * sc), 0.22)), 0.03, 0.5);
+          return mix(r0, r1, sst(float(0.5).sub(kv), float(0.5).add(kv), bv.sub(fv)));
         };
-        const bt = max(max(lat(1, 0.18, 0), lat(0.55, -0.5, 911).mul(0.85)), 0.0).mul(sst(0.0, 0.25, env)).toVar();
-        ridge.assign(sst(0.02, 0.15, bt));
-        h.assign(Ls.add(bt));
+        const kc = max(min(min(tw.mul(1.5), env.mul(0.5)), 0.4), 1e-3).toVar();
+        const bt = max(smax(lat(1, 0.18, 0), lat(0.55, -0.5, 911).mul(0.9), kc), 0.0).mul(sst(0.0, 0.25, env)).toVar();
+        const ue = u.div(wr);
+        const envS = H.mul(max(float(1.0).sub(ue.mul(ue)), 0.0));
+        const fill = envS.mul(s.mul(0.43).add(hq.mul(11.0)).sin().mul(0.6).add(s.mul(1.37).add(d.mul(0.9)).add(hq.mul(5.0)).sin().mul(0.4)).mul(ICE.ridgeFill[1]).add(ICE.ridgeFill[0])).toVar();
+        ridge.assign(sst(0.0, 0.08, bt.sub(fill)));
+        h.assign(Ls.add(smax(bt, fill, kc)));
       });
     });
     If(kind.greaterThan(3.5), () => {
@@ -835,8 +869,8 @@ export function createTslMaterials(values, tex) {
 
   // ---------------------------------------------------------------- ground and water (round five: sea ice)
   // light on a surface with the key partly shadowed (keyVis 0..1)
-  const lightOnS = (alb, n, keyVis) => {
-    const amb = mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5));
+  const lightOnS = (alb, n, keyVis, side = float(1.0)) => {
+    const amb = mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5)).mul(side);
     const key = U.uKeyCol.mul(max(dot(n, U.uKeyDir), 0.0)).mul(keyVis);
     const wg = U.uWallGlow.mul(max(dot(n, U.uWallLDir).add(0.25), 0.0).div(1.25));
     return alb.mul(amb.add(key).add(wg));
@@ -854,7 +888,7 @@ export function createTslMaterials(values, tex) {
     // half a cell of a step's line (a lead's or refrozen lead's bank, a rafted plate's edge) is moved
     // onto that line, just on its own side, so the triangles there stand up as the step's face and
     // run along it (no saw teeth, no rounded bank). Elsewhere the steps are widened as before
-    const tw0 = clamp(r0.mul(TW_K), 0.03, 0.2).toVar();
+    const tw0 = twOf(r0).toVar();
     const cs = max(r0.mul((2 * Math.PI) / GRID.segments), r0.mul(r0).mul(GRID.ringK)).toVar();
     const rvW = max(float(0.04), r0.mul(RISER_MESH)).toVar();
     const G1 = groundAt(gxz, rvW, tw0);
@@ -898,7 +932,7 @@ export function createTslMaterials(values, tex) {
     const fw = length(fwidth(xz)).toVar();
     const r0 = length(xz.sub(uGridOrigin)).toVar();
     const rw = max(max(float(0.04), fw.mul(1.2)), r0.mul(RISER_R)).toVar();
-    const tw = clamp(r0.mul(TW_K), 0.03, 0.2).toVar();
+    const tw = twOf(r0).toVar();
     const G0 = groundAt(xz, rw, tw);
     const g = G0.g.toVar();
     const A = G0.A, B = G0.B, E = G0.E;
@@ -946,20 +980,52 @@ export function createTslMaterials(values, tex) {
     const nC = normalize(select(less, B, A).zw.sub(select(less, A, B).zw)).toVar();   // across the edge
     const ridge = g.z.mul(step(0.0, g.x)).toVar(), thin = g.w.toVar();
     const isK = (k) => float(1.0).sub(step(0.5, abs(kind.sub(k))));
+    // (round six) a ridge's blocks at the scale the mesh cannot carry: broken faces as a mosaic of
+    // flat facets (each tilted its own way, a jittered lattice of about 0.22 m and one of 0.08 m,
+    // faded once they are under a few pixels), and how deep a point lies in the pile (the gaps and
+    // the foot take less of the sky and go blue)
+    const Hr = hq.mul(ICE.ridgeH[1] - ICE.ridgeH[0]).add(ICE.ridgeH[0]).mul(smoothstep(-0.6, 0.6, vnoise(vec2(sE.div(13.0).add(hq.mul(7.0)), 9.1))).mul(0.5).add(0.5)).toVar();
+    const gR = vec2(0.0).toVar();
+    const cav = float(0.0).toVar();
+    If(and(isK(3.0).greaterThan(0.5), ridge.greaterThan(0.01)), () => {
+      const envF = Hr.mul(pow(max(float(1.0).sub(u.div(Hr.mul(ICE.ridgeW).add(0.6))), 0.0), 0.85)).toVar();
+      cav.assign(smoothstep(0.75, 0.05, g.x.sub(0.31).div(max(envF, 0.05))).mul(smoothstep(0.05, 0.35, envF)).mul(ridge));
+      for (const [S, k, amp] of [[0.19, 0, 0.36]]) {
+        const fa = float(1.0).sub(smoothstep(S * 0.12, S * 0.35, fw)).toVar();
+        If(fa.greaterThan(0.0), () => {
+          const fq = xz.div(S).sub(0.5).toVar();
+          const c0 = floor(fq).toVar();
+          const best = float(1e9).toVar(), tl = vec2(0.0).toVar();
+          for (let j = 0; j <= 1; j++) for (let i = 0; i <= 1; i++) {
+            const ci = int(c0.x).add(int(i + k)).toVar(), cj = int(c0.y).add(int(j)).toVar();
+            const o = vec2(hash2(ci, cj), hash2(ci.add(int(7)), cj.sub(int(3)))).mul(0.7).add(0.15);
+            const dd = fq.sub(c0.add(vec2(i, j)).add(o)).toVar();
+            const l2 = dot(dd, dd);
+            If(l2.lessThan(best), () => { best.assign(l2); tl.assign(vec2(hash2(ci.sub(int(13)), cj.add(int(29))), hash2(ci.add(int(31)), cj.add(int(17)))).mul(2.0).sub(1.0)); });
+          }
+          gR.addAssign(tl.mul(amp).mul(fa));
+        });
+      }
+      gR.mulAssign(ridge);
+    });
 
     // ---- the ice's detail: filtered fetches of the baked tiles (anisotropic, mipmapped: detail fades
     // with the pixel's footprint), read along the wind. Read at the top level so derivatives are defined
     const ab = vec2(dot(xz, WD), dot(xz, WP)).toVar();
     const wq0 = vec2(tnoise(xz.div(31.0)), tnoise(xz.div(31.0).add(vec2(17.0, 3.0)))).toVar();
     const uvI = ab.add(wq0.mul(1.6)).div(ICE_T.tile).toVar();
+    // (round six) its second half (fractures, seams, cloudiness, hollows) read twice, turned and scaled, and
+    // blended by a slow noise: the 12 m tile's repeat (its pale and blue patches) showed in the ledge views
+    const uvI2 = vec2(ab.x.mul(0.27).sub(ab.y.mul(0.96)), ab.x.mul(0.96).add(ab.y.mul(0.27))).mul(0.77).add(wq0.yx.mul(2.1)).div(ICE_T.tile).add(vec2(0.31, 0.57)).toVar();
+    const mI = smoothstep(-0.25, 0.25, tnoise(xz.div(17.0).add(vec2(4.0, 9.0)))).toVar();
     const tI = texture(tex.ice, uvI).toVar();
-    const tB = texture(tex.iceB, uvI).toVar();
+    const tB = mix(texture(tex.iceB, uvI), texture(tex.iceB, uvI2), mI).toVar();
     const rot = (p, a) => vec2(p.x.mul(Math.cos(a)).sub(p.y.mul(Math.sin(a))), p.x.mul(Math.sin(a)).add(p.y.mul(Math.cos(a))));
     const tS = texture(tex.snow, rot(ab, 0.06).add(wq0.yx.mul(0.7)).div(SNOW_T.tile)).toVar();
     const tF = texture(tex.frost, rot(xz, 0.7).div(FROST_T.tile)).toVar();
     // on a steep face (a block's side, a plate's broken edge) the ice is read standing up
     const tan = normalize(vec2(grad0.y.negate(), grad0.x).add(vec2(1e-4, 0.0))).toVar();
-    const tZ = texture(tex.iceB, vec2(dot(xz, tan), positionWorld.y.mul(1.7)).div(ICE_T.tile).add(vec2(0.37, 0.61))).toVar();
+    const tZ = texture(tex.iceB, vec2(dot(xz, tan), P.y.mul(1.7)).div(ICE_T.tile).add(vec2(0.37, 0.61))).toVar();
     const sl = (t) => t.yz.mul(2.0).sub(1.0);
     const fromWind = (s2) => WD.mul(s2.x).add(WP.mul(s2.y));
     const hI = tI.x.mul(DEC.ice[0]).add(DEC.ice[1]).toVar();
@@ -977,9 +1043,15 @@ export function createTslMaterials(values, tex) {
     const downwind = step(0.0, d.mul(dnw));                             // on the downwind side of the edge
     const Hf = isK(3.0).mul(1.6).add(isK(4.0).mul(0.6)).add(isK(0.0).mul(0.15));
     const drift = downwind.mul(exp(u.div(abs(dnw).add(0.25)).div(Hf.mul(3.0).add(0.4)).negate())).mul(Hf.div(Hf.add(0.3)));
-    const patch = tnoise(vec2(ab.x.div(38.0), ab.y.div(6.0)).add(vec2(5.0, 2.0))).mul(0.6).add(tnoise(vec2(ab.x.div(9.0), ab.y.div(1.6))).mul(0.3)).add(tnoise(xz.div(70.0)).mul(0.3)).toVar();
+    // (round six) bare patches are wind-cut: long along the wind and narrow across it, their outlines
+    // combed into fingers and tails along the wind (the along-wind coordinate is sheared by a fine
+    // noise across it) and frayed by the sastrugi; no tile in it, so nothing repeats
+    const tailS = tnoise(vec2(ab.y.div(0.4), 3.0)).mul(3.0).toVar();
+    const pa = ab.x.add(tailS).toVar();
+    const patch = tnoise(vec2(pa.div(55.0), ab.y.div(4.5)).add(vec2(5.0, 2.0))).mul(0.62).add(tnoise(vec2(pa.div(13.0), ab.y.div(1.3))).mul(0.3))
+      .add(tnoise(xz.div(90.0)).mul(0.25)).add(tnoise(vec2(pa.div(3.0), ab.y.div(0.3))).mul(0.07)).toVar();
     const thickF = float(1.0).sub(smoothstep(0.55, 0.95, thin).mul(0.92)).sub(step(0.5, thin).mul(step(thin, 0.7)).mul(0.45));
-    const snow0 = float(0.46).add(patch.mul(0.7)).add(tB.w.mul(0.55)).add(clamp(lee.mul(1.4), -0.6, 0.9)).add(drift.mul(0.9)).sub(steep.mul(0.7)).mul(thickF).toVar();
+    const snow0 = float(0.5).add(patch.mul(0.85)).add(tB.w.mul(0.15)).add(hS.mul(1.0)).add(clamp(lee.mul(1.4), -0.6, 0.9)).add(drift.mul(0.9)).sub(steep.mul(0.7)).mul(thickF).toVar();
     // on the ridges: snow on the blocks' tops and between them, bare clean faces
     const snowM = smoothstep(0.42, 0.58, snow0.add(smoothstep(0.004, 0.03, hS).mul(0.3)).sub(ridge.mul(smoothstep(0.55, 0.9, slope)).mul(0.6))).toVar();
 
@@ -987,8 +1059,8 @@ export function createTslMaterials(values, tex) {
     // snow, frost grain
     const gFace = tan.mul(sl(tZ).x.mul(0.3));
     const bareW = float(1.0).sub(snowM).toVar();
-    const gD = gI.mul(0.9).add(gF.mul(0.35)).mul(bareW.mul(bareW)).add(gS.mul(1.15).add(gF.mul(0.3)).mul(snowM)).mul(float(1.0).sub(steep.mul(0.6))).add(gFace.mul(steep)).toVar();
-    const grad = grad0.add(gD).toVar();
+    const gD = gI.mul(0.9).add(gF.mul(0.35)).mul(bareW.mul(bareW)).add(gS.mul(U.uIce.z).add(gF.mul(0.3)).mul(snowM)).mul(float(1.0).sub(steep.mul(0.6))).add(gFace.mul(steep)).toVar();
+    const grad = grad0.add(gD).add(gR.mul(bareW.mul(0.65).add(0.35))).toVar();
     const n = normalize(vec3(grad.x.negate(), 1.0, grad.y.negate())).toVar();
     const ndv = max(dot(n, V), 0.04).toVar();
 
@@ -1008,13 +1080,24 @@ export function createTslMaterials(values, tex) {
     // (its top a layer of snow, below it grey-blue ice in layers, changing along the edge)
     const albSnow0 = vec3(0.80, 0.835, 0.87);
     const faceY = positionWorld.y.sub(g.x).toVar();
-    const layers = tnoise(vec2(dot(xz, tan).div(2.5), positionWorld.y.mul(14.0))).mul(0.5).add(tnoise(vec2(dot(xz, tan).div(0.6), 3.0)).mul(0.3));
+    const layers = tnoise(vec2(dot(xz, tan).div(2.5), P.y.mul(14.0))).mul(0.5).add(tnoise(vec2(dot(xz, tan).div(0.6), 3.0)).mul(0.3));
     const faceCol = mix(vec3(0.24, 0.35, 0.42), vec3(0.50, 0.57, 0.62), clamp(cloud.add(layers.mul(0.4)), 0.0, 1.0)).toVar();
-    faceCol.assign(mix(faceCol, albSnow0, smoothstep(-0.16, -0.05, faceY.add(tnoise(vec2(dot(xz, tan).div(0.8), 9.0)).mul(0.06)))));
+    // (round six: the snow band on a face is read from the mesh's height, which is true only on the
+    // rafted edges, whose mesh is snapped to the face; a ridge's faces take a dusting in patches instead,
+    // and a few of their broken faces are clean blue-green ice)
+    faceCol.assign(mix(faceCol, albSnow0, smoothstep(-0.16, -0.05, faceY.add(tnoise(vec2(dot(xz, tan).div(0.8), 9.0)).mul(0.06))).mul(float(1.0).sub(isK(3.0)))));
+    If(and(isK(3.0).greaterThan(0.5), steep.greaterThan(0.0)), () => {
+      const dust = smoothstep(-0.15, 0.45, tnoise(xz.div(0.45).add(vec2(3.0, 8.0))).mul(0.6).add(tnoise(xz.div(0.13)).mul(0.3))).toVar();
+      const clean = smoothstep(0.42, 0.7, tnoise(xz.div(1.4).add(vec2(11.0, 2.0)))).toVar();
+      faceCol.assign(mix(faceCol, vec3(0.13, 0.30, 0.35).mul(cloud.mul(0.6).add(0.7)), clean.mul(0.6)));
+      faceCol.assign(mix(faceCol, albSnow0.mul(0.9), dust.mul(float(1.0).sub(clean.mul(0.6))).mul(0.85)));
+    });
     albIce.assign(mix(albIce, faceCol, steep.mul(step(thin, 0.5)).mul(0.85)));
     // new ice at a lead's rim: grey nilas and slush; refrozen leads: dark and glassy
     const slush = smoothstep(-0.2, 0.6, tnoise(xz.div(0.7)).mul(0.6).add(tF.w.sub(0.5))).toVar();
-    const albNew = mix(vec3(0.085, 0.095, 0.105), vec3(0.32, 0.34, 0.36), slush.mul(0.6)).mul(tI.w.mul(0.5).add(0.75));
+    // (round six) the rim of new ice is thin and pale: grey ice furred with frost flowers, so between the
+    // snow and the black water it reads as a bright line
+    const albNew = mix(vec3(0.30, 0.33, 0.36), vec3(0.62, 0.66, 0.70), slush.mul(0.5).add(step(0.55, tF.w).mul(0.5))).mul(tI.w.mul(0.3).add(0.85));
     const albRef = vec3(0.035, 0.045, 0.055).mul(tF.w.mul(0.6).add(0.7)).add(vec3(0.5, 0.55, 0.6).mul(step(0.62, tF.w)).mul(0.25));
     albIce.assign(mix(albIce, albRef, smoothstep(0.7, 0.85, thin).mul(step(thin, 0.9))));
     albIce.assign(mix(albIce, albNew, step(0.9, thin)));
@@ -1025,17 +1108,26 @@ export function createTslMaterials(values, tex) {
     const alb = mix(albIce, albSnow, snowM.mul(float(1.0).sub(jc.mul(0.85)))).toVar();
     // cavities (between blocks, the foot of a face) take less of the sky
     const occ = clamp(float(1.0).add(hI.mul(18.0).mul(bareW)), 0.7, 1.0).mul(float(1.0).sub(steep.mul(0.25))).toVar();
+    // (round six) and the snow's hollows, a little: the troughs between sastrugi read even under overcast
+    occ.mulAssign(clamp(hS.sub(0.012).mul(U.uIce.z.mul(2.0)).add(1.0), 0.88, 1.06).mul(snowM).add(bareW));
 
     // ---- long shadows from the ridges and the plate edges (the nearest edge only), toward the low sun
     const sunXZ = normalize(U.uKeyDir.xz.add(vec2(1e-5, 0.0)));
     const te = U.uKeyDir.y.div(max(length(U.uKeyDir.xz), 1e-3));
     const cS = dot(nC, sunXZ);
-    const Hr = hq.mul(ICE.ridgeH[1] - ICE.ridgeH[0]).add(ICE.ridgeH[0]).mul(smoothstep(-0.6, 0.6, vnoise(vec2(sE.div(13.0).add(hq.mul(7.0)), 9.1))).mul(0.5).add(0.5));
     const Hs = isK(3.0).mul(Hr).add(isK(4.0).mul(hq.mul(hq).mul(ICE.raftRise[1] - ICE.raftRise[0]).add(ICE.raftRise[0]).add(0.12))).add(isK(0.0).mul(0.12)).toVar();
     const Ds = u.div(max(abs(cS), 0.08)).mul(te).add(ridge.mul(0.5).mul(Hs));
-    const shadow = step(d.mul(cS), 0.0).mul(smoothstep(Hs.mul(0.95), Hs.mul(0.55), Ds)).toVar();
+    // (round six: as strong as the look's key is a sun (uIce.x): under far's and near's overcast a
+    // ridge casts only a soft, faint shade, not a hard ten-metre shadow)
+    const shadow = step(d.mul(cS), 0.0).mul(smoothstep(Hs.mul(mix(1.6, 0.95, U.uIce.x)), Hs.mul(mix(0.1, 0.55, U.uIce.x)), Ds)).mul(U.uIce.x).toVar();
     const keyVis = float(1.0).sub(shadow.mul(0.9));
-    const col = lightOnS(alb, n, keyVis).mul(occ).toVar();
+    // (round six) under overcast the sky is brighter toward the band of light low on one side: the
+    // small relief (sastrugi, scour, facets) facing that way takes more of it, so it reads without a sun
+    // (the floes' and ridges' own slopes are left out: a whole slope darkened reads as a stain)
+    const side = clamp(dot(gD.add(gR).negate(), U.uBandDir).mul(U.uIce.w).add(1.0), 0.6, 1.5);
+    const col = lightOnS(alb, n, keyVis, side).mul(occ).toVar();
+    // (round six) deep in the pile the gaps take little of the sky, and what they take is blue
+    col.mulAssign(mix(vec3(1.0), vec3(0.42, 0.56, 0.78), cav.mul(0.8)));
 
     // ---- gloss: bare ice shows a soft, blurred sky at glancing angles; refrozen and new ice are glassy
     const rough = mix(mix(float(0.12), float(0.04), smoothstep(0.5, 0.85, thin)), float(0.6), snowM).toVar();
@@ -1052,6 +1144,7 @@ export function createTslMaterials(values, tex) {
     // glowing up through it with soft scattered edges, brightest where the ice is thinnest. It follows
     // the river (the current from the wall), and fades out of it in traces
     const rv = river(xz).toVar();
+    const wAmt0 = step(g.x, g.y);
     const glowK = U.uRiverB.y.toVar();
     const veinQ = xz.div(7.0).add(vec2(tnoise(xz.div(23.0).add(vec2(3.0, 9.0))), tnoise(xz.div(23.0).add(vec2(8.0, 1.0)))).mul(1.4));
     const vein = smoothstep(0.88, 1.0, float(1.0).sub(abs(tnoise(veinQ)))).mul(smoothstep(-0.3, 0.4, tnoise(xz.div(11.0).add(vec2(6.0, 1.0))))).mul(0.6).toVar();
@@ -1062,7 +1155,38 @@ export function createTslMaterials(values, tex) {
     // (a broad soft glow beneath the floe where the current runs, and the sharper light along its
     // fractures, seams and veins)
     const under = U.uSparkCol.mul(glowK).mul(rv.mul(0.92).add(0.08)).mul(ev.add(frac.mul(0.7)).add(tB.y.mul(0.35)).add(vein.mul(1.8)).add(rv.mul(smoothstep(0.1, 0.7, tnoise(xz.div(3.3).add(vec2(2.0, 5.0))).mul(0.7).add(tB.z.sub(0.5)))).mul(0.5)).add(0.02)).mul(trans).mul(0.9).toVar();
+    // (round six: not on a block's or a plate's standing face, where a light read from the ground's
+    // xz is drawn the face's whole height, a pale ghost standing on the ridge)
+    under.mulAssign(float(1.0).sub(steep.mul(0.85)));
     col.addAssign(under);
+    // (round six) a few long fractures run through the floes toward the wall, and the light comes up
+    // through them: a thin violet-white line with a soft halo, strongest where the ice is thin and in
+    // the river's band, in stretches (a stretched noise's zero line, warped, so they wander and fork)
+    // (only where the light runs strong: near; in far and after the light is a trace)
+    If(glowK.greaterThan(0.3), () => {
+      const rA = dot(xz.sub(U.uRiverO), U.uRiverD).toVar();
+      const rL = dot(xz.sub(U.uRiverO), vec2(U.uRiverD.y.negate(), U.uRiverD.x)).toVar();
+      // three fractures, each a line at its own offset from the river's centre line, wandering at three
+      // scales (tens of metres, metres, decimetres: jagged, not drawn with a ruler), lit in long stretches
+      // and broken in short ones; the distance across is in metres, so the core is a few centimetres
+      // wide (at least a pixel) and the halo some decimetres
+      const cL = sinF(rA.div(U.uRiverA.y).add(U.uRiverA.z)).mul(U.uRiverA.x).add(sinF(rA.div(U.uRiverA.y.mul(0.37)).add(1.3)).mul(U.uRiverA.x.mul(0.4))).toVar();
+      const fCore = float(0.0).toVar(), fHalo = float(0.0).toVar();
+      const pw = max(fw, 0.004).toVar();
+      for (const [off, k] of [[-6.5, 0], [-1.2, 1], [5.0, 2]]) {
+        const wig = tnoise(vec2(rA.div(23.0), 3.0 + k * 7)).mul(3.2).add(tnoise(vec2(rA.div(3.1), 5.0 + k * 7)).mul(0.55)).add(tnoise(vec2(rA.div(0.45), 9.0 + k * 7)).mul(0.06));
+        const dl = abs(rL.sub(cL).sub(rA.max(0.0).mul(0.012 * off)).sub(off).sub(wig)).toVar();
+        const on = smoothstep(-0.8, -0.4, tnoise(vec2(rA.div(31.0), 1.0 + k * 5))).mul(smoothstep(1.5, 6.0, rA))
+          .mul(smoothstep(-0.4, 0.7, tnoise(vec2(rA.div(6.5), 2.0 + k * 5))).mul(0.75).add(0.25));
+        fCore.assign(max(fCore, float(1.0).sub(smoothstep(0.006, pw.mul(1.1).add(0.012), dl)).mul(on)));
+        fHalo.addAssign(exp(dl.negate().div(0.18)).mul(0.25).add(exp(dl.negate().div(0.7)).mul(0.07)).mul(on));
+      }
+      const fGate = float(1.0);
+      const fT = mix(float(0.6), float(1.0), smoothstep(0.4, 0.9, thin)).mul(float(1.0).sub(snowM.mul(0.35)));
+      const fLight = fCore.mul(0.9).add(fHalo).mul(fGate).mul(fT).mul(glowK).mul(float(1.0).sub(step(0.9, thin).mul(wAmt0))).toVar();
+      col.assign(mix(col, col.mul(vec3(0.55, 0.62, 0.7)), fCore.mul(fGate).mul(0.6)));
+      col.addAssign(U.uSparkCol.mul(vec3(0.9, 0.85, 1.15)).mul(fLight).mul(0.45));
+    });
     // and a little of it spills up into the snow round about
     col.addAssign(U.uSparkCol.mul(glowK).mul(rv).mul(0.02));
 
@@ -1090,7 +1214,7 @@ export function createTslMaterials(values, tex) {
       slopeW.mulAssign(wind.mul(U.uRipple));
       const nw = normalize(vec3(slopeW.x.negate(), 1.0, slopeW.y.negate())).toVar();
       const R = reflect(rd, nw).toVar();
-      R.y.assign(max(R.y.add(sub.mul(wind).mul(U.uRipple).mul(2.5)).add(sea.mul(0.12)), 0.002));
+      R.y.assign(max(R.y.add(sub.mul(wind).mul(U.uRipple).mul(2.5)).add(sea.mul(0.2)), 0.002));
       const refl = skyColor(normalize(R), 1).toVar();
       // a lead mirrors its banks: along the reflected ray, the bank it heads for (this side's rim, or
       // the far one across the lead) stands a few tens of centimetres up; below that angle the water
@@ -1108,10 +1232,14 @@ export function createTslMaterials(values, tex) {
       const fw2 = pow(float(1.0).sub(max(dot(nw, V), 0.0)), 5.0).mul(0.98).add(0.02);
       // the ocean under: near black, a trace of the light under the ice at the lead's edges
       const deep = vec3(0.0015, 0.0028, 0.0038).add(U.uSparkCol.mul(glowK).mul(rv).mul(exp(g.z.negate().div(1.2))).mul(0.25));
-      const water = mix(deep, refl, fw2).toVar();
+      // (round six) the water reads black: what it mirrors no brighter than the haze is taken down to
+      // under half, what is brighter (the wall's lit squall, the light) is kept, so the lead is a dark
+      // body with the wall's light lying in it as a sharp band
+      const rk = smoothstep(0.7, 1.5, luminance(refl).div(max(luminance(fc), 1e-4))).mul(0.6).add(0.4);
+      const water = mix(deep, refl.mul(rk), fw2).toVar();
       // slush along the rim, and loose fragments of ice floating near it
       const wd = g.z.toVar();                                    // metres into the water from the rim
-      const rimS = exp(wd.negate().div(0.35)).mul(slush.mul(0.7).add(0.3));
+      const rimS = exp(wd.negate().div(0.12)).mul(slush.mul(0.7).add(0.3));
       water.assign(mix(water, lightOnS(vec3(0.16, 0.17, 0.18), vec3(0.0, 1.0, 0.0), 1.0).add(refl.mul(0.05)), rimS.mul(0.55)));
       const fq = rot(xz, 0.4).div(0.6).toVar();
       const fcell = floor(fq).toVar();
@@ -1133,13 +1261,17 @@ export function createTslMaterials(values, tex) {
     // ---- blowing snow: a thin streaming layer along the wind, low over the ice
     const blow = U.uIce.y.toVar();
     If(blow.greaterThan(0.0), () => {
-      const bq = vec2(dot(P.xz, WD).div(16.0), dot(P.xz, WP).div(1.1)).toVar();
-      const b1 = tnoise(bq.add(vec2(tnoise(bq.mul(vec2(0.2, 0.35))).mul(1.5), 3.0)));
-      const b2 = tnoise(bq.mul(vec2(3.1, 2.3)).add(vec2(7.0, 1.0)));
-      const sm = smoothstep(0.02, 0.3, fw);                     // finer than a pixel: an even veil
-      const dens = mix(smoothstep(0.05, 0.8, b1.mul(0.7).add(b2.mul(0.35)).add(0.15)), float(0.32), sm);
+      // (round six) fine streamers, a few centimetres to a few decimetres across and broken along their
+      // length, not broad bands (the broad ones, seen in perspective, fanned out from the foot of the
+      // view like rays); a faint even veil beyond
+      const bq = vec2(dot(P.xz, WD).div(2.6), dot(P.xz, WP).div(0.3)).toVar();
+      const b1 = tnoise(bq.add(vec2(tnoise(bq.mul(vec2(0.15, 0.08))).mul(2.0), 3.0)));
+      const b2 = tnoise(bq.mul(vec2(2.7, 3.3)).add(vec2(7.0, 1.0)));
+      const b3 = tnoise(vec2(dot(P.xz, WD).div(30.0), dot(P.xz, WP).div(9.0)).add(vec2(1.0, 4.0)));
+      const sm = smoothstep(0.01, 0.08, fw);                    // finer than a pixel: an even veil
+      const dens = mix(smoothstep(0.0, 1.1, b1.mul(0.6).add(b2.mul(0.3)).add(b3.mul(0.4))).mul(0.55), float(0.2), sm).mul(b3.mul(0.35).add(0.75));
       const bc = fc.mul(1.35).add(U.uAmbSky.mul(0.4));
-      outc.assign(mix(outc, bc, dens.mul(blow).mul(smoothstep(0.5, 6.0, dist))));
+      outc.assign(mix(outc, bc, dens.mul(blow).mul(smoothstep(0.5, 6.0, dist)).mul(float(1.0).sub(steep.mul(0.7)))));
     });
 
     const fog = fogAmount(rd, dist).toVar();
@@ -1250,29 +1382,38 @@ export function createTslMaterials(values, tex) {
       const dist = length(toP).toVar();
       const rd = toP.div(dist);
       const n0 = normalize(normalWorld).toVar();
-      // rough: a bump from two noises over the surface (around and up, in metres)
-      const q = vec2(bud.x.mul(3.0), bud.y.mul(1.0)).toVar();
+      // rough: a bump from two noises over the surface (around, and up in metres; round six: the forms
+      // are tens of metres tall and far, so the bumps are metres, not centimetres)
+      const q = vec2(bud.x.mul(3.0), bud.y.mul(0.22)).toVar();
       const b1 = vnoiseD(q.mul(vec2(5.0, 6.0)).add(vec2(3.0, 1.0))).toVar();
       const b2 = vnoiseD(q.mul(vec2(17.0, 21.0)).add(vec2(7.0, 2.0))).toVar();
-      const tF = texture(tex.frost, vec2(bud.x.mul(2.2), bud.y.mul(0.9))).toVar();
+      const tF = texture(tex.frost, vec2(bud.x.mul(2.2), bud.y.mul(0.12))).toVar();
       const t1 = normalize(cross(n0, vec3(0.0, 1.0, 0.0)).add(vec3(1e-4, 0.0, 0.0)));
       const t2 = cross(t1, n0);
-      const n = normalize(n0.add(t1.mul(b1.y.mul(0.5).add(b2.y.mul(0.45)))).add(t2.mul(b1.z.mul(0.5).add(b2.z.mul(0.45))))).toVar();
-      // rime: the windward crust, broken into feathers; snow where the surface faces up
-      const feather = smoothstep(-0.3, 0.5, vnoise(vec2(bud.x.mul(40.0), bud.y.mul(9.0))).mul(0.6).add(tF.w.sub(0.5).mul(1.2)));
-      const rime = smoothstep(0.15, 0.55, bud.z.mul(feather.mul(0.6).add(0.6))).toVar();
-      const snowy = smoothstep(0.55, 0.85, n.y).mul(0.8).add(float(1.0).sub(smoothstep(0.0, 0.25, bud.y)).mul(0.6));
-      const hoar = smoothstep(0.62, 0.8, tF.w).mul(0.35);
-      const white = max(max(rime, clamp(snowy, 0.0, 1.0)), hoar).toVar();
-      const crust = vnoise(vec2(bud.x.mul(11.0), bud.y.mul(2.3)).add(vec2(5.0, 9.0)));
-      const mineral = vec3(0.085, 0.087, 0.095).mul(crust.mul(0.25).add(b2.x.mul(0.15)).add(1.0));
-      const alb = mix(mineral, vec3(0.70, 0.74, 0.78).mul(tF.w.sub(0.5).mul(0.3).add(1.0)), white).toVar();
-      const occ = smoothstep(-0.2, 0.6, b1.x.mul(0.5).add(0.5)).mul(0.3).add(0.7);
+      const n = normalize(n0.add(t1.mul(b1.y.mul(0.35).add(b2.y.mul(0.3)))).add(t2.mul(b1.z.mul(0.35).add(b2.z.mul(0.3))))).toVar();
+      // rime and ice sheathe most of it: the windward crust, feathered; snow where the surface faces up;
+      // the dark mineral shows only in patches, on the lee and under the overhangs
+      const feather = smoothstep(-0.3, 0.5, vnoise(vec2(bud.x.mul(26.0), bud.y.mul(0.9))).mul(0.6).add(tF.w.sub(0.5).mul(1.2)));
+      const under = smoothstep(-0.05, -0.45, n0.y);
+      const rime = smoothstep(0.3, 0.6, bud.z.mul(feather.mul(0.5).add(0.75)).sub(under.mul(0.8))).toVar();
+      const snowy = smoothstep(0.5, 0.8, n.y).mul(0.9);
+      const white = max(rime, snowy).toVar();
+      const crust = vnoise(vec2(bud.x.mul(11.0), bud.y.mul(0.4)).add(vec2(5.0, 9.0)));
+      const mineral = vec3(0.075, 0.078, 0.088).mul(crust.mul(0.25).add(b2.x.mul(0.15)).add(1.0));
+      // (pale rime and glazed blue-grey ice, not paint: the ice has a cold tint and is a little darker)
+      const iceA = mix(vec3(0.46, 0.54, 0.6), vec3(0.72, 0.76, 0.8), smoothstep(-0.4, 0.6, crust.add(b1.x.mul(0.5))));
+      const alb = mix(mineral, iceA.mul(tF.w.sub(0.5).mul(0.3).add(1.0)), white).toVar();
+      const occ = smoothstep(-0.2, 0.6, b1.x.mul(0.5).add(0.5)).mul(0.3).add(0.7).mul(float(1.0).sub(under.mul(0.35)));
       const col = lightOn(alb, n).mul(occ).toVar();
       const ndv = max(dot(n, rd.negate()), 0.0);
       // the light in the seam, faint, and only where the seam faces the eye
       col.addAssign(U.uBudCol.mul(pow(bud.w, 3.0)).mul(0.06).mul(smoothstep(0.2, 0.6, ndv)).mul(float(1.0).sub(white)));
-      col.assign(airOver(col, fogColor(rd), fogAmount(rd, dist), P, rd, dist));
+      const fc = fogColor(rd).toVar();
+      col.assign(airOver(col, fc, fogAmount(rd, dist), P, rd, dist));
+      // half lost: the air between thickens them toward the haze, and the low blowing snow hides their feet
+      const veil = float(1.0).sub(exp(dist.div(-1400.0))).mul(0.55).add(0.12);
+      const foot = float(1.0).sub(smoothstep(0.0, 9.0, bud.y.add(vnoise(vec2(bud.x.mul(9.0), 2.0)).mul(2.5)))).mul(0.6);
+      col.assign(mix(col, fc.mul(1.04), clamp(veil.add(foot), 0.0, 0.92)));
       return vec4(finish(col), 1.0);
     })();
     return m;
@@ -1283,7 +1424,7 @@ export function createTslMaterials(values, tex) {
   probe.vertexNode = vec4(positionLocal.xy, 0.0, 1.0);
   probe.fragmentNode = Fn(() => {
     const idx = floor(uv().mul(8.0)).toVar();
-    const pp = uProbeO.add(vec2(idx.x.mul(13.7).sub(idx.y.mul(5.1)), idx.y.mul(11.3).add(idx.x.mul(2.9)))).toVar();
+    const pp = uProbeO.add(vec2(idx.x.mul(13.7).sub(idx.y.mul(5.1)), idx.y.mul(11.3).add(idx.x.mul(2.9))).mul(uProbeS)).toVar();
     const g = groundAt(pp, float(0.04), float(0.03)).g;
     return vec4(g.x, g.y, idx.x, idx.y);
   })();
@@ -1301,7 +1442,7 @@ export function createTslMaterials(values, tex) {
       renderer.setRenderTarget(null);
     },
     set(name, v) {
-      const u = name === 'uGridOrigin' ? uGridOrigin : name === 'uProbeO' ? uProbeO : U[name];
+      const u = name === 'uGridOrigin' ? uGridOrigin : name === 'uProbeO' ? uProbeO : name === 'uProbeS' ? uProbeS : U[name];
       if (typeof u.value === 'number') u.value = v; else u.value.fromArray(v);
     },
   };

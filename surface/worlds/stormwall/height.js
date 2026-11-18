@@ -136,6 +136,14 @@ export function floeLevel(C, qx, qy, o) {
   return L;
 }
 
+const fract = (x) => x - Math.floor(x);
+// (round six) a smooth maximum: max(a, b) with the crease rounded over k (where a pile's blocks meet
+// each other or the snow, a crease narrower than the mesh's cells drew a saw along it)
+export function smax(a, b, k) {
+  const h = Math.max(k - Math.abs(a - b), 0) / k;
+  return Math.max(a, b) + h * h * k * 0.25;
+}
+
 // a 1D run of blocks along x (cells of 1), -1..1, each a value; it turns to the next over a share k of
 // a cell (k small: a broken notch; large: a soft wander)
 function blocks1(x, k, s) {
@@ -210,25 +218,51 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw) {
     const wr = H * I.ridgeW + 0.6;
     const env = H * Math.pow(Math.max(1 - u / wr, 0), 0.85);
     if (env > 0) {
-      // two lattices of blocks, of different sizes and headings; the higher block wins, so the pile is
-      // a jumble, not a run of steps
+      // (round six) rubble, not folded paper: two lattices of blocks of different sizes and headings
+      // (the highest block wins), each laid in staggered courses whose blocks have their own length, so
+      // sizes run from about four decimetres to nearly two metres; every block is tilted its own way and its
+      // edges are rounded (a pillow, flat in the middle); drifted snow fills the lower gaps as a smooth
+      // surface, so the blocks stand out of the snow half buried. The blocks turn one into the next over
+      // tw, which the shaders keep at least two and a half mesh cells wide, so the mesh can follow them
       const lat = (sc, rot, s0) => {
         const cr = Math.cos(rot), sr = Math.sin(rot);
-        const bu = (s * cr - d * sr) / (I.block[0] * sc), bv = (s * sr + d * cr) / (I.block[1] * sc);
-        const fu = Math.floor(bu), fv = Math.floor(bv);
-        const k = Math.min(Math.max(tw / (I.block[0] * sc), 0.03), 0.5);
-        const uu = sstep(0.5 - k, 0.5 + k, bu - fu), uv = sstep(0.5 - k, 0.5 + k, bv - fv);
-        const top = (i, j) => {
-          const ci = (fu | 0) + i + s0, cj = (fv | 0) + j;
-          const b1 = hash2(ci + 3, cj - 7), b2 = hash2(ci - 11, cj + 5), b3 = hash2(ci + 29, cj + 13);
-          return env * (0.2 + 0.95 * b1 * b1) + (b2 * 2 - 1) * I.blockTilt * (bu - fu - i) * I.block[0] * sc * 0.5 + (b3 * 2 - 1) * I.blockTilt * (bv - fv - j) * I.block[1] * sc * 0.5;
+        const bu0 = (s * cr - d * sr) / (I.block[0] * sc), bv = (s * sr + d * cr) / (I.block[1] * sc);
+        const fv = Math.floor(bv);
+        const row = (j) => {
+          const rj = (fv | 0) + j + s0;
+          // (one hash a course and one a block; the other numbers are taken from it, fract(h * k))
+          const hr = hash2(rj + 41, 17), rs = 0.6 + 0.8 * hr;
+          const bu = bu0 / rs + 7 * fract(hr * 53);
+          const fu = Math.floor(bu);
+          const lv = bv - fv - j;
+          const top = (i) => {
+            const ci = (fu | 0) + i;
+            const b1 = hash2(ci + 3, rj - 7), b2 = fract(b1 * 37), b3 = fract(b1 * 91);
+            const lu = bu - fu - i;
+            const qu = 4 * lu * lu, qv = 4 * lv * lv;
+            return env * (0.15 + 1.0 * b1 * b1) + (b2 * 2 - 1) * I.blockTilt * lu * I.block[0] * sc * rs * 0.5
+              + (b3 * 2 - 1) * I.blockTilt * lv * I.block[1] * sc * 0.5 - I.blockRound * sc * 0.5 * (qu * qu + qu + qv * qv + qv);
+          };
+          // (a block turns into the next over tw, or wider where the step between them is tall: never
+          // steeper than I.blockSlope, up to a fifth of the block, so a tall step spans more mesh cells and the
+          // block keeps its flat middle)
+          const t0 = top(0), t1 = top(1);
+          const bs = I.block[0] * sc * rs;
+          const ku = Math.min(Math.max(tw / bs, Math.min(Math.abs(t1 - t0) / I.blockSlope / bs, 0.22), 0.03), 0.5);
+          return t0 + (t1 - t0) * sstep(0.5 - ku, 0.5 + ku, bu - fu);
         };
-        const t0 = top(0, 0) + (top(1, 0) - top(0, 0)) * uu, t1 = top(0, 1) + (top(1, 1) - top(0, 1)) * uu;
-        return t0 + (t1 - t0) * uv;
+        const r0 = row(0), r1 = row(1);
+        const bsv = I.block[1] * sc;
+        const kv = Math.min(Math.max(tw / bsv, Math.min(Math.abs(r1 - r0) / I.blockSlope / bsv, 0.22), 0.03), 0.5);
+        return r0 + (r1 - r0) * sstep(0.5 - kv, 0.5 + kv, bv - fv);
       };
-      const bt = Math.max(lat(1, 0.18, 0), lat(0.55, -0.5, 911) * 0.85, 0) * sstep(0, 0.25, env);
-      ridge = sstep(0.02, 0.15, bt);
-      h = Ls + bt;
+      const kc = Math.max(Math.min(tw * 1.5, env * 0.5, 0.4), 1e-3);   // (to nothing at the pile's foot)
+      const bt = Math.max(smax(lat(1, 0.18, 0), lat(0.55, -0.5, 911) * 0.9, kc), 0) * sstep(0, 0.25, env);
+      const ue = u / wr, envS = H * Math.max(1 - ue * ue, 0);
+      // (its wander: two sines along and across the ridge, cheaper than a noise and as good under snow)
+      const fill = envS * (I.ridgeFill[0] + I.ridgeFill[1] * (0.6 * Math.sin(s * 0.43 + hq * 11) + 0.4 * Math.sin(s * 1.37 + d * 0.9 + hq * 5)));
+      ridge = sstep(0.0, 0.08, bt - fill);
+      h = Ls + smax(bt, fill, kc);
     }
   } else if (kind === 4) {
     // a rafted edge: one plate (O) reaches over the other by o metres, rising toward its broken edge

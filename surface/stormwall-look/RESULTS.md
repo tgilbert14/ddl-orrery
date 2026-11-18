@@ -1,4 +1,171 @@
-# Stormwall look test: round five results
+# Stormwall look test: round six results
+
+Measured 18 Nov 2026, same machine and method as round five (headless Chrome through Playwright,
+`channel: 'chrome'`, `--enable-unsafe-webgpu --use-angle=metal`). Stills, sheets and 1:1 crops are in
+the work folder: `sw/work/sheets6/` (sources in `sw/work/final6/`, bench logs in `sw/work/bench6/`).
+Round six answers the review of round five: seven faults that still read as drawn, in order.
+
+## What changed
+
+1. **The pressure ridge is rubble** (`height.js` and `tsl-material.js`, line for line).
+   - *Where the teeth came from:* the snapped mesh is innocent (ridges are never snapped), and so is
+     the two-lattice max. The blocks turned one into the next over `tw = 0.003 r` (4.5 cm at 15 m),
+     while the grid's cells there are 9 cm across and 9 to 16 cm along the ray (6 cm at 10 m, 12 to
+     16 cm at 20 m, 25 to 37 cm at 30 m). The triangles straddled each turn and drew a saw. The face
+     colour made it worse: its snow band was read from the mesh's height (`positionWorld.y`), so it
+     followed the triangles.
+   - *Fixes:* the turn is now at least two and a half mesh cells wide (`twOf` in the shader: the larger
+     of `0.003 r` and 2.5 times the cell, in the mesh and the shading alike). Where the step between two
+     blocks is tall, the turn widens further so it is never steeper than 3 in 1, up to a fifth of the
+     block (`ICE.blockSlope`). Where blocks meet each other or the snow, a smooth maximum rounds the
+     crease. The face colour no longer reads the mesh on ridges; the band stays only on rafted edges,
+     whose mesh is snapped.
+   - *The pile itself:* two lattices of blocks in staggered courses whose blocks have their own
+     length, so sizes run from about 0.4 m to nearly 2 m. Each block is tilted its own way, with rounded
+     edges. Drifted snow fills the lower gaps as a smooth surface (`ICE.ridgeFill`), so the blocks stand
+     half buried.
+   - *Shading:* the broken faces carry a mosaic of facets at about 0.2 m. Some faces are dusted with
+     snow and a few are clean blue-green ice. The lower parts of the exposed blocks go blue and dark.
+   - *A height check on the ridge itself:* 64 extra probe points, 4 cm apart, over the nearest ridge.
+2. **Growths are a few very large far forms**, not groves.
+   - Far has three (about 34, 52 and 70 m tall at 520, 900 and 1700 m), near two (26 m at 380 m, 60 m
+     at 1100 m), after three (44 m at 640 m, 22 m at 420 m, 64 m at 1400 m). Each has one to three broken
+     stumps about its foot, and nothing stands nearer than 60 m (`buds.forms`, `buds.near`).
+   - Each form is a column of fractured tiers with a flat ledge between them. Every tier has its own
+     slab-like section (two or three lobes at its own heading). The tiers are offset sideways, so the
+     column leans and kinks, and some are wider than the one below (overhangs). Vertical cracks bite
+     into it. The top is broken along a tilted, jagged plane. Nothing is a lathe shape or tapers to a
+     point.
+   - The forms are sheathed in pale rime and blue-grey ice. The dark mineral shows on the lee, under
+     the overhangs and in noise patches. Haze thickens them with distance and low blowing snow hides
+     their feet.
+3. **Foreground relief without a sun.**
+   - The small relief (sastrugi, scour, facets) takes more light where it faces the brighter side of
+     the overcast (the look's band of light) and less where it faces away (`skySide`). The floes' and
+     ridges' own slopes are left out, because a whole slope darkened that way read as a stain.
+   - The sastrugi are stronger in far and near (`sast` 1.2) and their troughs are a little occluded.
+   - A ridge's cast shadow is as strong as the look's key is a sun (`shadow`: 0.3 and soft under far's
+     and near's overcast, 1 in after).
+4. **Bare patches are wind-cut.**
+   - They are long along the wind and narrow across it. Their outline is sheared along the wind by a
+     fine noise across it, which combs it into fingers and tails, and the sastrugi fray it.
+   - The snow mask no longer leans on the 12 m ice tile's hollows channel. The tile's second texture
+     (fractures, seams, cloudiness, hollows) is read twice, turned and scaled, and blended by a slow
+     noise, so its repeat does not show.
+5. **Water reads black.**
+   - Whatever the water mirrors that is no brighter than the haze is taken down to 40 percent; what is
+     brighter (the wall's lit squall, the light) is kept. A lead is a dark body with the wall's light
+     lying in it as a band.
+   - Near's leads are stiller (ripple 0.15), so the band is sharp.
+   - The rim of new ice is thinner (0.4 m, was 0.9) and pale, grey ice furred with frost flowers, and
+     the slush at the water's edge is a tight 12 cm. The bank line is crisp, with a pale line at it.
+   - The rough open sea reflects higher, darker sky (`sea * 0.2`), so far shows a dark band at the
+     horizon in its sector, right of centre.
+6. **Light under the ice.**
+   - In near, three long fractures run through the floes toward the wall, each a line at its own offset
+     from the river's centre line. They wander at three scales, are lit in long stretches and broken in
+     short ones, and change in strength along their length.
+   - Each is a violet-white core a few centimetres wide (at least a pixel) with a halo of some
+     decimetres, darker crack ice beside it, and strongest through thin ice.
+   - They are computed only where the river's glow is strong (near). In far and after the light under
+     the ice stays the round-five trace.
+   - The under-ice glow and the blowing snow are now taken off standing faces, where a light read from
+     the ground's xz was drawn up the face's whole height (a pale ghost on the ridge).
+   - Reflections of sparks hidden from the eye by a ridge or bank are dropped (a line-of-sight test on
+     the CPU at setup).
+   - After asks for 14 sparks with a wider, longer search (`seek`). All 14 land, on the lead and its
+     cracks at 21 to 38 m (one at 87 m), with 5 reflections.
+7. **Smaller.**
+   - Far's shelf base is a thicker, paler roll (R 820 m, was 520; underside colour 0.075 to 0.112, was
+     0.02 to 0.042), with deeper scud and more dissolving, so it is no longer a hard dark stripe.
+   - The radial streaks in near were the blowing snow: streamers 1.1 m across and 16 m long, seen in
+     perspective, fanned out from the foot of the view. They are now fine streamers, 0.3 m across by
+     2.6 m long and broken, over a faint veil.
+
+Cost work that paid for it:
+- The block numbers come from one hash a block (`fract(h * k)`) and the fill's wander from two sines.
+- The fractures' noise was cut and the dusting is computed only on ridge faces.
+- The third, smallest lattice of blocks was dropped (0.24 ms in after).
+- The far ring spacing is `ringK` 4.6e-4 (was 4.1e-4, -0.14 ms in after; about 1.8 px a ring at the
+  horizon instead of 1.6).
+
+## Measured
+
+Frame time at 2880x1800 (1440x900 CSS at DPR 2), standing pose, round five's three measures, in ms per
+frame (runs within a session; sessions separated by /):
+
+| look  | WebGPU batched, session 1 / 2 | WebGPU synced, 1 / 2 | WebGL2 GPU timer, sessions 1 / 2 / 3 | WebGL2 synced, 1 / 2 / 3 |
+|-------|------------------|-----------------|---------------------------|---------------------------|
+| far   | 6.26 6.25 6.25 / 6.27 6.27 6.27 | 6.69 6.66 6.75 / 6.72 6.71 6.72 | 6.31 6.31 6.31 / 6.31 6.31 6.31 / 6.32 6.37 6.40 | 6.76 6.76 6.78 / 6.76 6.74 6.75 / 6.77 6.81 6.83 |
+| near  | 6.25 6.25 6.25 / 6.25 6.25 6.24 | 6.67 6.67 6.68 / 6.81 6.72 6.70 | 6.10 6.10 6.10 / 6.10 6.14 6.15 / 6.22 6.23 6.24 | 6.54 6.53 6.54 / 6.97 7.02 7.00 / 6.72 6.68 6.65 |
+| after | 6.98 6.98 6.98 / 6.98 6.98 6.97 | 7.68 7.56 7.58 / 7.46 7.46 7.44 | 6.96 6.96 6.96 / 7.05 6.96 6.97 / 6.96 6.96 6.97 | 7.41 7.41 7.42 / 7.49 7.42 7.42 / 7.51 7.41 7.42 |
+
+Round five for comparison (WebGPU batched / WebGL2 GPU timer): far 5.97 / 6.01, near 5.75 / 5.58,
+after 6.58 / 6.57. Round six costs about 0.3 ms more in far, 0.5 in near and 0.4 in after on WebGPU (0.3, 0.5, 0.4 on the
+WebGL2 GPU timer).
+After sits at the 7.0 ms ceiling.
+
+What the additions cost, WebGPU, after, each switched off on the day's build (not additive):
+- the rubble ridge in all, against no ridge: 0.33
+- its third lattice, since dropped: 0.24
+- the second read of the ice tile: 0.06
+- the wind-cut patch noise: 0.04
+- the sky-side light: 0.02
+- the facets: 0.07 for two octaves; one is kept
+
+- Console: empty on all 24 pages of the final set (12 desktop, 6 phone, 6 at 2880x1800) and on the 15
+  bench pages (`sw/work/bench6/*.log`).
+- Height check, GPU against height.js: max |dh| 2.4e-5 m over the wide pattern (64 points). Over a
+  ridge's blocks (64 points 4 cm apart at (3.3, 2.26), heights 0.44 to 1.49 m) it is 2.2e-5 m. Max |dW|
+  is 6.0e-8 m. The figures are the same on both backends; from the ledge, 1.6e-5 m.
+- Ice bake 263 to 290 ms; first frame 525 to 704 ms after navigation (one WebGL2 page 1151).
+- Both backends drawn and compared by eye on the sheets and the 1:1 crops (both rows in each
+  `5-*-full-res-crops.jpg`): they agree.
+
+## Judged against "would this pass as a photograph" (my own 1:1 crops)
+
+1. **Ridge: much better, not yet a photograph.**
+   - The saw teeth are gone from far and after and from almost all of near.
+   - One near block about 5 m from the eye still shows a short serration along its top edge. The mesh
+     there (5 cm cells) cannot carry a metre-tall block face any sharper without a denser grid near the
+     eye, which this round did not buy.
+   - The pile reads as snow-buried rubble from far and after. Up close the blocks read as rounded,
+     snow-draped boulders more than as broken slabs with sharp fresh edges: the rounding that kills the
+     teeth also takes the crispness.
+   - A few distant blocks in far's ridge make small needle peaks.
+2. **Growths: no longer a grove or chess pieces, still a little too legible.**
+   - They read as pale rimed sea stacks in the haze. The nearest (near, 380 m) is crisp enough to read
+     as a modelled rock tower.
+   - The haze could take more of it, and its tiers still show as stacked segments at 1:1.
+3. **Foreground: passes better.** There is grain, sastrugi and wind streaks at boot level in far and
+   near. Far's is a little busy (a fine mottle) next to a photograph's smooth wind-packed snow.
+4. **Bare patches: outlines are wind-shaped and the tile repeat is gone.**
+   - Near's lower-left bare ice still reads a little blue and soft-edged.
+   - Its small snow islands look like cotton tufts at 1:1.
+5. **Water: the leads are now dark bodies with a crisp edge.**
+   - Near's lead carries the wall's light, but as glitter from the sparks more than as a smooth mirrored
+     band.
+   - The pale rim line is thin and only partly visible from standing height.
+   - Far's open-sea band is visible but thin (a few pixels at the horizon, right of centre).
+6. **Under-ice glow: a lit fracture now runs toward the lead in near standing, and two or three from
+   the ledge.**
+   - From standing it reads as one line, a little bright and even, closer to a drawn line than to light
+     seen through ice; it should go fainter and more broken.
+   - After's 14 sparks are there but tiny at 1:1.
+7. **Shelf and streaks.**
+   - Far's shelf base now hangs as a thicker band with scud. In places the scud reads as drips.
+   - The near streaks are gone.
+   - A faint vertical wisp remains over the near ridge's left end; I did not find its source.
+
+## Not measured
+
+- No real phone; the phone stills are a 390x844 DPR 2 headless viewport; no phone frame time.
+- Seed 1 only; the bench covers the standing pose only.
+- Nothing moves. Whether the facets, the fine streamers or the coarser far rings shimmer in motion is
+  unchecked.
+- The ledge pose was looked at on the sheets only; no 1:1 crops of it.
+
+# Round five results
 
 Measured 18 Nov 2026 in headless Chrome (Playwright, `channel: 'chrome'`, `--enable-unsafe-webgpu
 --use-angle=metal`) on the owner's Mac. Round five follows the owner's direction of 18 Nov ("think of

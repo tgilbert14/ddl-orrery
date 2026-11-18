@@ -27,12 +27,15 @@ export const ICE = {
   leadLine: [240, 4.12, -8.1], leadBand: 0.075, pLead: 0.03,
   ridgeLine: [150, -5.3, 2.9], refBand: 0.075, ridgeAt: 0.42, ridgeBand: 0.17, pRidge: 0.07, pRaft: 0.33,
   lead: [0.5, 11],         // an open lead's half width, narrowest to widest (m)
-  rim: 0.9,                // its rim of new ice and slush (m)
+  rim: 0.4,                // its rim of new ice and slush (m; round six: thinner, 0.9 before)
   ref: [0.6, 5],           // a refrozen lead's half width
   ridgeH: [0.7, 2.1],      // a pressure ridge's sail height
   ridgeW: 1.9,             // its half width per metre of height (+ 0.6 m)
   block: [1.15, 0.85],     // its blocks along and across (m)
   blockTilt: 0.8,          // their tilt (m over m)
+  blockSlope: 3.0,         // (round six) the steepest a step between two blocks may be (m over m)
+  blockRound: 0.16,        // (round six) how far a block's edges are rounded down (m, at the largest size)
+  ridgeFill: [0.36, 0.14], // drifted snow in the ridge's lower gaps: a share of its height, and its wander
   raft: [0.6, 3.2],        // how far the overriding plate reaches over the other (m)
   raftRise: [0.08, 0.5],   // how far its edge stands over its own floe (a hand to most of a metre)
   rag: [0.24, 0.06],       // an edge's wander and its broken notches (m)
@@ -72,7 +75,7 @@ export const GROUNDS = {
   a: { wl: 0, crackW1: 0, crackW2: 0, wet: 0, alb: [0.075, 0.078, 0.084], crackGlow: 1, crackDark: 0, deepW: 0 },
 };
 
-export const GRID = { segments: 1024, r0: 0.2, rMax: 9000, ringK: 4.1e-4 };   // ringK: far ring spacing, dr = ringK r^2
+export const GRID = { segments: 1024, r0: 0.2, rMax: 9000, ringK: 4.6e-4 };   // ringK: far ring spacing, dr = ringK r^2
 
 // where the visitor stands, and how the camera looks (the same ground in every look, so the looks
 // compare like for like); the ledge pose stands on the ledge behind, near its front edge
@@ -101,8 +104,8 @@ export const CAM = { headingDeg: 0, near: 0.1, far: 60000 };
 // [strength, altitude (m), heading (deg), length scale (m)], streakCol.
 // river: the sparks' band (see height.js river) in the view frame: amp, wl, ph, w0, grow, and how
 // many sparks and how bright the glow they cast on the stone
-// buds: clusters, closeR (buds nearer than this are shut), goneR (lights out up to this far, in an
-// uneven front), open (share of the shut ones that are only half shut); rows: far bud lights in rows
+// buds (round six: the growths): forms [[azimuth as a share of the half field of view, distance m,
+// height m], ...], near (none nearer, m), open (chance of a seam light); rows: far bud lights in rows
 // running out toward the wall [count, out to (m), lights out beyond (m, 0 none)]
 export const LOOKS = {
   far: {
@@ -113,18 +116,18 @@ export const LOOKS = {
     key: { relAz: 125, elev: 9, col: [0.50, 0.54, 0.63] },
     ambSky: [0.165, 0.19, 0.245], ambGround: [0.05, 0.056, 0.068],
     wall: { relAz: -10, D: 38000, lean: 0, half: 60000, hazeY: [7500, 17000], high: [0.235, 0.27, 0.345], grow: 2600,
-      shelf: { h: 1150, R: 520, front: 34500, tatter: 0.55 }, strip: { s0: 9000, s1: 16000, k: 0.55 },
-      shelf3: { scallop: 0.2, pouch: 0.2, hang: 0.25, torn: 0.35, scud: 0.6, dissolve: 0.6 },
+      shelf: { h: 1150, R: 820, front: 34500, tatter: 0.6 }, strip: { s0: 9000, s1: 16000, k: 0.55 },
+      shelf3: { scallop: 0.35, pouch: 0.35, hang: 0.4, torn: 0.6, scud: 0.7, dissolve: 0.85 },
       face3: { small: 0.35, striate: 0, fadeY: 5000, rim: 0.3, stretchY: 1.25, lightUp: 1.0 },
-      towers: 0, rain: 0.6, col: [0.066, 0.084, 0.13], lit: [0.225, 0.265, 0.36], fringe: [0.25, 0.28, 0.36], under: [0.02, 0.026, 0.042], relief: 1.6,
+      towers: 0, rain: 0.6, col: [0.085, 0.10, 0.145], lit: [0.225, 0.265, 0.36], fringe: [0.25, 0.28, 0.36], under: [0.075, 0.085, 0.112], relief: 1.6,
       aerial: 1 / 120000, low: [0.15, 900], billow: [7000, 3000, 1100, 400], side: [0, 1] },
     sheets: [[-7000, 2400, 3400, 0.5], [9000, 3600, 3800, 0.3], [2000, 900, 2400, 0.32]],
     sheetCol: [0.70, 0.62, 1.30], wallGlow: [0.0, 0.0, 0.0],
     streak: [0, 9000, 30, 4000], streakCol: [0, 0, 0],
     fog: [1 / 32000, 1 / 18000],
     river: { amp: 6, wl: 55, ph: 0.6, w0: 1.4, grow: 300, count: 260, glow: 0.15, dim: 0.75 },
-    buds: { clusters: 13, closeR: 0, goneR: 0, open: 1, rows: [6, 3200, 0] },
-    mist: [0.0007, 0.9, 30, 1.12], rain: 0.35, blow: 0.12,
+    buds: { forms: [[0.42, 520, 34], [-0.62, 900, 52], [0.05, 1700, 70]], near: 60, open: 1, rows: [6, 3200, 0] },
+    mist: [0.0007, 0.9, 30, 1.12], rain: 0.35, blow: 0.12, sast: 1.2, skySide: 1.7, ripple: 0.5, shadow: 0.3,
   },
   near: {
     pitchDeg: 9, vfov: 60, vfovPortrait: 80, exposure: 1.8,
@@ -143,8 +146,8 @@ export const LOOKS = {
     streak: [0, 9000, 30, 4000], streakCol: [0, 0, 0],
     fog: [1 / 5600, 1 / 4200],
     river: { amp: 9, wl: 70, ph: 0.4, w0: 6, grow: 160, count: 5200, glow: 0.8 },
-    buds: { clusters: 15, closeR: 70, goneR: 260, open: 0.35, rows: [9, 2600, 1300] },
-    rain: 1.0, blow: 0.38,
+    buds: { forms: [[0.78, 380, 26], [-0.45, 1100, 60]], near: 60, open: 0.35, rows: [9, 2600, 1300] },
+    rain: 1.0, blow: 0.3, sast: 1.2, skySide: 1.6, ripple: 0.15, shadow: 0.3,
   },
   after: {
     pitchDeg: 2.6, vfov: 46, vfovPortrait: 66, exposure: 1.2,
@@ -163,9 +166,9 @@ export const LOOKS = {
     sheetCol: [0.70, 0.55, 1.30], wallGlow: [0.0, 0.0, 0.0],
     streak: [0, 9500, 96, 14000], streakCol: [1.10, 0.66, 0.52],
     fog: [1 / 16000, 1 / 9000],
-    river: { amp: 5, wl: 50, ph: 2.0, w0: 1.6, grow: 400, count: 55, glow: 0.12, dim: 0.7 },
-    buds: { clusters: 15, closeR: 0, goneR: 0, open: 1, rows: [6, 3000, 0] },
-    mist: [0.0009, 1.0, 26, 1.08], rain: 0,
+    river: { amp: 5, wl: 50, ph: 2.0, w0: 1.6, grow: 400, count: 14, glow: 0.12, dim: 0.7, seek: 10 },
+    buds: { forms: [[0.38, 640, 44], [-0.7, 420, 22], [0.9, 1400, 64]], near: 60, open: 1, rows: [6, 3000, 0] },
+    mist: [0.0009, 1.0, 26, 1.08], rain: 0, sast: 1.15, skySide: 0.6, shadow: 1,
   },
 };
 
@@ -231,7 +234,7 @@ export function lookUniforms(lookName, groundName, headingDeg, stand) {
     uSparkCol: [0.74, 0.64, 1.0], uBudCol: [0.62, 0.42, 1.0],
     uRipple: L.ripple ?? 1, uPxA: 0.001,
     uMist: L.mist ?? [0, 1, 30, 1], uRain: [L.rain ?? 0, 0, 0, 0],
-    uIce: [0, L.blow ?? 0, 0, 0],
+    uIce: [L.shadow ?? 1, L.blow ?? 0, L.sast ?? 1.15, L.skySide ?? 0],
   };
   sheets.forEach((s, i) => { u[`uSheet${i}`] = s; });
   return u;

@@ -97,45 +97,69 @@ function buildGrid(THREE, a0, a1) {
 // 0..1, seam 0..1 (a faint light in a seam up one side, on some spires)].
 const WIND = [Math.cos(ICE.windDeg * DEG), Math.sin(ICE.windDeg * DEG)];
 const hash01 = (i) => { let h = Math.imul((i | 0) ^ 0x9e3779b9, 0x85ebca6b) >>> 0; h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+// (round six) a form, not a lathe: a column of fractured tiers, each its own slab-like cross-section
+// (two or three lobes at its own heading), shifted sideways from the one below (so the column leans and
+// kinks), some wider than the one below (overhangs), with a flat ledge between them; the top is broken
+// off along a tilted, jagged plane, never drawn to a point. Mostly sheathed in pale rime and ice: the
+// dark mineral shows only in patches, on the lee and under the overhangs.
 function spireInto(out, r, base, H, R0, seamOn) {
-  const NP = 22, NY = 30;
-  const lean = [(r() - 0.5) * 0.16 + 0.05 * -WIND[0], (r() - 0.5) * 0.16 + 0.05 * -WIND[1]];
-  const broken = r() < 0.55, ph0 = r() * 6.28, nF = 5 + Math.floor(r() * 5), seamPhi = r() * 6.28, seedT = Math.floor(r() * 1000);
-  const sw = [r() * 6.28, 0.12 + 0.15 * r(), 2 + 3 * r()];
+  const NP = 40;
+  const nT = 5 + Math.floor(r() * 5);                    // tiers
+  const seamPhi = r() * 6.28;
   const v0 = out.pos.length / 3;
-  for (let j = 0; j <= NY; j++) {
-    const t = j / NY;
-    let y = H * t;
-    let R = R0 * (1.25 - 0.95 * Math.pow(t, 0.8)) * (1 + sw[1] * Math.sin(t * sw[2] * 3.1 + sw[0]));
-    const cap = broken ? 0.9 : 0.78;
-    if (t > cap) { const c = (t - cap) / (1 - cap); R *= broken ? Math.sqrt(Math.max(1 - c * c, 0)) : 1 - c; if (broken) y = H * (cap + (1 - cap) * 0.3 * c); }
-    if (j === 0) R *= 1.35;                                     // its foot spreads into the snow
+  // tier boundaries (share of H), uneven
+  const cuts = [0];
+  for (let i = 1; i < nT; i++) cuts.push(i / nT + (r() - 0.5) * 0.5 / nT);
+  cuts.push(1);
+  const lean = [(r() - 0.5) * 0.3, (r() - 0.5) * 0.3];
+  const topA = r() * 6.28, topTilt = 0.06 + 0.12 * r();
+  const tiers = [];
+  let ox = 0, oz = 0, Rk = 1;
+  for (let i = 0; i < nT; i++) {
+    if (i > 0) { ox += (r() - 0.5) * R0 * 0.32; oz += (r() - 0.5) * R0 * 0.32; Rk *= r() < 0.25 ? 1.03 + 0.1 * r() : 0.8 + 0.17 * r(); }
+    tiers.push({ y0: cuts[i], y1: cuts[i + 1], ox, oz, Rk, th: r() * 6.28, l2: 0.08 + 0.18 * r(), l3: 0.06 + 0.14 * r(), th3: r() * 6.28, sd: Math.floor(r() * 1000) });
+  }
+  // rings: each tier from just above its floor to its top; a ledge joins one tier to the next
+  const rings = [];
+  for (let i = 0; i < nT; i++) {
+    const T = tiers[i], n = 3 + Math.floor((T.y1 - T.y0) * 14);
+    for (let k = 0; k <= n; k++) rings.push({ T, t: T.y0 + (T.y1 - T.y0) * (k === 0 ? 0.004 : k / n), first: k === 0, last: k === n });
+  }
+  for (const ring of rings) {
+    const { T, t } = ring;
+    const y = H * t;
+    const taper = 1 - 0.35 * t;
     for (let i = 0; i <= NP; i++) {
       const phi = (i / NP) * Math.PI * 2, cp = Math.cos(phi), sp = Math.sin(phi);
-      const knob = vnoise(cp * 2.1 + y * 1.3 + base[0], sp * 2.1 - y * 1.7 + base[2]) * 0.22 + vnoise(cp * 5 + y * 4, sp * 5 - y * 3.5) * 0.09;
-      const fl = 0.08 * Math.sin(phi * nF + ph0 + 0.9 * vnoise(cp + y, sp - y));
-      // rime: on the side facing into the wind (the wind blows toward WIND), feathered, more higher up
+      const lob = 1 + T.l2 * Math.cos(2 * (phi - T.th)) + T.l3 * Math.cos(3 * phi + T.th3);
+      const rough = 0.12 * vnoise(cp * 2.2 + y * 0.35 + T.sd, sp * 2.2 - y * 0.4) + 0.06 * vnoise(cp * 6 + y * 1.3, sp * 6 - y * 1.1 + T.sd);
+      // fractures: the radius bites in along a few vertical cracks
+      const crack = -0.1 * Math.pow(Math.max(0, Math.sin(phi * 3 + T.th * 5 + 0.6 * vnoise(y * 0.3, T.sd))), 30);
+      let rr = R0 * T.Rk * taper * lob * (1 + rough + crack);
+      if (ring === rings[0]) rr *= 1.5;                      // its foot spreads into a drift
+      let yy = y;
+      // the broken top: cut along a tilted, jagged plane
+      if (ring.last && T === tiers[nT - 1]) yy = H * (1 - topTilt * (0.5 + 0.5 * Math.cos(phi - topA))) + H * 0.04 * vnoise(cp * 3 + T.sd, sp * 3);
+      out.pos.push(base[0] + cp * rr + T.ox + lean[0] * y, base[1] + yy, base[2] + sp * rr + T.oz + lean[1] * y);
+      // rime: most of the surface; thinner on the lee, none under the overhangs (set in the shader by
+      // the normal); bare patches where a noise is low
       const wind = -(cp * WIND[0] + sp * WIND[1]);
-      const rime = Math.max(0, wind - 0.1) / 0.9 * (0.35 + 0.65 * Math.min(1, t * 1.8)) * (0.6 + 0.4 * vnoise(cp * 9 + y * 11, sp * 9 - y * 7));
-      // broken ledges: the radius steps in and out at uneven heights
-      const tier = 0.1 * (hash01(Math.floor(y * 2.3 + vnoise(cp * 1.3, sp * 1.3) * 0.6) + seedT) - 0.5);
-      const k = 1 + knob + fl + tier + 0.55 * rime * (0.8 + 0.4 * vnoise(y * 23 + cp * 3, sp * 7));
-      const rr = R * k;
-      out.pos.push(base[0] + cp * rr + lean[0] * y, base[1] + y, base[2] + sp * rr + lean[1] * y);
+      const rime = Math.min(1, Math.max(0, 0.5 + 0.45 * wind + 0.55 * vnoise(cp * 1.7 + y * 0.18 + T.sd, sp * 1.7 - y * 0.21)));
       let dphi = Math.atan2(Math.sin(phi - seamPhi), Math.cos(phi - seamPhi));
-      const seam = seamOn ? Math.exp(-(dphi * dphi) / 0.006) * (t > 0.2 && t < 0.8 ? 1 : 0) : 0;
-      out.dat.push(i / NP, y, Math.min(1, rime * 1.6), seam);
+      const seam = seamOn ? Math.exp(-(dphi * dphi) / 0.004) * (t > 0.15 && t < 0.7 ? 1 : 0) : 0;
+      out.dat.push(i / NP, y, rime, seam);
     }
   }
-  for (let j = 0; j < NY; j++) for (let i = 0; i < NP; i++) {
+  const NR = rings.length;
+  for (let j = 0; j < NR - 1; j++) for (let i = 0; i < NP; i++) {
     const a = v0 + j * (NP + 1) + i, b = a + 1, c = a + NP + 1, d = c + 1;
     out.idx.push(a, c, b, b, c, d);
   }
-  // close the top
-  const top = out.pos.length / 3, last = v0 + NY * (NP + 1);
+  // close the top (a rough cap at the mean of the last ring)
+  const top = out.pos.length / 3, last = v0 + (NR - 1) * (NP + 1);
   let cx = 0, cy = 0, cz = 0;
   for (let i = 0; i < NP; i++) { cx += out.pos[(last + i) * 3]; cy += out.pos[(last + i) * 3 + 1]; cz += out.pos[(last + i) * 3 + 2]; }
-  out.pos.push(cx / NP, cy / NP + (broken ? 0.01 : 0.03), cz / NP); out.dat.push(0, H, 0.5, 0);
+  out.pos.push(cx / NP, cy / NP - H * 0.02, cz / NP); out.dat.push(0, H, 0.8, 0);
   for (let i = 0; i < NP; i++) out.idx.push(last + i, top, last + i + 1);
 }
 function growthGeometry(THREE, out) {
@@ -235,6 +259,18 @@ async function run() {
   };
   // where a light at p is seen in the water: the mirror image across the level of the water it
   // would be seen in, and the point on that water the eye looks at (null when there is no water there)
+  // (round six) a reflection is drawn without the depth test (it lies under the water's surface), so
+  // one whose point on the water is hidden from the eye by a ridge or a bank is dropped here: the
+  // eye's line to it is tested against the ground at a few points (it drew a ghostly smear over the
+  // near ridge in round five)
+  const hidden = (Q) => {
+    for (let k = 1; k <= 18; k++) {
+      const t = 0.1 + 0.89 * (k / 18);
+      const x = eye[0] + t * (Q[0] - eye[0]), y = eye[1] + t * (Q[1] - eye[1]), z = eye[2] + t * (Q[2] - eye[2]);
+      if (surface(x, z) > y + 0.005) return true;
+    }
+    return false;
+  };
   const mirror = (p) => {
     let Wl = ground(p[0], p[2], wl)[1];
     for (let it = 0; it < 2; it++) {
@@ -243,7 +279,7 @@ async function run() {
       const t = (eye[1] - Wl) / (eye[1] - img[1]);
       const Q = [eye[0] + t * (img[0] - eye[0]), Wl, eye[2] + t * (img[2] - eye[2])];
       const gq = ground(Q[0], Q[2], wl);
-      if (gq[1] > gq[0] + 0.002 && Math.abs(gq[1] - Wl) < 1e-4) {
+      if (gq[1] > gq[0] + 0.002 && Math.abs(gq[1] - Wl) < 1e-4 && !hidden(Q)) {
         const ratio = Math.hypot(Q[0] - eye[0], Q[1] - eye[1], Q[2] - eye[2]) / Math.hypot(img[0] - eye[0], img[1] - eye[1], img[2] - eye[2]);
         return { Q, ratio };
       }
@@ -265,14 +301,18 @@ async function run() {
   const away = [-values.uWallN[0], -values.uWallN[1]];
   const lenK = look === 'near' ? 1 : 0.6;
   let sparks = 0, tries = 0;
+  const sparkPx = [];   // (where the first sparks are on screen, in % of the canvas, and how far: for the crop sheets)
   const nSp = L.river.count;
-  while (sparks < nSp && tries < nSp * 60) {
+  // (round six) seek: where the river's narrow band crosses no water near enough (after), the search
+  // widens across it (seek times its width) and runs longer, so the few asked for land on water or cracks
+  const seek = L.river.seek ?? 1, maxTries = nSp * (seek > 1 ? 4000 : 60);
+  while (sparks < nSp && tries < maxTries) {
     tries++;
     const a = -25 + 1100 * Math.pow(rnd(), 1.7);
     const c = R.amp * Math.sin(a / R.wl + R.ph) + R.amp * 0.4 * Math.sin(a / (R.wl * 0.37) + 1.3);
     const w = R.w0 * (1 + Math.max(a, 0) / R.grow);
     const gauss = Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(2 * Math.PI * rnd());
-    const lat = c + gauss * w * 0.7071;
+    const lat = c + gauss * w * 0.7071 * (seek > 1 && tries % 2 ? seek : 1);
     const x = R.o[0] + R.d[0] * a - R.d[1] * lat, z = R.o[1] + R.d[1] * a + R.d[0] * lat;
     if ((x - eye[0]) * fwd[0] + (z - eye[2]) * fwd[1] < 1.2) continue;
     const g = ground(x, z);
@@ -299,6 +339,7 @@ async function run() {
     const s = (1.2 + 4 * Math.pow(rnd(), 2)) * (0.25 + 0.75 * Math.exp(-dist / 260)) * (L.river.dim ?? 1);
     const hw = 0.0012 + 0.0016 * rnd();
     SA.push(...tail); SB.push(...head); SD.push(hw, s, 0, 0);
+    if (sparkPx.length < 40) { const v = new THREE.Vector3(...head).project(camera); sparkPx.push([Math.round((v.x * 0.5 + 0.5) * 100), Math.round((0.5 - v.y * 0.5) * 100), Math.round(dist)]); }
     const m = mirror(head);
     if (m) {
       const W = m.Q[1];
@@ -313,31 +354,33 @@ async function run() {
   streakOf(SA, SB, SD, false);
   streakOf(RA, RB, RD, true);
 
-  // ---- growths: sparse clusters of spires on thick floes, none nearer than 25 m; a faint light in a
-  // seam on some (far off, beyond 150 m, only a point of light shows it)
+  // ---- growths (round six): one to three very large forms far out, half lost in the haze, each with a
+  // few broken stumps about its foot; none nearer than B.near metres (standing). Scale comes from their
+  // size, not from nearness. A faint light in a seam on some (beyond 150 m only a point of it shows)
   const B = L.buds;
   const gOut = { pos: [], dat: [], idx: [] };
   let budCount = 0, seams = 0;
-  for (let ci = 0; ci < B.clusters; ci++) {
-    const r = 28 + 420 * Math.pow(rnd(), 1.15);
-    const az = (headingDeg + (rnd() - 0.5) * 1.5 * (vfov * aspect > 60 ? 75 : 60)) * DEG;
+  const halfH = (hfov / 2) / DEG;
+  for (let fi = 0; fi < B.forms.length; fi++) {
+    const [azF, rF, hF] = B.forms[fi];
+    const az = (headingDeg + azF * halfH + (rnd() - 0.5) * 4) * DEG;
+    const r = rF * (0.9 + 0.2 * rnd());
     const cx = eye[0] + Math.cos(az) * r, cz = eye[2] + Math.sin(az) * r;
-    const n = 2 + Math.floor(rnd() * 6);
-    const big = 0.7 + 0.8 * rnd();
-    for (let k = 0; k < n; k++) {
-      const rr = 0.4 + 3.2 * Math.sqrt(rnd()), aa = rnd() * Math.PI * 2;
+    const n = 1 + Math.floor(rnd() * 3);
+    for (let k = 0; k <= n; k++) {
+      const main = k === 0;
+      const rr = main ? 0 : hF * (0.35 + 0.6 * rnd()), aa = rnd() * Math.PI * 2;
       const x = cx + Math.cos(aa) * rr, z = cz + Math.sin(aa) * rr;
-      const g = ground(x, z);
-      if (g[1] > g[0] - 0.01 || g[2] > 0.05 || g[3] > 0.1 || g[0] < 0.12) continue;   // thick floe, dry, not on a ridge
       const d = Math.hypot(x - eye[0], z - eye[2]);
-      if (d < 25) continue;
-      const H = big * (1.1 + 2.6 * Math.pow(rnd(), 1.4)) * (k === 0 ? 1.3 : 1);
-      const seamOn = rnd() < B.open * 0.45;
-      spireInto(gOut, rnd, [x, g[0] - 0.08, z], H, 0.16 + 0.1 * rnd() + 0.05 * H, seamOn);
+      if (d < B.near) continue;
+      const g = ground(x, z);
+      const H = main ? hF * (0.85 + 0.3 * rnd()) : hF * (0.12 + 0.3 * rnd());
+      const seamOn = main && rnd() < B.open * 0.6;
+      spireInto(gOut, rnd, [x, Math.max(g[0], 0.2) - 0.06 * H - 0.5, z], H * 1.06, H * (0.15 + 0.07 * rnd()), seamOn);
       budCount++;
       if (seamOn) {
         seams++;
-        if (d > 150) addLight([x, g[0] + 0.5 * H, z], 0.01, 0.35 + 0.3 * rnd(), 1);
+        if (d > 150) addLight([x, g[0] + 0.35 * H, z], 0.03, 0.3 + 0.2 * rnd(), 1);
       }
     }
   }
@@ -402,7 +445,7 @@ async function run() {
     css: [window.innerWidth, window.innerHeight], dpr,
     camera: { x: +eye[0].toFixed(2), y: +eye[1].toFixed(3), z: +eye[2].toFixed(2), headingDeg, pitchDeg: L.pitchDeg, vfov },
     grid: { vertices: grid.vertices, triangles: grid.triangles },
-    sparks, reflections: refl.length / 7 + RA.length / 3, buds: budCount, budsOpen: cores.length,
+    sparks, reflections: refl.length / 7 + RA.length / 3, buds: budCount, budsOpen: cores.length, sparkPx,
   });
 
   try { state.probe = await runProbe(THREE, renderer, mats, eye, wl); } catch (e) { state.probe = { error: String(e?.message || e) }; }
@@ -465,14 +508,28 @@ async function run() {
     `canvas: ${state.canvas[0]} x ${state.canvas[1]} px (CSS ${state.css[0]} x ${state.css[1]}, DPR ${dpr})`,
     `grid: ${grid.vertices.toLocaleString()} vertices; sparks ${sparks} (+${state.reflections} seen in the water); buds ${budCount} (${cores.length} open)`,
     `first frame: ${state.firstFrameMs} ms after navigation start (includes shader compile)`,
-    pr?.error ? `height check: failed (${pr.error})` : `height check: GPU vs height.js at ${pr.points} points, max |dh| ${pr.maxDiff.toExponential(2)} m, max |dW| ${pr.maxDiffW.toExponential(2)} m`,
+    pr?.error ? `height check: failed (${pr.error})` : `height check: GPU vs height.js at ${pr.points} points, max |dh| ${pr.maxDiff.toExponential(2)} m, max |dW| ${pr.maxDiffW.toExponential(2)} m${pr.ridge ? ` (64 of them over a ridge at ${pr.ridge.at}: |dh| ${pr.ridge.maxDiff.toExponential(2)} m)` : ''}`,
     typeof b === 'object' ? `bench: batched ${b.msPerFrameMedian} ms/frame (${b.runs.join(', ')}); synced ${b.syncedMedian} (${b.synced.join(', ')})${b.gpu ? `; GPU timer ${b.gpuMedian} (${b.gpu.join(', ')})` : ''}` : 'bench: off (add bench=1)',
   ]);
   state.ready = true;
 }
 
 async function runProbe(THREE, renderer, mats, eye, wl) {
-  mats.set('uProbeO', [eye[0], eye[2]]);
+  const wide = await probeAt(THREE, renderer, mats, [eye[0], eye[2]], 1, wl);
+  // (round six) and 64 points over the nearest pressure ridge's blocks, about 4 cm apart (the wide
+  // pattern rarely lands on one)
+  let ridgeAt = null;
+  for (let r = 4; r < 60 && !ridgeAt; r += 0.5) for (let a = -1; a <= 1 && !ridgeAt; a += 0.05) {
+    const x = eye[0] + r * Math.cos(a), z = eye[2] + r * Math.sin(a);
+    if (edgeAt(x, z)[1] === 3 && ground(x, z, wl)[2] > 0.5) ridgeAt = [x, z];
+  }
+  const rid = ridgeAt ? await probeAt(THREE, renderer, mats, ridgeAt, 0.04, wl) : null;
+  return { points: wide.points + (rid ? rid.points : 0), maxDiff: Math.max(wide.maxDiff, rid ? rid.maxDiff : 0), maxDiffW: wide.maxDiffW,
+    ridge: rid ? { at: ridgeAt.map((v) => +v.toFixed(2)), maxDiff: rid.maxDiff, hRange: rid.hRange } : null };
+}
+async function probeAt(THREE, renderer, mats, org, sc, wl) {
+  mats.set('uProbeO', org);
+  mats.set('uProbeS', sc);
   const scene = new THREE.Scene();
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mats.probe);
   quad.frustumCulled = false;
@@ -483,19 +540,20 @@ async function runProbe(THREE, renderer, mats, eye, wl) {
   const data = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, 8, 8);
   rt.dispose();
   const stride = data.length > 256 ? (data.length - 32) / 7 : 32;
-  let maxDiff = 0, maxDiffW = 0, points = 0;
+  let maxDiff = 0, maxDiffW = 0, points = 0, hMin = 1e9, hMax = -1e9;
   for (let i = 0; i < 64; i++) {
     const o = Math.floor(i / 8) * stride + (i % 8) * 4;
     const ix = Math.round(data[o + 2]), iy = Math.round(data[o + 3]);
-    const x = eye[0] + ix * 13.7 - iy * 5.1, z = eye[2] + iy * 11.3 + ix * 2.9;
+    const x = org[0] + (ix * 13.7 - iy * 5.1) * sc, z = org[1] + (iy * 11.3 + ix * 2.9) * sc;
     const g = ground(x, z, wl);
+    hMin = Math.min(hMin, g[0]); hMax = Math.max(hMax, g[0]);
     maxDiff = Math.max(maxDiff, Math.abs(data[o] - g[0]));
     // a point can sit on a tread edge where float and double floor() differ; count the level only
     // where both agree on the tread
     if (Math.abs(data[o + 1] - g[1]) < 0.3 || g[1] < -100) maxDiffW = Math.max(maxDiffW, g[1] < -100 ? Math.abs(data[o + 1] - g[1]) / 1e4 : Math.abs(data[o + 1] - g[1]));
     points++;
   }
-  return { points, maxDiff, maxDiffW };
+  return { points, maxDiff, maxDiffW, hRange: [+hMin.toFixed(3), +hMax.toFixed(3)] };
 }
 
 if ([...q.keys()].length === 0) showIndex();
