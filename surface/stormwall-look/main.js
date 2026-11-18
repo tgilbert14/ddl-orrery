@@ -52,30 +52,35 @@ function showIndex() {
   state.ready = true;
 }
 
-// a camera-centred polar grid (the Dust Sea look test's): rings spaced so cells stay about square
-function buildGrid(THREE) {
+// a camera-centred polar grid (the Dust Sea look test's): rings spaced so cells stay about square near.
+// (round four) only the wedge of azimuths the camera can see (a0..a1, radians), at the same density
+// as the full ring had: the full ring's vertex shading, three quarters of it off screen, was a third
+// of the frame. A walking build would turn the wedge with the camera.
+function buildGrid(THREE, a0, a1) {
   const S = GRID.segments;
   const ratio = 1 + (2 * Math.PI) / S;
   const radii = [];
-  for (let r = GRID.r0; r < GRID.rMax; r *= ratio) radii.push(r);
+  // (round four) past about 15 m the rings are spaced to stay a pixel or so apart on screen (seen
+  // from standing height a ring step dr at r spans about eye * dr / r^2), not square: square cells
+  // there are many rings to a pixel, and the ground's shading was paid several times over per pixel
+  for (let r = GRID.r0; r < GRID.rMax; r += Math.max(r * (ratio - 1), GRID.ringK * r * r)) radii.push(r);
   radii.push(GRID.rMax);
-  const pos = new Float32Array((1 + radii.length * S) * 3);
-  let o = 3;
+  const n = Math.ceil(((a1 - a0) / (2 * Math.PI)) * S) + 1;   // vertices across the wedge
+  const pos = new Float32Array(radii.length * n * 3);
+  let o = 0;
   for (const r of radii) {
-    for (let j = 0; j < S; j++) {
-      const a = (j / S) * 2 * Math.PI;
+    for (let j = 0; j < n; j++) {
+      const a = a0 + ((a1 - a0) * j) / (n - 1);
       pos[o++] = r * Math.cos(a); pos[o++] = 0; pos[o++] = r * Math.sin(a);
     }
   }
-  const idx = new Uint32Array((S + (radii.length - 1) * S * 2) * 3);
+  const idx = new Uint32Array((radii.length - 1) * (n - 1) * 6);
   let k = 0;
-  for (let j = 0; j < S; j++) { idx[k++] = 0; idx[k++] = 1 + ((j + 1) % S); idx[k++] = 1 + j; }
   for (let i = 0; i < radii.length - 1; i++) {
-    const a0 = 1 + i * S, b0 = 1 + (i + 1) * S;
-    for (let j = 0; j < S; j++) {
-      const j1 = (j + 1) % S;
-      idx[k++] = a0 + j; idx[k++] = a0 + j1; idx[k++] = b0 + j;
-      idx[k++] = a0 + j1; idx[k++] = b0 + j1; idx[k++] = b0 + j;
+    const a = i * n, b = (i + 1) * n;
+    for (let j = 0; j < n - 1; j++) {
+      idx[k++] = a + j; idx[k++] = a + j + 1; idx[k++] = b + j;
+      idx[k++] = a + j + 1; idx[k++] = b + j + 1; idx[k++] = b + j;
     }
   }
   const g = new THREE.BufferGeometry();
@@ -84,65 +89,63 @@ function buildGrid(THREE) {
   return { geometry: g, vertices: pos.length / 3, triangles: idx.length / 3 };
 }
 
-// ---- the buds' shells: four tall narrow stone plates on a lathe. Shut, they overlap and seal (a
-// closed point on top); open, they stand a few degrees apart, so the light inside shows only as thin
-// slits between them. Each vertex carries aSeam (1 at a plate's side edge, 0 at its middle).
-const PROFILE = [[0.0, 0.0], [0.05, 0.004], [0.085, 0.04], [0.104, 0.12], [0.11, 0.22], [0.102, 0.33], [0.083, 0.43], [0.058, 0.51], [0.032, 0.57], [0.01, 0.61]];
-const SEGS = 6;
-function merge(THREE, geos) {
-  let nv = 0, ni = 0;
-  for (const g of geos) { nv += g.attributes.position.count; ni += g.index.count; }
-  const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), sea = new Float32Array(nv), idx = new Uint32Array(ni);
-  let vo = 0, io = 0;
-  for (const g of geos) {
-    pos.set(g.attributes.position.array, vo * 3); nrm.set(g.attributes.normal.array, vo * 3); sea.set(g.attributes.aSeam.array, vo);
-    const gi = g.index.array;
-    for (let i = 0; i < gi.length; i++) idx[io + i] = gi[i] + vo;
-    vo += g.attributes.position.count; io += gi.length;
-  }
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-  out.setAttribute('aSeam', new THREE.BufferAttribute(sea, 1));
-  out.setIndex(new THREE.BufferAttribute(idx, 1));
-  return out;
-}
-function budGeometry(THREE, openDeg) {
-  const plates = [];
-  const N = 4, step = (2 * Math.PI) / N, open = openDeg > 0;
-  for (let i = 0; i < N; i++) {
-    const swell = 1 + 0.04 * (i % 2) + 0.01 * i;                // plates overlap, each a little outside the last
-    const prof = PROFILE.map(([r, y]) => new THREE.Vector2(Math.max(r * swell, 1e-3), y));
-    const len = open ? step * 0.975 : step * 1.18;               // open: a slit of a few degrees between plates
-    const phi0 = i * step + (open ? step * 0.0125 : -step * 0.09);
-    const g = new THREE.LatheGeometry(prof, SEGS, phi0, len);
-    const pts = prof.length, sea = new Float32Array(g.attributes.position.count);
-    for (let k = 0; k <= SEGS; k++) for (let j = 0; j < pts; j++) sea[k * pts + j] = open ? 1 - Math.min(k, SEGS - k) / (SEGS / 2) : 0;
-    g.setAttribute('aSeam', new THREE.BufferAttribute(sea, 1));
-    if (open) {
-      // tip each plate out a little about a hinge low on its outer face
-      const pm = phi0 + len / 2;
-      const radial = new THREE.Vector3(Math.sin(pm), 0, Math.cos(pm));
-      const axis = new THREE.Vector3(Math.cos(pm), 0, -Math.sin(pm));
-      const hinge = radial.clone().multiplyScalar(0.06).setY(0.03);
-      const tip = new THREE.Vector3(0, 0.6, 0).addScaledVector(radial, 0.02);
-      const turn = (sg) => new THREE.Matrix4().makeTranslation(hinge.x, hinge.y, hinge.z)
-        .multiply(new THREE.Matrix4().makeRotationAxis(axis, sg * (openDeg + 2 * (i % 3)) * DEG))
-        .multiply(new THREE.Matrix4().makeTranslation(-hinge.x, -hinge.y, -hinge.z));
-      const m = tip.clone().applyMatrix4(turn(1)).dot(radial) > tip.clone().applyMatrix4(turn(-1)).dot(radial) ? turn(1) : turn(-1);
-      g.applyMatrix4(m);
+// ---- the buds (round four): mineral growths, not pods. A column of weathered stone like tufa or a
+// barnacle: fluted with uneven vertical ridges, ringed with growth bands, bulging and narrowing as it
+// rises, leaning, its top rounded or broken off, its foot sunk in a skirt of grit. Matte, the stone's
+// own colour. Three variants. Each vertex carries aBud: [phi / 2pi, height 0..1, cavity 0..1, seam
+// 0..1]; an open bud's light shows only as a faint seam up one side.
+function budGeometry(THREE, variant) {
+  const NP = 20, NY = 18, H = 0.58;
+  const r = rng(91 + variant * 17);
+  const nR = 7 + Math.floor(r() * 5), ph0 = r() * 6.28, lean = (r() - 0.5) * 0.18, broken = r() < 0.67;
+  const swell = [r() * 6.28, 0.08 + 0.1 * r()], seamPhi = r() * 6.28;
+  const pos = [], dat = [];
+  for (let j = 0; j <= NY; j++) {
+    const t = j / NY;
+    // the profile: a skirt of grit at the foot, then the column, then the top
+    let y, R;
+    if (t < 0.16) { const u = t / 0.16; y = -0.07 + 0.13 * u; R = 0.30 - 0.13 * Math.pow(u, 0.6); }
+    else {
+      const u = (t - 0.16) / 0.84;
+      y = 0.06 + (H - 0.06) * u;
+      R = 0.2 * (1 - 0.5 * u) * (1 + swell[1] * Math.sin(u * 5.2 + swell[0]));
+      const cap = broken ? 0.9 : 0.8;
+      if (u > cap) { const c = (u - cap) / (1 - cap); R *= Math.sqrt(Math.max(1 - c * c, 0)) * (broken ? 1 : 1); if (broken) y = 0.06 + (H - 0.06) * (cap + (1 - cap) * 0.35 * c); }
     }
-    // rough mineral: every vertex pushed in or out by a noise of where it is (seam vertices agree)
-    const pa = g.attributes.position;
-    for (let v = 0; v < pa.count; v++) {
-      const x = pa.getX(v), y = pa.getY(v), z = pa.getZ(v);
-      const k = 1 + 0.07 * vnoise(x * 23 + y * 7 + 3.1, z * 23 - y * 13 + 1.7) + 0.05 * vnoise(y * 31 + 7.0, (x + z) * 9);
-      pa.setXYZ(v, x * k, y, z * k);
+    for (let i = 0; i <= NP; i++) {
+      const phi = (i / NP) * Math.PI * 2, cp = Math.cos(phi), sp = Math.sin(phi);
+      const skirt = t < 0.16 ? 1 - t / 0.16 : 0;
+      const wob = vnoise(cp * 1.7 + y * 2 + variant * 3, sp * 1.7 - y * 2.5);
+      const fl = Math.pow(Math.abs(Math.sin(phi * nR / 2 + ph0 + 0.8 * wob)), 0.6);     // flutes
+      const band = Math.sin(y * 46 + 2.5 * vnoise(cp * 2 + 7, sp * 2 + y * 3));            // growth rings
+      const pit = vnoise(cp * 6 + y * 9 + variant, sp * 6 - y * 7);
+      const k = 1 + (1 - skirt) * (0.13 * (fl - 0.6) + 0.035 * band + 0.06 * pit) + skirt * 0.25 * vnoise(cp * 3 + 9, sp * 3);
+      const cav = Math.min(Math.max((1 - fl) * 0.7 + (0.5 - 0.5 * band) * 0.3, 0), 1) * (1 - skirt);
+      let dphi = Math.atan2(Math.sin(phi - seamPhi), Math.cos(phi - seamPhi));
+      const seam = Math.exp(-(dphi * dphi) / 0.01) * (t > 0.3 && t < 0.85 ? 1 : 0);
+      const rr = R * k;
+      pos.push(cp * rr + lean * Math.max(y, 0), y, sp * rr);
+      dat.push(i / NP, Math.max(t - 0.16, 0) / 0.84, cav, seam);
     }
-    g.computeVertexNormals();
-    plates.push(g);
   }
-  return merge(THREE, plates);
+  const idx = [];
+  for (let j = 0; j < NY; j++) for (let i = 0; i < NP; i++) {
+    const a = j * (NP + 1) + i, b = a + 1, c = a + NP + 1, d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  // close the top
+  const top = pos.length / 3;
+  const last = NY * (NP + 1);
+  let cx = 0, cy = 0, cz = 0;
+  for (let i = 0; i < NP; i++) { cx += pos[(last + i) * 3]; cy += pos[(last + i) * 3 + 1]; cz += pos[(last + i) * 3 + 2]; }
+  pos.push(cx / NP, cy / NP + (broken ? 0.005 : 0.02), cz / NP); dat.push(0, 1, 0.3, 0);
+  for (let i = 0; i < NP; i++) idx.push(last + i, top, last + i + 1);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('aBud', new THREE.BufferAttribute(new Float32Array(dat), 4));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
 }
 
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
@@ -178,9 +181,11 @@ async function run() {
   try {
     THREE = await import('three/webgpu');
     const { createTslMaterials } = await import('../worlds/stormwall/tsl-material.js');
+    const { stoneTextures } = await import('../worlds/stormwall/stone-bake.js');
     renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: rName === 'webgl2', powerPreference: 'high-performance' });
-    await renderer.init();
-    mats = createTslMaterials(values);
+    const [, stone] = await Promise.all([renderer.init(), stoneTextures(THREE)]);
+    state.stoneBake = { ms: stone.ms, workers: stone.workers };
+    mats = createTslMaterials(values, stone);
     const isGPU = renderer.backend.isWebGPUBackend === true;
     backend = isGPU ? 'WebGPU (WebGPURenderer, TSL)' : 'WebGL2 (WebGPURenderer, TSL)';
     if (rName === 'webgpu' && !isGPU) { backend += ' - FELL BACK: WebGPU did not start'; state.fellBack = true; }
@@ -211,8 +216,10 @@ async function run() {
   // ---- scene: sky sphere first, the ground grid, the buds, the lights
   const scene = new THREE.Scene();
   const sky = new THREE.Mesh(new THREE.SphereGeometry(40000, 64, 32), mats.sky);
-  sky.renderOrder = -1; sky.frustumCulled = false; sky.position.set(...eye);
-  const grid = buildGrid(THREE);
+  sky.renderOrder = 1; sky.frustumCulled = false; sky.position.set(...eye);   // after the opaque ground and buds
+  const hfov = 2 * Math.atan(Math.tan((vfov * DEG) / 2) * aspect);
+  const wedge = hfov / 2 + 14 * DEG;
+  const grid = buildGrid(THREE, headingDeg * DEG - wedge, headingDeg * DEG + wedge);
   const groundMesh = new THREE.Mesh(grid.geometry, mats.ground);
   groundMesh.frustumCulled = false;
   groundMesh.position.set(eye[0], 0, eye[2]);
@@ -292,7 +299,7 @@ async function run() {
     const head = [x, surface(x, z, wl) + lift, z], tail = [tx, surface(tx, tz, wl) + lift, tz];
     const dist = Math.hypot(x - eye[0], z - eye[2]);
     // far streaks dim (a dense band of them must not add up to white at the horizon)
-    const s = (1.2 + 4 * Math.pow(rnd(), 2)) * (0.25 + 0.75 * Math.exp(-dist / 260));
+    const s = (1.2 + 4 * Math.pow(rnd(), 2)) * (0.25 + 0.75 * Math.exp(-dist / 260)) * (L.river.dim ?? 1);
     const hw = 0.0012 + 0.0016 * rnd();
     SA.push(...tail); SB.push(...head); SD.push(hw, s, 0, 0);
     const m = mirror(head);
@@ -311,22 +318,23 @@ async function run() {
 
   // ---- buds: clusters on dry stone; shut near the sparks, open (a violet light inside) elsewhere
   const B = L.buds;
-  const shut = [], open = [], cores = [];
+  const NV = 3, inst = [[], [], []], cores = [];
   const m4 = new THREE.Matrix4(), qt = new THREE.Quaternion(), sc = new THREE.Vector3(), eu = new THREE.Euler();
   let budCount = 0;
   for (let ci = 0; ci < B.clusters; ci++) {
-    const r = 7 + 520 * Math.pow(rnd(), 1.6);
+    // (round four) none nearer than about 25 m, most beyond 60 m
+    const r = 25 + 520 * Math.pow(rnd(), 0.85);
     const az = (headingDeg + (rnd() - 0.5) * 1.6 * (vfov * aspect > 60 ? 75 : 60)) * DEG;
     const cx = eye[0] + Math.cos(az) * r, cz = eye[2] + Math.sin(az) * r;
-    const n = 4 + Math.floor(rnd() * 10);
+    const n = 3 + Math.floor(rnd() * 8);
     for (let k = 0; k < n; k++) {
-      const rr = 0.12 + 0.75 * Math.sqrt(rnd()), aa = rnd() * Math.PI * 2;
+      const rr = 0.15 + 1.1 * Math.sqrt(rnd()), aa = rnd() * Math.PI * 2;
       const x = cx + Math.cos(aa) * rr, z = cz + Math.sin(aa) * rr;
       const g = ground(x, z, wl);
       if (g[1] > g[0] - 0.006) continue;                               // not in the water
       const e = 0.15, gx = ground(x + e, z, wl)[0] - g[0], gz = ground(x, z + e, wl)[0] - g[0];
       if (Math.hypot(gx, gz) / e > 0.35) continue;                     // not on a riser
-      if (Math.hypot(x - eye[0], z - eye[2]) < 3) continue;
+      if (Math.hypot(x - eye[0], z - eye[2]) < 24) continue;
       const d = Math.hypot(x - eye[0], z - eye[2]);
       const s = 0.7 + 0.6 * rnd();
       let isOpen = true;
@@ -337,16 +345,17 @@ async function run() {
         const front = B.goneR + 70 * Math.sin(lat / 23 + 1.1) + 40 * Math.sin(lat / 9.3);
         isOpen = d > front || (d > B.closeR && rnd() < B.open * 0.2);
       }
-      eu.set((rnd() - 0.5) * 0.16, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.16);
-      qt.setFromEuler(eu); sc.set(s * (0.85 + 0.2 * rnd()), s * (0.8 + 0.5 * rnd()), s);
-      m4.compose(new THREE.Vector3(x, g[0] - 0.025, z), qt, sc);
-      (isOpen ? open : shut).push(m4.clone());
+      // irregular in height and lean, sunk a little in the grit
+      eu.set((rnd() - 0.5) * 0.4, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.4);
+      const sy = s * (0.5 + 0.8 * Math.pow(rnd(), 1.5));
+      qt.setFromEuler(eu); sc.set(s * (0.8 + 0.4 * rnd()), sy, s * (0.8 + 0.4 * rnd()));
+      m4.compose(new THREE.Vector3(x, g[0] - 0.05 * s, z), qt, sc);
+      inst[Math.floor(rnd() * NV) % NV].push([m4.clone(), isOpen ? 1 : 0]);
       budCount++;
       if (isOpen) {
-        const core = [x, g[0] + 0.28 * s, z];
-        cores.push(core);
-        // far off a bud is only a point of light; near, only its seams show it
-        if (d > 30) addLight([core[0], core[1], core[2]], 0.01, 0.5 + 0.4 * rnd(), 1);
+        cores.push(1);
+        // far off a bud is only a point of light; nearer, only its faint seam shows it
+        if (d > 120) addLight([x, g[0] + 0.45 * sy, z], 0.01, 0.5 + 0.4 * rnd(), 1);
       }
     }
   }
@@ -375,24 +384,15 @@ async function run() {
   }
 
   const budGroup = new THREE.Group();
-  const openDeg = look === 'after' ? 1.6 : 1.2;
-  const mkInst = (geo, mats4, coreArr) => {
-    if (!mats4.length) return null;
-    const core = new Float32Array(mats4.length * 4);
-    if (coreArr) coreArr.forEach((c, i) => core.set([c[0], c[1], c[2], 1], i * 4));
-    const mesh = new THREE.InstancedMesh(geo, mats.makeBudMaterial(new THREE.InstancedBufferAttribute(core, 4)), mats4.length);
-    mats4.forEach((m, i) => mesh.setMatrixAt(i, m));
+  for (let v = 0; v < NV; v++) {
+    const list = inst[v];
+    if (!list.length) continue;
+    const core = new Float32Array(list.length * 4);
+    list.forEach(([, o], i) => core.set([0, 0, 0, o], i * 4));
+    const mesh = new THREE.InstancedMesh(budGeometry(THREE, v), mats.makeBudMaterial(new THREE.InstancedBufferAttribute(core, 4)), list.length);
+    list.forEach(([m], i) => mesh.setMatrixAt(i, m));
     mesh.frustumCulled = false;
     budGroup.add(mesh);
-    return mesh;
-  };
-  mkInst(budGeometry(THREE, 0), shut, null);
-  mkInst(budGeometry(THREE, openDeg), open, cores);
-  if (cores.length) {
-    const cm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.018, 0.026, 0.42, 6), mats.coreMat, cores.length);
-    cores.forEach((c, i) => cm.setMatrixAt(i, new THREE.Matrix4().makeTranslation(c[0], c[1], c[2])));
-    cm.frustumCulled = false;
-    budGroup.add(cm);
   }
   scene.add(budGroup);
   const spriteOf = (arr, reflections) => {
@@ -427,7 +427,7 @@ async function run() {
     css: [window.innerWidth, window.innerHeight], dpr,
     camera: { x: +eye[0].toFixed(2), y: +eye[1].toFixed(3), z: +eye[2].toFixed(2), headingDeg, pitchDeg: L.pitchDeg, vfov },
     grid: { vertices: grid.vertices, triangles: grid.triangles },
-    sparks, reflections: refl.length / 7 + RA.length / 3, buds: budCount, budsOpen: open.length,
+    sparks, reflections: refl.length / 7 + RA.length / 3, buds: budCount, budsOpen: cores.length,
   });
 
   try { state.probe = await runProbe(THREE, renderer, mats, eye, wl); } catch (e) { state.probe = { error: String(e?.message || e) }; }
@@ -458,7 +458,7 @@ async function run() {
     `Stormwall look test - ${look}, ground ${gName.toUpperCase()}, ${pose}, seed ${seed}`,
     `renderer asked: ${rName}; running on: ${backend}`,
     `canvas: ${state.canvas[0]} x ${state.canvas[1]} px (CSS ${state.css[0]} x ${state.css[1]}, DPR ${dpr})`,
-    `grid: ${grid.vertices.toLocaleString()} vertices; sparks ${sparks} (+${state.reflections} seen in the water); buds ${budCount} (${open.length} open)`,
+    `grid: ${grid.vertices.toLocaleString()} vertices; sparks ${sparks} (+${state.reflections} seen in the water); buds ${budCount} (${cores.length} open)`,
     `first frame: ${state.firstFrameMs} ms after navigation start (includes shader compile)`,
     pr?.error ? `height check: failed (${pr.error})` : `height check: GPU vs height.js at ${pr.points} points, max |dh| ${pr.maxDiff.toExponential(2)} m, max |dW| ${pr.maxDiffW.toExponential(2)} m`,
     typeof b === 'object' ? `bench: ${b.msPerFrameMedian} ms/frame median of ${b.runs.join(', ')} (${b.frames} frames each; throughput, GPU drained after N back-to-back frames)` : 'bench: off (add bench=1)',

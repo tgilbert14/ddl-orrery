@@ -95,10 +95,29 @@ export function mesa(x, z, rw = G.riserW) {
 // The ground: [height, water level here (-1e4 where none can lie), tread index].
 // wl is the ground variant's water level above each tread (m); rw the riser width (the shaders
 // widen it to about a pixel far off, so a riser never draws a sawtooth across the grid).
-export function ground(x, z, wl, rw = G.riserW) {
+// ed (round four): how much of the broken-edge detail to keep (the shaders fade it far off)
+export function ground(x, z, wl, rw = G.riserW, ed = 1) {
   const b = base(x, z);
   const tw = vnoiseD(x * G.treadWarpF + 9.3, z * G.treadWarpF + 2.6);
-  const bb = b[0] + G.treadWarpA * tw[0];
+  // (round four) broken tread edges: a wander and a stepped (quantised) jump; moves the edges only
+  const E = G.edge;
+  const en = vnoise(x * E.f1 + 2.3, z * E.f1 - 7.1);
+  const blk = (c, a, s0) => {
+    const qx = (x * Math.cos(a) - z * Math.sin(a)) / c + en * 0.55, qy0 = (x * Math.sin(a) + z * Math.cos(a)) / c + en * 0.55;
+    const qy = qy0 + qx * 0.37;
+    const fx = Math.floor(qx), fy = Math.floor(qy);
+    const ss = (t) => { const k = Math.min(Math.max((t - 0.35) / 0.3, 0), 1); return k * k * (3 - 2 * k); };
+    const ux = ss(qx - fx), uy = ss(qy - fy);
+    const ix = (fx | 0) + s0, iy = fy | 0;
+    const ab = hash2(ix, iy) + (hash2(ix + 1, iy) - hash2(ix, iy)) * ux;
+    const cd = hash2(ix, iy + 1) + (hash2(ix + 1, iy + 1) - hash2(ix, iy + 1)) * ux;
+    return (ab + (cd - ab) * uy) * 2 - 1;
+  };
+  const eq = blk(E.c1, 0.44, 17);
+  const ek = Math.abs(vnoise(x * E.f3 + 1.7, z * E.f3 - 2.9)) * 2 - 1;
+  // (the shaders skip the kinked wander where the widened riser is over 2-3 m, past about 100 m)
+  const t2 = Math.min(Math.max((rw - 2) / 1, 0), 1), ef = 1 - t2 * t2 * (3 - 2 * t2);
+  const bb = b[0] + G.treadWarpA * tw[0] + (E.a1 * en + E.a2 * eq) * ed + E.a3 * ek * ef;
   const t = bb / G.step;
   const k = Math.floor(t);
   const f = t - k;

@@ -12,6 +12,10 @@ export const G = {
   step: 0.55,           // tread to tread (m): "a hand to a metre"
   riserW: 0.32,         // a riser's width across the ground (m), whatever the slope
   treadWarpF: 1 / 23, treadWarpA: 0.2, // the tread edges wander
+  // (round four) broken edges: shifts of the tread's level that move only its edges, by about
+  // a / |slope| metres (a few tens of centimetres): a wander (f1) and blocks (cells of about c1 m on a warped lattice, unblended,
+  // so the edge jumps at their sides), both near only; at every distance a creased wander (f3)
+  edge: { f1: 1 / 1.1, a1: 0.006, c1: 1.1, a2: 0.0035, f3: 1 / 3.3, a3: 0.009 },
   microF: [1 / 7.5, 1 / 2.1], microA: [0.07, 0.022], // relief on a tread; pools lie in its low places
   ledge: { x: -18, z: 0, r: 11, h: 3.2, edge: 0.35, warpF: 1 / 6, warpA: 2.4 },
   crackDeg: 64,         // the bedding: cracks run along this heading
@@ -29,12 +33,12 @@ export const GROUNDS = {
   // A, wet terraces: about a third of the near ground under water, the stone wet everywhere
   // (round two: the owner chose A; it carries B's deep cracks as a detail on its dry stone: deepW is
   // the width of the deep dark core inside a major crack, where the sparks' light pools)
-  a: { wl: -0.024, crackW1: 0.045, crackW2: 0.012, wet: 1.0, alb: [0.050, 0.048, 0.056], crackGlow: 0.75, crackDark: 0.05, deepW: 0.03 },
+  a: { wl: -0.024, crackW1: 0.045, crackW2: 0.012, wet: 1.0, alb: [0.078, 0.080, 0.084], crackGlow: 0.75, crackDark: 0.05, deepW: 0.03 },
   // B, dry cracked plain: almost no water, deep wide cracks that carry the sparks
   b: { wl: -0.065, crackW1: 0.09, crackW2: 0.03, wet: 0.18, alb: [0.085, 0.079, 0.082], crackGlow: 1.0, crackDark: 0.04, deepW: 0.06 },
 };
 
-export const GRID = { segments: 1024, r0: 0.2, rMax: 9000 };
+export const GRID = { segments: 1024, r0: 0.2, rMax: 9000, ringK: 4.1e-4 };   // ringK: far ring spacing, dr = ringK r^2
 
 // where the visitor stands, and how the camera looks (the same ground in every look, so the looks
 // compare like for like); the ledge pose stands on the ledge behind, near its front edge
@@ -69,62 +73,65 @@ export const CAM = { headingDeg: 0, near: 0.1, far: 60000 };
 export const LOOKS = {
   far: {
     pitchDeg: 2.2, vfov: 44, vfovPortrait: 64, exposure: 1.15,
-    zenith: [0.050, 0.055, 0.095], horizon: [0.26, 0.27, 0.35],
-    band: { col: [0.62, 0.64, 0.74], relAz: 115, pow: 2.2, fall: 9 },
-    glow: { col: [0.5, 0.52, 0.62], relAz: 125, elev: 4, wide: 0.10, tight: 0.0, wideDeg: 40, tightDeg: 6 },
-    key: { relAz: 125, elev: 9, col: [0.55, 0.57, 0.68] },
-    ambSky: [0.20, 0.21, 0.29], ambGround: [0.035, 0.035, 0.045],
-    wall: { relAz: -10, D: 38000, lean: 0, half: 60000, hazeY: [7500, 17000], high: [0.30, 0.31, 0.40], grow: 2600,
+    zenith: [0.056, 0.061, 0.076], horizon: [0.27, 0.28, 0.305],
+    band: { col: [0.60, 0.62, 0.66], relAz: 115, pow: 2.2, fall: 9 },
+    glow: { col: [0.48, 0.50, 0.54], relAz: 125, elev: 4, wide: 0.10, tight: 0.0, wideDeg: 40, tightDeg: 6 },
+    key: { relAz: 125, elev: 9, col: [0.55, 0.57, 0.62] },
+    ambSky: [0.20, 0.21, 0.24], ambGround: [0.06, 0.062, 0.066],
+    wall: { relAz: -10, D: 38000, lean: 0, half: 60000, hazeY: [7500, 17000], high: [0.30, 0.31, 0.34], grow: 2600,
       shelf: { h: 1150, R: 520, front: 34500, tatter: 0.55 }, strip: { s0: 9000, s1: 16000, k: 0.55 },
       shelf3: { scallop: 0.2, pouch: 0.2, hang: 0.25, torn: 0.35, scud: 0.6, dissolve: 0.6 },
       face3: { small: 0.35, striate: 0, fadeY: 5000, rim: 0.3, stretchY: 1.25, lightUp: 1.0 },
-      towers: 0, rain: 0.6, col: [0.10, 0.10, 0.15], lit: [0.30, 0.30, 0.36], fringe: [0.30, 0.30, 0.38], under: [0.035, 0.035, 0.06], relief: 1.6,
+      towers: 0, rain: 0.6, col: [0.10, 0.105, 0.12], lit: [0.30, 0.31, 0.33], fringe: [0.30, 0.31, 0.34], under: [0.028, 0.03, 0.037], relief: 1.6,
       aerial: 1 / 120000, low: [0.15, 900], billow: [7000, 3000, 1100, 400], side: [0, 1] },
     sheets: [[-7000, 2400, 3400, 0.22], [9000, 3600, 3800, 0.14], [2000, 900, 2400, 0.14]],
     sheetCol: [0.70, 0.62, 1.30], wallGlow: [0.0, 0.0, 0.0],
     streak: [0, 9000, 30, 4000], streakCol: [0, 0, 0],
     fog: [1 / 32000, 1 / 18000],
-    river: { amp: 6, wl: 55, ph: 0.6, w0: 1.4, grow: 300, count: 420, glow: 0.2 },
-    buds: { clusters: 70, closeR: 0, goneR: 0, open: 1, rows: [9, 3200, 0] },
+    river: { amp: 6, wl: 55, ph: 0.6, w0: 1.4, grow: 300, count: 260, glow: 0.15, dim: 0.75 },
+    buds: { clusters: 34, closeR: 0, goneR: 0, open: 1, rows: [9, 3200, 0] },
+    mist: [0.0007, 0.9, 30, 1.12], rain: 0.35,
   },
   near: {
-    pitchDeg: 9, vfov: 60, vfovPortrait: 80, exposure: 1.6,
-    zenith: [0.012, 0.012, 0.022], horizon: [0.032, 0.031, 0.048],
-    band: { col: [0.13, 0.125, 0.17], relAz: 95, pow: 1.6, fall: 10 },
+    pitchDeg: 9, vfov: 60, vfovPortrait: 80, exposure: 1.8,
+    zenith: [0.012, 0.013, 0.017], horizon: [0.032, 0.033, 0.040],
+    band: { col: [0.13, 0.13, 0.15], relAz: 95, pow: 1.6, fall: 10 },
     glow: { col: [0, 0, 0], relAz: 0, elev: 0, wide: 0, tight: 0, wideDeg: 30, tightDeg: 5 },
-    key: { relAz: 175, elev: 6, col: [0.05, 0.05, 0.07] },
-    ambSky: [0.030, 0.030, 0.055], ambGround: [0.008, 0.008, 0.012],
-    wall: { relAz: -4, D: 7400, lean: 34, half: 90000, hazeY: [60000, 90000], high: [0.05, 0.05, 0.08], grow: 3800,
+    key: { relAz: 175, elev: 6, col: [0.05, 0.05, 0.06] },
+    ambSky: [0.038, 0.040, 0.052], ambGround: [0.012, 0.012, 0.015],
+    wall: { relAz: -4, D: 7400, lean: 34, half: 90000, hazeY: [60000, 90000], high: [0.05, 0.05, 0.06], grow: 3800,
       shelf: { h: 470, R: 560, front: 3600, tatter: 0.9 }, strip: { s0: 2600, s1: 5400, k: 1.0 },
       shelf3: { scallop: 0.7, pouch: 0.35, hang: 0.45, torn: 1, scud: 0.8, dissolve: 0.5 },
-      towers: 0.45, rain: 1.0, rainLit: 3.0, col: [0.026, 0.025, 0.045], lit: [0.008, 0.008, 0.013], fringe: [0.06, 0.06, 0.08], under: [0.0025, 0.0025, 0.0045], relief: 1.3,
+      towers: 0.45, rain: 1.0, rainLit: 3.0, col: [0.024, 0.025, 0.031], lit: [0.008, 0.008, 0.010], fringe: [0.055, 0.058, 0.066], under: [0.0018, 0.0019, 0.0026], relief: 1.3,
       aerial: 1 / 26000, low: [0.30, 260], billow: [1500, 640, 260, 110], side: [0, 1] },
     sheets: [[-3800, 2700, 1150, 0.42], [3200, 4100, 1300, 0.24], [600, 1500, 700, 0.2], [900, 200, 1700, 0.6]],
     sheetCol: [0.78, 0.66, 1.45], wallGlow: [0.07, 0.06, 0.13],
     streak: [0, 9000, 30, 4000], streakCol: [0, 0, 0],
-    fog: [1 / 7000, 1 / 5000],
+    fog: [1 / 5600, 1 / 4200],
     river: { amp: 9, wl: 70, ph: 0.4, w0: 3.5, grow: 160, count: 5200, glow: 0.7 },
-    buds: { clusters: 90, closeR: 70, goneR: 260, open: 0.15, rows: [14, 2600, 1300] },
+    buds: { clusters: 44, closeR: 70, goneR: 260, open: 0.15, rows: [14, 2600, 1300] },
+    rain: 1.0,
   },
   after: {
     pitchDeg: 2.6, vfov: 46, vfovPortrait: 66, exposure: 1.2,
-    zenith: [0.060, 0.040, 0.135], horizon: [0.30, 0.20, 0.30],
-    band: { col: [0.95, 0.52, 0.30], relAz: 34, pow: 3.5, fall: 16 },
+    zenith: [0.058, 0.048, 0.115], horizon: [0.28, 0.22, 0.26],
+    band: { col: [0.95, 0.55, 0.32], relAz: 34, pow: 3.5, fall: 16 },
     glow: { col: [1.2, 0.58, 0.28], relAz: 34, elev: 0.6, wide: 0.30, tight: 0.9, wideDeg: 28, tightDeg: 5 },
-    key: { relAz: 34, elev: 3, col: [0.95, 0.55, 0.32] },
-    ambSky: [0.14, 0.10, 0.22], ambGround: [0.05, 0.034, 0.04],
-    wall: { relAz: -56, D: 22000, lean: -10, half: 90000, hazeY: [3600, 6800], high: [0.22, 0.16, 0.28], grow: 2400,
+    key: { relAz: 34, elev: 3, col: [0.95, 0.58, 0.36] },
+    ambSky: [0.13, 0.115, 0.16], ambGround: [0.075, 0.065, 0.062],
+    wall: { relAz: -56, D: 22000, lean: -10, half: 90000, hazeY: [3600, 6800], high: [0.22, 0.18, 0.24], grow: 2400,
       shelf: { h: 700, R: 650, front: 18500, tatter: 0.6 }, strip: { s0: 3000, s1: 9000, k: 0.6 },
       shelf3: { scallop: 0.8, pouch: 0.12, hang: 0.55, torn: 0.8, scud: 0.6, dissolve: 0.7 },
       face3: { small: 0.2, striate: 0, topCut: 2600, rim: 0.4, stretchY: 2.2 },
-      towers: 0, rain: 0.7, col: [0.10, 0.075, 0.17], lit: [0.80, 0.44, 0.27], fringe: [0.42, 0.26, 0.28], under: [0.05, 0.035, 0.07], relief: 1.1,
+      towers: 0, rain: 0.7, col: [0.09, 0.08, 0.11], lit: [0.78, 0.47, 0.30], fringe: [0.40, 0.30, 0.30], under: [0.035, 0.03, 0.045], relief: 1.1,
       aerial: 1 / 40000, low: [0.25, 700], billow: [4200, 1800, 700, 260], side: [1, 1] },
     sheets: [[-4000, 2600, 2000, 0.25], [-9000, 1200, 1400, 0.18]],
     sheetCol: [0.70, 0.55, 1.30], wallGlow: [0.0, 0.0, 0.0],
-    streak: [0.18, 9500, 96, 14000], streakCol: [1.10, 0.66, 0.52],
+    streak: [0, 9500, 96, 14000], streakCol: [1.10, 0.66, 0.52],
     fog: [1 / 16000, 1 / 9000],
-    river: { amp: 5, wl: 50, ph: 2.0, w0: 0.8, grow: 400, count: 90, glow: 0.05 },
-    buds: { clusters: 110, closeR: 0, goneR: 0, open: 1, rows: [10, 3000, 0] },
+    river: { amp: 5, wl: 50, ph: 2.0, w0: 0.8, grow: 400, count: 55, glow: 0.04, dim: 0.7 },
+    buds: { clusters: 50, closeR: 0, goneR: 0, open: 1, rows: [10, 3000, 0] },
+    mist: [0.0009, 1.0, 26, 1.08], rain: 0,
   },
 };
 
@@ -146,7 +153,7 @@ export const UNIFORM_TYPES = {
   uStreak: 'vec4', uStreakCol: 'vec3', uShelf2: 'vec4', uFace2: 'vec4', uFace3: 'vec4', uFace4: 'vec4',
   uGround: 'vec4', uGround2: 'vec4', uAlb: 'vec3',
   uRiverO: 'vec2', uRiverD: 'vec2', uRiverA: 'vec4', uRiverB: 'vec4', uSparkCol: 'vec3', uBudCol: 'vec3',
-  uRipple: 'float', uPxA: 'float',
+  uRipple: 'float', uPxA: 'float', uMist: 'vec4', uRain: 'vec4',
 };
 
 // Flatten a look and a ground variant into the uniform values the materials receive.
@@ -189,6 +196,7 @@ export function lookUniforms(lookName, groundName, headingDeg, stand) {
     uRiverA: [R.amp, R.wl, R.ph, R.w0], uRiverB: [R.grow, R.glow, Math.cos(sa), Math.sin(sa)],
     uSparkCol: [0.74, 0.64, 1.0], uBudCol: [0.62, 0.42, 1.0],
     uRipple: L.ripple ?? 1, uPxA: 0.001,
+    uMist: L.mist ?? [0, 1, 30, 1], uRain: [L.rain ?? 0, 0, 0, 0],
   };
   sheets.forEach((s, i) => { u[`uSheet${i}`] = s; });
   return u;

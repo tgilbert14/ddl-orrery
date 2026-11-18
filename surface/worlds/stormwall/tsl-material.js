@@ -22,15 +22,23 @@ import {
   floor, mix, smoothstep, clamp, max, min, pow, exp, sqrt, acos, normalize, dot, reflect,
   length, abs, step, fwidth, positionLocal, positionWorld, cameraPosition, uv, screenCoordinate,
   texture, instancedBufferAttribute, normalWorld, attribute, cross, log, and, or,
+  log2, luminance, sign,
 } from 'three/tsl';
 import { G, GRID, DEG, UNIFORM_TYPES } from './params.js';
+import { ROCK, GRAIN, GRIT, DEC } from './stone-bake.js';
 
 const CX = Math.cos(G.crackDeg * DEG), CZ = Math.sin(G.crackDeg * DEG);
 // a riser is at least this share of its distance from the eye wide (about four grid cells), in the
 // mesh and in the shading alike, so a far riser never draws a sawtooth across the polar grid
 const RISER_R = 0.025;
-// wind ripples on the pools: a few long-crested trains (angle, wavelength m, slope)
-const RIPS = [[0.30, 0.47, 0.020], [1.05, 0.71, 0.018], [-0.35, 1.13, 0.016], [0.72, 1.9, 0.013], [-0.9, 3.3, 0.010]];
+const RISER_MESH = 0.06;
+// (round four) the most the broken-edge shifts can move a tread's level, as a share of a step, and
+// the share of a step within which a riser's foot is read (the grit and fragments there)
+const EDGE_F = (G.edge.a1 + G.edge.a2 + G.edge.a3) / G.step + 0.002;
+const FOOT_F = 0.1;
+// wind ripples on the pools (round four): short wavelets, only inside drifting wind patches (a cat's
+// paw), so the water is a still mirror nearly everywhere (angle, wavelength m, slope)
+const RIPS = [[0.30, 0.07, 0.07], [1.20, 0.11, 0.06], [-0.50, 0.17, 0.05], [0.80, 0.27, 0.04], [-1.10, 0.43, 0.03]];
 
 // ---------------------------------------------------------------- the billow cells, baked once
 // One octave of domes (a jittered hemisphere per cell, joined by a narrow smooth maximum) in a
@@ -69,6 +77,25 @@ function bakeDomes() {
       const q = (ty * N + tx) * 4;
       data[q] = half(best); data[q + 1] = half(gx); data[q + 2] = half(gy); data[q + 3] = 0;
     }
+  }
+  // (round four: the slopes are box-blurred over a few texels, so where two lobes meet the light
+  // turns over softly instead of drawing a crease line)
+  {
+    const R = 5, tmp = new Float32Array(N * N * 2), src = new Float32Array(N * N * 2);
+    const fromHalf = THREE.DataUtils.fromHalfFloat;
+    for (let i = 0; i < N * N; i++) { src[i * 2] = fromHalf(data[i * 4 + 1]); src[i * 2 + 1] = fromHalf(data[i * 4 + 2]); }
+    for (const pass of [0, 1]) {
+      const a = pass === 0 ? src : tmp, b = pass === 0 ? tmp : src;
+      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        let sx = 0, sy = 0;
+        for (let k = -R; k <= R; k++) {
+          const xx = pass === 0 ? (x + k + N) % N : x, yy = pass === 0 ? y : (y + k + N) % N;
+          const o = (yy * N + xx) * 2; sx += a[o]; sy += a[o + 1];
+        }
+        const o = (y * N + x) * 2; b[o] = sx / (2 * R + 1); b[o + 1] = sy / (2 * R + 1);
+      }
+    }
+    for (let i = 0; i < N * N; i++) { data[i * 4 + 1] = half(src[i * 2]); data[i * 4 + 2] = half(src[i * 2 + 1]); }
   }
   domeTex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat, THREE.HalfFloatType);
   domeTex.wrapS = domeTex.wrapT = THREE.RepeatWrapping;
@@ -118,7 +145,7 @@ function bakeNoise(N) {
   return tex;
 }
 
-export function createTslMaterials(values) {
+export function createTslMaterials(values, stone) {
   // ---------------------------------------------------------------- uniforms
   const U = {};
   for (const [k, t] of Object.entries(UNIFORM_TYPES)) {
@@ -225,18 +252,57 @@ export function createTslMaterials(values) {
     return out;
   }).setLayout({ name: 'swMesa', type: 'float', inputs: [{ name: 'p', type: 'vec2' }, { name: 'rw', type: 'float' }] });
 
-  // vec3(height, water level here, tread index). mz: the far mesa's height here (mesa(p, rw)), passed
+  // vec4(height, water level here, f: where on the tread 0..1 (0 at the edge that drops to the tread
+  // below, 1 - rf at the foot of the riser up to the next), S: metres of ground per unit of f). mz: the
+  // far mesa's height here (mesa(p, rw)), passed
   // in so the two neighbours a pixel's normal is taken from reuse the pixel's own (a mesa's top is
   // flat; its edge is far off and a pixel or two wide)
-  const ground = Fn(([p, wl, rw, mz]) => {
+  const ground = Fn(([p, wl, rw, mz, ed]) => {
     const b = base(p).toVar();
     const tw = vnoiseD(p.mul(G.treadWarpF).add(vec2(9.3, 2.6))).toVar();
-    const bb = b.x.add(tw.x.mul(G.treadWarpA));
+    // (round four) the tread edges are broken: a wander over a metre or so and blocks (near only,
+    // ed), and at every distance a kinked wander over metres. These shifts move only the edges, by
+    // at most EDGE_F of a step, so they are computed only where the point is that close to an edge
+    // or to a riser's foot; elsewhere they cannot change the height (the result is exact)
+    const E = G.edge;
+    const bb = b.x.add(tw.x.mul(G.treadWarpA)).toVar();
+    const t0 = bb.div(G.step);
+    const f0 = t0.sub(floor(t0));
+    const g0 = length(b.yz.add(tw.yz.mul(G.treadWarpA * G.treadWarpF))).add(1e-4);
+    const rf0 = clamp(g0.mul(rw).div(G.step), 0.004, 0.6);
+    // (and only where they can show: the kinked wander is under a pixel past about 100 m (rw there is
+    // the riser widened to its distance), the near terms past about 20 m (ed))
+    const ef = float(1.0).sub(smoothstep(2.0, 3.0, rw)).toVar();
+    If(and(ef.greaterThan(0.0), or(f0.lessThan(EDGE_F), f0.greaterThan(float(1.0 - EDGE_F - FOOT_F).sub(rf0)))), () => {
+      const near = float(0.0).toVar();
+      If(ed.greaterThan(0.0), () => {
+      const en = vnoise(p.mul(E.f1).add(vec2(2.3, -7.1)));
+      // (blocks: a value per cell of two skewed lattices, not interpolated, so the edge jumps at the
+      // cells' sides: straight runs, corners and notches, like a broken bed of rock)
+      // (the lattice is warped by the wander, so the blocks come in uneven lengths; a cell's value
+      // turns to the next over the middle third of the cells' meeting, a steep step the mesh can
+      // follow, not a cliff it would cut into slivers)
+      const blk = (c, a, s0) => {
+        const q0 = vec2(p.x.mul(Math.cos(a)).sub(p.y.mul(Math.sin(a))), p.x.mul(Math.sin(a)).add(p.y.mul(Math.cos(a)))).div(c).add(en.mul(0.55));
+        const q = vec2(q0.x, q0.y.add(q0.x.mul(0.37))).toVar();
+        const i = floor(q).toVar();
+        const u = smoothstep(0.35, 0.65, q.sub(i)).toVar();
+        const ix = int(i.x).add(int(s0)), iy = int(i.y);
+        const v = mix(mix(hash2(ix, iy), hash2(ix.add(int(1)), iy), u.x), mix(hash2(ix, iy.add(int(1))), hash2(ix.add(int(1)), iy.add(int(1))), u.x), u.y);
+        return v.mul(2.0).sub(1.0);
+      };
+      const eq = blk(E.c1, 0.44, 17);
+      near.assign(en.mul(E.a1).add(eq.mul(E.a2)).mul(ed));
+      });
+      // (the kinked wander: a creased noise, so the edge turns in corners and straight-ish runs)
+      const ek = abs(vnoise(p.mul(E.f3).add(vec2(1.7, -2.9)))).mul(2.0).sub(1.0);
+      bb.addAssign(near.add(ek.mul(E.a3).mul(ef)));
+    });
     const t = bb.div(G.step).toVar();
     const k = floor(t).toVar();
     const f = t.sub(k);
-    const g = length(b.yz.add(tw.yz.mul(G.treadWarpA * G.treadWarpF))).add(1e-4);
-    const rf = clamp(g.mul(rw).div(G.step), 0.004, 0.6).toVar();
+    const g = g0;
+    const rf = rf0.toVar();
     const u = clamp(f.sub(float(1.0).sub(rf)).div(rf), 0.0, 1.0).toVar();
     const rise = u.mul(u).mul(float(3.0).sub(u.mul(2.0)));
     const micro = vnoise(p.mul(G.microF[0]).add(vec2(-3.7, 5.1))).mul(G.microA[0])
@@ -246,8 +312,8 @@ export function createTslMaterials(values) {
     lg.addAssign(mz);
     const h = k.add(rise).mul(G.step).add(micro).add(lg);
     const W = select(lg.greaterThan(0.02), float(-1e4), k.mul(G.step).add(wl));
-    return vec3(h, W, k);
-  }).setLayout({ name: 'swGround', type: 'vec3', inputs: [{ name: 'p', type: 'vec2' }, { name: 'wl', type: 'float' }, { name: 'rw', type: 'float' }, { name: 'mz', type: 'float' }] });
+    return vec4(h, W, f, float(G.step).div(g));
+  }).setLayout({ name: 'swGround', type: 'vec4', inputs: [{ name: 'p', type: 'vec2' }, { name: 'wl', type: 'float' }, { name: 'rw', type: 'float' }, { name: 'mz', type: 'float' }, { name: 'ed', type: 'float' }] });
 
   const crackFamily = (p, F) => {
     const a = dot(p, vec2(CX, CZ)).toVar(), c0 = dot(p, vec2(-CZ, CX)).toVar();
@@ -452,7 +518,26 @@ export function createTslMaterials(values) {
     const mR = smoothstep(ePx.negate(), ePx.add(Rr.mul(0.02)), Yf.sub(hBot)).toVar();   // the base of the roll
     const wT = ePx.add(Rr.mul(0.3));
     // (torn wisps in the soft top edge: a small 2D push inside the soft band, too small to cut islands)
-    const wisp = G2.wisp.mul(Rr.mul(0.12)).mul(U.uShelf2.w);
+    // (round four) fine turbulence on the cloud (sky only): three octaves below the smallest billow,
+    // each warped by the one above, faded once its cells are under a few pixels. It roughens the lit
+    // edges and the outlines, so the cloud is ragged at every scale
+    const turb = float(0.0).toVar();
+    if (detail >= 2) {
+      const tk = U.uBillow.w.mul(2.6);
+      const tq = vec2(Sw, Yw.mul(U.uFace3.y)).mul(tk).toVar();
+      // (each octave fades on its own once its cells are under a few pixels)
+      const mk = tW.mul(U.uPxA).mul(tk).toVar();
+      const fa1 = float(1.0).sub(smoothstep(0.04, 0.12, mk)).toVar();
+      If(fa1.greaterThan(0.0), () => {
+        const fa2 = float(1.0).sub(smoothstep(0.04, 0.12, mk.mul(2.3)));
+        const fa3 = float(1.0).sub(smoothstep(0.04, 0.12, mk.mul(5.9)));
+        const t1 = tnoiseH(tq).toVar();
+        const t2 = tnoiseH(tq.mul(2.3).add(vec2(t1.mul(0.7), 5.1))).mul(fa2).toVar();
+        const t3 = tnoiseH(tq.mul(5.9).add(vec2(1.7, t2.mul(0.9)))).mul(fa3);
+        turb.assign(t1.mul(0.5).add(t2.mul(0.3)).add(t3.mul(0.15)).mul(fa1).mul(0.7));
+      });
+    }
+    const wisp = G2.wisp.mul(Rr.mul(0.12)).mul(U.uShelf2.w).add(turb.mul(Rr.mul(0.3)));
     const mF = max(smoothstep(wT.negate(), wT, Yf.sub(hTop).add(wisp)), dis.mul(smoothstep(0.05, 0.85, v))).toVar();   // the face above
     // billows, once, in the coordinates of the part the ray meets. On the face they are drawn a
     // little taller than wide; with height they soften (less relief) and darken, and long towers
@@ -478,29 +563,39 @@ export function createTslMaterials(values) {
     const N = normalize(vec3(B.y.mul(rel).negate(), B.z.mul(rel).negate(), 1.0)).toVar();
     const diff = max(dot(N, Lw).add(0.2).div(1.2), 0.0).toVar();
     const skyD = clamp(N.y.mul(0.7).add(0.45), 0.0, 1.0);
-    const occ = smoothstep(0.3, 0.9, B.x).mul(0.55).add(0.45).toVar();
+    // (round four: deeper self-shadow between the billows)
+    const occ = pow(smoothstep(0.25, 0.95, B.x), 1.3).mul(0.8).add(0.2).toVar();
     const strI = n2(() => tnoise(vec2(cFace.x.div(400.0), cFace.y.div(2200.0))), 0.0).toVar();
     const dark = mix(float(1.0), float(0.35), smoothstep(800.0, 7000.0, Yw));
     const side = mix(float(1.0), smoothstep(-4000.0, 9000.0, Sw.mul(U.uWallTop.w)).mul(1.6).add(0.15), U.uWallTop.z);
     const tower = n2(() => tnoise(vec2(Sw.div(1900.0).add(Yw.div(30000.0)), Yw.div(9000.0).add(1.7))), 0.0).toVar();
     const faceCol = U.uWallCol.mul(skyD.mul(skyD).mul(1.3).add(0.15)).add(U.uWallLit.mul(diff).mul(side))
       .mul(occ).mul(dark).mul(strI.mul(U.uWallShape.y.mul(U.uFace2.y).mul(0.45)).add(1.0)).mul(tower.mul(U.uWallShape.y).add(1.0)).toVar();
+    faceCol.mulAssign(turb.mul(diff.mul(0.6).add(0.35)).add(1.0));
     // the roll: lumpy cloud, its base turned down (near black) and its upper part to the sky; the
     // shading follows the billows and the ragged outline, never a cylinder (round three: no laminar
     // bands, no highlight running along it)
     const Nr = normalize(vec3(B.y.mul(-0.9), B.z.mul(-0.9).add(mix(float(-0.75), float(0.3), smoothstep(0.0, 0.8, v))), 1.0)).toVar();
     const rollCol = U.uWallCol.mul(pow(clamp(Nr.y.mul(0.6).add(0.45), 0.0, 1.0), 2.0).mul(1.2).add(0.1)).mul(B.x.mul(0.7).add(0.5))
-      .add(U.uWallLit.mul(max(dot(Nr, Lw), 0.0)).mul(side).mul(0.6)).toVar();
+      .add(U.uWallLit.mul(max(dot(Nr, Lw), 0.0)).mul(side).mul(0.6)).mul(turb.mul(0.45).add(1.0)).toVar();
     // (its upper part catches the sky like the face behind it, so the top edge is cloud meeting
     // cloud, never a dark silhouette)
     rollCol.assign(mix(rollCol, faceCol.mul(1.08), smoothstep(0.25, 1.0, v).mul(0.85)));
+    // (round four: where the roll dissolves into the face, its dark base goes too, so no thin dark
+    // line is left along its foot)
+    rollCol.assign(mix(rollCol, faceCol, dis.mul(0.9)));
     // the underside: dark, receding in perspective
     // (round three: lumpy pouches, not long rolls)
     const underCol = U.uUnder.mul(smoothstep(0.25, 0.95, B.x).mul(1.4).add(0.35)).toVar();
     // under the shelf: rain curtains in slanted shafts, ground haze at the foot, and at one end a
     // strip of paler lit rain
-    const sl = Sw.add(Yw.mul(0.18));
-    const shafts = nz(() => tnoise(vec2(sl.div(700.0), 11.0)).mul(0.6).add(n2(() => tnoise(vec2(sl.div(170.0), 4.0)), 0.0).mul(0.4)).mul(0.5).add(0.5), 0.5).toVar();
+    // (round four: the slant wanders along the wall, the density comes and goes in long stretches,
+    // and the shafts break up a little with height)
+    const sl = Sw.add(Yw.mul(nz(() => tnoise(vec2(Sw.div(5200.0), 2.2)).mul(0.12), 0.0).add(0.2))).toVar();
+    const env = nz(() => smoothstep(-0.5, 0.5, tnoise(vec2(sl.div(2600.0), 7.7))), 0.6);
+    const shafts = nz(() => tnoise(vec2(sl.div(700.0), 11.0)).mul(0.5)
+      .add(n2(() => tnoise(vec2(sl.div(170.0), Yw.div(2500.0).add(4.0))).mul(0.3).add(tnoise(vec2(sl.div(55.0), Yw.div(900.0).add(1.0))).mul(0.2)), 0.0))
+      .mul(0.5).add(0.5).mul(env.mul(0.7).add(0.3)), 0.5).toVar();
     const yb = clamp(Yw.div(hs), 0.0, 1.0).toVar();
     const rainCol = mix(U.uUnder.mul(1.5), sky.mul(0.3), smoothstep(0.3, 0.85, shafts).mul(0.5).mul(U.uWallShape.x).add(0.08)).toVar();
     const strip = smoothstep(U.uStrip.x, U.uStrip.y, Sw).mul(U.uStrip.z).toVar();
@@ -552,7 +647,7 @@ export function createTslMaterials(values) {
     const a = smoothstep(half, half.mul(0.72), abs(Sw)).mul(w.w).mul(step(1e-3, dnRaw)).toVar();
     // (after) the face has a top: billowed, it gives way to the open sky
     If(U.uFace2.z.greaterThan(0.0), () => {
-      a.mulAssign(float(1.0).sub(smoothstep(U.uWallTop.x, U.uWallTop.y, Yw.sub(B.x.sub(0.55).mul(U.uFace2.z))).mul(mF)));
+      a.mulAssign(float(1.0).sub(smoothstep(U.uWallTop.x, U.uWallTop.y, Yw.sub(B.x.sub(0.55).add(turb.mul(0.45)).mul(U.uFace2.z))).mul(mF)));
     });
     return vec4(out, a);
   };
@@ -572,6 +667,21 @@ export function createTslMaterials(values) {
     return max(f, smoothstep(foot.mul(0.55), foot.mul(0.92), dist));
   };
   const fogColor = (rd) => skyColor(normalize(vec3(rd.x, 0.004, rd.z)), 0);
+  // (round four) the air: distance haze that also takes the colour out (aerial perspective), and a
+  // thin mist lying low in drifting patches (uMist: density per metre, top height, patch size, lift)
+  const airOver = (col, fc, fog, P, rd, dist) => {
+    const out = mix(col, vec3(luminance(col)), fog.mul(0.6)).toVar();
+    out.assign(mix(out, fc, fog));
+    If(U.uMist.x.greaterThan(0.0), () => {
+      const rel = max(cameraPosition.y.sub(P.y), 0.05);
+      const path = dist.mul(min(float(1.0), U.uMist.y.div(rel)));
+      const pq = vec2(dot(P.xz, vec2(CX, CZ)).div(U.uMist.z.mul(2.5)), dot(P.xz, vec2(-CZ, CX)).div(U.uMist.z)).toVar();
+      const patch = smoothstep(-0.25, 0.75, tnoise(pq.add(7.0)));
+      const m = float(1.0).sub(exp(path.mul(U.uMist.x).mul(patch).negate()));
+      out.assign(mix(out, fc.mul(U.uMist.w), m.mul(0.85)));
+    });
+    return out;
+  };
 
   // light on a surface of albedo alb and normal n: the sky, the key, the wall's inner light
   const lightOn = (alb, n) => {
@@ -581,14 +691,27 @@ export function createTslMaterials(values) {
     return alb.mul(amb.add(key).add(wg));
   };
 
-  const aces = Fn(([x]) => {
-    return clamp(x.mul(x.mul(2.51).add(0.03)).div(x.mul(x.mul(2.43).add(0.59)).add(0.14)), 0.0, 1.0);
-  }).setLayout({ name: 'aces', type: 'vec3', inputs: [{ name: 'x', type: 'vec3' }] });
   const srgbEncode = Fn(([c]) => {
     return mix(c.mul(12.92), pow(c, vec3(1.0 / 2.4)).mul(1.055).sub(0.055), step(vec3(0.0031308), c));
   }).setLayout({ name: 'srgbEncode', type: 'vec3', inputs: [{ name: 'c', type: 'vec3' }] });
+  // (round four) a filmic curve with a long shoulder (AgX), so highlights roll off and desaturate as a
+  // photograph's do instead of clipping; a little contrast back in the mid-tones, and a true black
+  // (AgX's log encoding and contrast curve per channel, without its gamut matrices, which cost a
+  // tenth of a millisecond over the frame; the highlights are desaturated as they roll off instead)
+  const agxLite = Fn(([c]) => {
+    const x = clamp(log2(max(c, vec3(1e-10))).add(12.47393).div(16.5), 0.0, 1.0).toVar();
+    const x2 = x.mul(x).toVar(), x4 = x2.mul(x2).toVar();
+    const y = x4.mul(x2).mul(15.5).sub(x4.mul(x).mul(40.14)).add(x4.mul(31.96)).sub(x2.mul(x).mul(6.868)).add(x2.mul(0.4298)).add(x.mul(0.1191)).sub(0.00232);
+    const o = pow(max(y, vec3(0.0)), vec3(2.2)).toVar();
+    const L = dot(o, vec3(0.2126, 0.7152, 0.0722));
+    return clamp(mix(o, vec3(L), smoothstep(0.45, 1.0, L).mul(0.55)), 0.0, 1.0);
+  }).setLayout({ name: 'agxLite', type: 'vec3', inputs: [{ name: 'c', type: 'vec3' }] });
+  const tone = (c) => {
+    const t = agxLite(c.mul(U.uExposure)).toVar();
+    return mix(t, t.mul(t).mul(float(3.0).sub(t.mul(2.0))), 0.35);
+  };
   const finish = (col) => {
-    const o = srgbEncode(aces(col.mul(U.uExposure)));
+    const o = srgbEncode(tone(col));
     const dth = hash2(int(screenCoordinate.x), int(screenCoordinate.y)).sub(0.5);
     return o.add(vec3(dth.div(255.0)));
   };
@@ -597,8 +720,13 @@ export function createTslMaterials(values) {
   const groundMat = new THREE.MeshBasicNodeMaterial();
   {
     const gxz = positionLocal.xz.add(uGridOrigin);
-    const rv0 = max(float(G.riserW), length(positionLocal.xz).mul(RISER_R)).toVar();
-    const g0 = ground(gxz, U.uGround.x, rv0, mesa(gxz, rv0));
+    // (round four) the mesh's risers are wider than the shading's (RISER_MESH), so a ramp spans several
+    // of the mesh's cells whichever way it runs and the triangles never cut it into a saw; the
+    // shading draws the true, narrower riser on it
+    const rv0 = max(float(G.riserW), length(positionLocal.xz).mul(RISER_MESH)).toVar();
+    // (the broken edges are geometry only where the mesh is fine enough to follow them; further off
+    // the shading carries them, inside the widened riser)
+    const g0 = ground(gxz, U.uGround.x, rv0, mesa(gxz, rv0), float(1.0).sub(smoothstep(0.33, 0.45, max(float(G.riserW), length(positionLocal.xz).mul(RISER_R)))));
     const gy = max(g0.x, g0.y);
     groundMat.positionNode = vec3(positionLocal.x, gy, positionLocal.z);
   }
@@ -609,94 +737,217 @@ export function createTslMaterials(values) {
     const fw = length(fwidth(xz)).toVar();
     const rw = max(max(float(G.riserW), fw.mul(1.2)), length(xz.sub(uGridOrigin)).mul(RISER_R)).toVar();
     const mz = mesa(xz, rw).toVar();
-    const g = ground(xz, U.uGround.x, rw, mz).toVar();
+    // (the same fade as the mesh's, by distance, so the shading and the mesh agree on the edges; a
+    // fade by the pixel's footprint changes from one triangle to the next and draws them)
+    const ed = float(1.0).sub(smoothstep(0.33, 0.45, max(float(G.riserW), length(xz.sub(uGridOrigin)).mul(RISER_R)))).toVar();
+    const g = ground(xz, U.uGround.x, rw, mz, ed).toVar();
     const P = vec3(xz.x, max(g.x, g.y), xz.y).toVar();
     const toP = P.sub(ro).toVar();
     const dist = length(toP).toVar();
     const rd = toP.div(dist).toVar();
     const V = rd.negate().toVar();
 
-    // the stone's normal by differences over about a pixel (the risers stay crisp near, soften far)
+    // the terrace's own slope by differences over about a pixel (the risers stay crisp near, soften far)
     const e = max(fw.mul(0.6), 0.012).toVar();
-    const hx = ground(xz.add(vec2(e, 0.0)), U.uGround.x, rw, mz).x;
-    const hz = ground(xz.add(vec2(0.0, e)), U.uGround.x, rw, mz).x;
-    const grad = vec2(hx.sub(g.x), hz.sub(g.x)).div(e).toVar();
-    // fine grain on the stone (fades once a pixel is wider than it)
-    const gr = vnoiseD(vec2(dot(xz, vec2(CX, CZ)).div(1.1), dot(xz, vec2(-CZ, CX)).div(0.16)).add(vec2(2.0, 9.0))).toVar();
-    grad.addAssign(vec2(CX, CZ).mul(gr.y.div(1.1)).add(vec2(-CZ, CX).mul(gr.z.div(0.16))).mul(0.006).mul(float(1.0).sub(smoothstep(0.03, 0.2, fw))));
-    const n = normalize(vec3(grad.x.negate(), 1.0, grad.y.negate())).toVar();
-    const slope = length(grad).toVar();
+    const hx = ground(xz.add(vec2(e, 0.0)), U.uGround.x, rw, mz, ed).x;
+    const hz = ground(xz.add(vec2(0.0, e)), U.uGround.x, rw, mz, ed).x;
+    const grad0 = vec2(hx.sub(g.x), hz.sub(g.x)).div(e).toVar();
+    const slope = length(grad0).toVar();
+    const onRiser = smoothstep(0.3, 1.0, slope).toVar();
+    const rf = clamp(rw.div(g.w), 0.004, 0.6);
+    const footD = float(1.0).sub(rf).sub(g.z).mul(g.w).toVar();   // metres to the foot of the riser above
 
-    // cracks: distance to the nearest line (m), antialiased over the pixel, a mean when wider
-    const c1 = crackFamily(xz, G.crack1).toVar();
-    const c2 = crackFamily(xz, G.crack2).toVar();
-    const crackLine = (d, w) => {
-      const core = float(1.0).sub(smoothstep(w.sub(fw.mul(0.5)), w.add(fw.mul(0.5)), d));
-      return mix(core, w.div(fw.add(w)).mul(0.6), smoothstep(w, w.mul(4.0), fw));
+    // ---- the stone's detail: filtered fetches of the baked tiles (anisotropic, mipmapped: detail
+    // fades with the pixel's footprint). Read at the top level so the derivatives are well defined.
+    const AL = vec2(CX, CZ), AC = vec2(-CZ, CX);
+    const ab = vec2(dot(xz, AL), dot(xz, AC)).toVar();             // along and across the bedding
+    // (a slow warp, so the rock's 10 m tile never repeats in step)
+    const wq0 = vec2(tnoise(xz.div(29.0)), tnoise(xz.div(29.0).add(vec2(17.0, 3.0)))).toVar();
+    const wq = wq0.mul(1.8);
+    const tR = texture(stone.rock, ab.add(wq).div(ROCK.tile)).toVar();
+    const rot = (p, a) => vec2(p.x.mul(Math.cos(a)).sub(p.y.mul(Math.sin(a))), p.x.mul(Math.sin(a)).add(p.y.mul(Math.cos(a))));
+    const tG = texture(stone.grain, rot(xz, 0.7).div(GRAIN.tile)).toVar();
+    const tP = texture(stone.grit, rot(xz, -0.4).div(GRIT.tile)).toVar();
+    const tF = texture(stone.grit, rot(xz, 1.9).div(GRIT.tile * 6.0)).toVar();
+    // on a riser's face the rock is read standing up: along the edge and up the height, so the
+    // bedding shows as strata and the blocks as broken steps
+    const tan = normalize(vec2(grad0.y.negate(), grad0.x).add(vec2(1e-4, 0.0))).toVar();
+    const tZ = texture(stone.rock, vec2(dot(xz, tan), P.y.mul(1.6)).div(ROCK.tile).add(vec2(0.37, 0.61))).toVar();
+    // decode: heights (m), slopes in each tile's own frame
+    const hR = tR.x.mul(DEC.rock[0]).add(DEC.rock[1]).toVar();
+    const hG = tG.x.mul(DEC.grain[0]).add(DEC.grain[1]);
+    const hP = tP.x.mul(DEC.grit[0]).add(DEC.grit[1]).toVar();
+    const hF = tF.x.mul(DEC.grit[0] * 6.0).add(DEC.grit[1]).toVar();
+    const sl = (t) => t.yz.mul(2.0).sub(1.0);
+    const toWorld = (s2, a) => vec2(s2.x.mul(Math.cos(a)).add(s2.y.mul(Math.sin(a))), s2.y.mul(Math.cos(a)).sub(s2.x.mul(Math.sin(a))));
+    const sR = sl(tR).toVar();
+    const gR = AL.mul(sR.x).add(AC.mul(sR.y)).toVar();
+    const gG = toWorld(sl(tG), 0.7), gP = toWorld(sl(tP), -0.4), gF = toWorld(sl(tF), 1.9);
+
+    // ---- where grit lies: low places in the rock, its joints, the foot of a riser, in patches
+    const patch = tnoise(xz.div(3.7).add(vec2(2.0, 7.0))).mul(0.7).toVar();
+    const low = clamp(hR.negate().mul(55.0), 0.0, 1.0).add(float(0.5).sub(tR.w).mul(1.2));
+    const foot = float(1.0).sub(smoothstep(0.0, tnoise(xz.div(2.1)).mul(0.35).add(0.55), footD)).mul(float(1.0).sub(onRiser.mul(0.6))).toVar();
+    const gritA = clamp(low.mul(0.55).add(patch.mul(0.5)).add(foot.mul(0.6)).sub(0.25), 0.0, 1.0).toVar();
+    // pebbles show first where the grit is thin, sand fills between them where it is thicker
+    const cover = smoothstep(0.55, 0.9, gritA.add(hP.div(0.03).mul(0.45))).mul(float(1.0).sub(onRiser)).toVar();
+    const frag = smoothstep(0.45, 0.75, foot.mul(0.8).add(hF.div(0.18).mul(0.9)).sub(0.25)).mul(foot).mul(float(1.0).sub(onRiser)).toVar();
+
+    // ---- cracks as fractures: signed distance and direction; the width varies along the crack and
+    // pinches out; the edges are broken by the rock's own grain; a groove with walls, a rounded lip
+    const crack = (F, w0, k0) => {
+      const a = dot(xz, AL).toVar(), c0 = dot(xz, AC).toVar();
+      const c = c0.add(vnoise(vec2(a.div(F.warpL).add(5.5), c0.div(F.warpL).sub(2.5))).mul(F.warp))
+        .add(vnoise(vec2(a.div(F.bendL).sub(3.1), c0.div(F.bendL).add(7.7))).mul(F.bend));
+      const nd = vnoiseD(vec2(a.div(F.along).add(F.seed), c.div(F.across).add(F.seed * 1.7))).toVar();
+      const gv = AL.mul(nd.y.div(F.along)).add(AC.mul(nd.z.div(F.across))).toVar();
+      const gm = max(length(gv), 1e-3);
+      const sd = nd.x.div(gm).toVar();
+      const pn = tnoise(vec2(a.div(7.0).add(k0), c0.div(30.0))).toVar();
+      const pin = smoothstep(-0.5, 0.3, pn).mul(vnoise(vec2(a.div(1.9).add(k0), 3.0)).mul(0.45).add(0.75));
+      const w = w0.mul(pin).toVar();
+      const dj = abs(sd).add(tG.x.sub(0.5).mul(0.006)).add(tR.w.sub(0.5).mul(0.008)).add(hP.mul(0.08)).toVar();
+      return { sd, dir: gv.div(gm), w, dj, a };
     };
-    const ck1 = crackLine(c1, U.uGround.y).toVar();
-    const ck2 = crackLine(c2, U.uGround.z).mul(float(1.0).sub(smoothstep(0.05, 0.4, fw))).toVar();
+    const C1 = crack(G.crack1, U.uGround.y.mul(1.3), 0.0);
+    // (the minor cracks only where they are wider than a fraction of a pixel; elsewhere they are gone)
+    const C2 = { sd: float(1.0).toVar(), dir: vec2(1.0, 0.0).toVar(), w: float(0.0).toVar(), dj: float(1.0).toVar(), a: float(0.0).toVar() };
+    If(fw.lessThan(0.3), () => {
+      const c = crack(G.crack2, U.uGround.z.mul(1.4), 7.0);
+      C2.sd.assign(c.sd); C2.dir.assign(c.dir); C2.w.assign(c.w); C2.dj.assign(c.dj); C2.a.assign(c.a);
+    });
+    const groove = (C) => {
+      // 1 at the floor, 0 at the edge; a mean when the crack is under a pixel
+      const q = clamp(float(1.0).sub(C.dj.div(max(C.w, 1e-5))), 0.0, 1.0);
+      const aa = smoothstep(C.w.mul(0.7), C.w.mul(3.0), fw);
+      return mix(smoothstep(0.0, max(fw.div(max(C.w, 1e-5)), 0.15), q).mul(q.mul(0.4).add(0.6)), C.w.div(fw.add(C.w)).mul(0.7), aa);
+    };
+    const ck1 = groove(C1).toVar(), ck2 = groove(C2).mul(float(1.0).sub(smoothstep(0.03, 0.3, fw))).toVar();
     const ck = max(ck1, ck2).toVar();
-    // the lip of a crack catches the light: tilt the normal toward the line just outside it
-    const lipW = U.uGround.y.mul(2.5);
-    const lip = smoothstep(lipW, U.uGround.y, c1).mul(float(1.0).sub(ck1)).mul(float(1.0).sub(smoothstep(0.03, 0.2, fw)));
-    n.assign(normalize(n.add(vec3(0.0, lip.mul(0.12), 0.0))));
+    // the walls and the lip bend the normal toward the crack's floor
+    const near = float(1.0).sub(smoothstep(0.02, 0.15, fw));
+    const lip1 = float(1.0).sub(smoothstep(C1.w, C1.w.add(0.02), C1.dj)).mul(float(1.0).sub(ck1)).mul(near);
+    const lip2 = float(1.0).sub(smoothstep(C2.w, C2.w.add(0.008), C2.dj)).mul(float(1.0).sub(ck2)).mul(near);
+    const gC = C1.dir.mul(sign(C1.sd)).mul(ck1.mul(1.6).add(lip1.mul(0.45)))
+      .add(C2.dir.mul(sign(C2.sd)).mul(ck2.mul(1.2).add(lip2.mul(0.3)))).mul(near).toVar();
+    // standing water in some stretches of the wide cracks, grit in others
+    const ckWater = smoothstep(0.1, 0.5, tnoise(vec2(C1.a.div(3.3), 1.0))).mul(smoothstep(0.35, 0.7, ck1)).toVar();
 
-    // stone: dark, layered (bands of strata on the risers' faces), a little mottled
-    const strata = smoothstep(0.25, 1.2, slope).mul(vnoise(vec2(g.x.mul(G.strata), dot(xz, vec2(0.02, 0.013)))).mul(0.35));
-    const alb = U.uAlb.mul(vnoise(xz.mul(1.0 / 1.7).add(vec2(5.0, 1.0))).mul(0.12).add(vnoise(xz.mul(1.0 / 23.0)).mul(0.15)).add(1.0).add(strata)).toVar();
-    alb.mulAssign(mix(float(1.0), U.uGround2.y, ck));
-    const stone = lightOn(alb, n).toVar();
-    // wet stone: a blurred reflection of the sky and the wall, by Fresnel
-    const ndv = max(dot(n, V), 0.0);
-    const fr = pow(float(1.0).sub(ndv), 5.0).mul(0.96).add(0.04);
-    const Rs = reflect(rd, n).toVar();
-    Rs.assign(normalize(vec3(Rs.x, abs(Rs.y).add(0.25), Rs.z)));   // a rough surface: the sky a little higher up
-    const wetAmt = U.uGround.w.mul(float(1.0).sub(ck.mul(0.5)));
-    // (blurred: the open sky, or toward the wall the wall's own low colour, which is the haze colour
-    // along the view; one wall evaluation per pixel serves both)
+    // ---- the normal: the terrace, the rock (lying flat on the treads, standing on the risers), the
+    // grain where it is bare, the grit where it lies, the fragments at the risers' feet, the cracks
+    const bare = float(1.0).sub(cover).mul(float(1.0).sub(frag)).toVar();
+    const gRiser = tan.mul(sl(tZ).x.mul(0.8));
+    const gD = mix(gR.mul(bare.mul(0.75).add(0.25)), gRiser, onRiser)
+      .add(gG.mul(bare).mul(0.6)).add(gP.mul(cover)).add(gF.mul(frag)).sub(gC).toVar();
+    const grad = grad0.add(gD).toVar();
+    const n = normalize(vec3(grad.x.negate(), 1.0, grad.y.negate())).toVar();
+
+    // ---- wetness: wet near the water and in low places, drying on the high blocks, in patches
+    const aboveW = g.x.add(hR).add(0.004).sub(g.y).toVar();          // the rock's height over this tread's water level
+    const wetP = tnoise(xz.div(5.5).add(vec2(11.0, 4.0))).mul(0.6).add(wq0.x.mul(0.45)).toVar();
+    const wet = clamp(float(1.0).sub(smoothstep(0.0, 0.07, aboveW)).add(wetP.mul(0.8)).add(0.05).add(clamp(hR.negate().sub(0.004), 0.0, 0.02).mul(25.0)), 0.0, 1.0)
+      .mul(U.uGround.w).toVar();
+    // a riser's face: wet in streaks where water runs down it, and its tone changing along it
+    const alongR = dot(xz, tan).toVar();
+    const wetR = smoothstep(-0.1, 0.5, tnoise(vec2(alongR.div(1.7), P.y.mul(2.0).add(3.0)))).mul(onRiser);
+    wet.assign(max(wet, wetR.mul(U.uGround.w)));
+    const edgeBand = float(1.0).sub(smoothstep(0.0, 0.02, aboveW)).toVar();   // the darker band at the waterline
+
+    // ---- albedo: dark grey basalt, each block its own tone, grit a little lighter and warmer
+    const toneR = mix(tR.w, tZ.w.add(tnoise(vec2(alongR.div(3.1), 7.0)).mul(0.25)), onRiser);
+    const big = tnoise(xz.div(8.0).add(vec2(3.0, 1.0))).mul(0.10).add(wq0.y.mul(0.14));
+    const albRock = U.uAlb.mul(toneR.sub(0.5).mul(1.0).add(tG.w.sub(0.5).mul(0.5)).add(1.0).add(big)).toVar();
+    const albGrit = U.uAlb.mul(vec3(1.32, 1.26, 1.16)).mul(tP.w.mul(0.8).add(0.55));
+    const albFrag = U.uAlb.mul(tF.w.mul(0.7).add(0.65));
+    const alb = mix(mix(albRock, albGrit, cover), albFrag, frag).toVar();
+    // cracks: dark floors; the dry ones keep a little grit in them
+    alb.assign(mix(alb, mix(albGrit.mul(0.55), alb.mul(0.3), ckWater), ck.mul(0.85)));
+    alb.mulAssign(mix(float(1.0), U.uGround2.y.mul(6.0), ck.mul(ck)));
+    // wet rock is much darker; at the waterline darker still and a touch bluer
+    alb.mulAssign(mix(float(1.0), float(0.42), wet));
+    alb.assign(mix(alb, alb.mul(vec3(0.62, 0.66, 0.74)), edgeBand.mul(U.uGround.w)));
+    // cavities (joints, pits, the gaps between pebbles) take less of the sky
+    const occ = clamp(float(1.0).add(hR.mul(22.0)), 0.45, 1.0).mul(float(1.0).sub(ck.mul(0.6))).toVar();
+    const rockCol = lightOn(alb, n).mul(occ).toVar();
+
+    // wet stone: the sky only at glancing angles (a water film, Fresnel), seen on a smoother normal
+    // than the dry grain, which the film fills
+    const gW = grad0.add(gR.mul(0.3)).add(gG.mul(bare).mul(0.25)).add(gP.mul(cover).mul(0.5)).sub(gC);
+    const nWet = normalize(vec3(gW.x.negate(), 1.0, gW.y.negate())).toVar();
+    const ndv = max(dot(nWet, V), 0.0);
+    const fr = pow(float(1.0).sub(ndv), 5.0).mul(0.97).add(0.03);
+    const Rs = reflect(rd, nWet).toVar();
+    Rs.assign(normalize(vec3(Rs.x, abs(Rs.y).add(float(0.09).add(float(1.0).sub(wet).mul(0.3))), Rs.z)));
     const fc = fogColor(rd).toVar();
     const toWall = smoothstep(-0.1, 0.35, dot(normalize(Rs.xz), U.uWallN));
-    stone.addAssign(mix(skyBase(Rs), fc.mul(1.2), toWall).mul(fr).mul(wetAmt).mul(0.22));
+    const skyR = mix(skyBase(Rs), fc.mul(1.15), toWall).toVar();
+    rockCol.addAssign(skyR.mul(fr).mul(wet.mul(wet).mul(0.85).add(0.03)).mul(occ));
 
-    // the sparks' light on the stone, along the cracks and (B) deep in them
+    // the sparks' light on the rockCol, along the cracks and pooled in them
     const rv = river(xz).toVar();
-    const nearCrack = exp(c1.div(0.35).negate()).mul(0.7).add(exp(c2.div(0.15).negate()).mul(0.3));
-    stone.addAssign(U.uSparkCol.mul(rv).mul(U.uRiverB.y).mul(nearCrack.mul(0.8).add(0.2)).mul(0.22));
-    // (B) the light low in the deep cracks, broken along their length
+    const nearCrack = exp(abs(C1.sd).div(0.35).negate()).mul(0.7).add(exp(abs(C2.sd).div(0.15).negate()).mul(0.3));
+    rockCol.addAssign(U.uSparkCol.mul(rv).mul(U.uRiverB.y).mul(nearCrack.mul(0.8).add(0.2)).mul(0.18));
     const inCrack = smoothstep(-0.2, 0.5, vnoise(xz.mul(0.45).add(vec2(1.0, 8.0)))).mul(0.8).add(0.2);
-    stone.addAssign(U.uSparkCol.mul(rv).mul(U.uRiverB.y).mul(ck1).mul(inCrack).mul(U.uGround2.x).mul(0.55));
+    rockCol.addAssign(U.uSparkCol.mul(rv).mul(U.uRiverB.y).mul(ck1).mul(inCrack).mul(U.uGround2.x).mul(0.5));
+    // the standing water in the cracks mirrors the sky
+    rockCol.assign(mix(rockCol, skyR.mul(fr.mul(0.8).add(0.1)), ckWater.mul(ck1).mul(0.85)));
 
-    // water: a flat mirror at the tread's level, rippled; the stone under it shows only near the feet
-    const depth = g.y.sub(g.x).toVar();
-    const wAmt = smoothstep(0.0, max(fw.mul(slope.add(0.02)), 0.002), depth).toVar();
-    const col = stone.toVar();
+    // ---- water: a still mirror at the tread's level. Its edge follows the rock's own relief (the
+    // fine heights are added to the depth), so the shore is ragged and the rock shows through at the
+    // shallow margins. Ripples only in a few drifting wind patches; rain rings where rain falls.
+    const depth = g.y.sub(g.x).sub(hR).sub(0.004).sub(hG).sub(hP.mul(cover)).sub(hF.mul(frag)).toVar();
+    const wAmt = smoothstep(0.0, max(fw.mul(slope.add(0.02)), 0.0015), depth).toVar();
+    const col = rockCol.toVar();
     If(wAmt.greaterThan(0.0), () => {
       const slopeW = vec2(0.0).toVar();
-      const wob = vnoise(xz.mul(0.21).add(vec2(3.0, 1.0))).mul(2.4).toVar();
+      const wind = smoothstep(0.3, 0.85, tnoise(vec2(ab.x.div(26.0), ab.y.div(7.0)).add(vec2(3.3, 1.1))).mul(0.75).add(tnoise(xz.div(6.3)).mul(0.35))).toVar();
+      const wob = vnoise(xz.mul(1.3).add(vec2(3.0, 1.0))).mul(2.0).toVar();
+      const sub = float(0.0).toVar();          // how much of the ripple is under a pixel (it then roughens the mirror)
       for (const [ang, lam, A] of RIPS) {
         const d = vec2(Math.cos(ang), Math.sin(ang)), k = (2 * Math.PI) / lam;
         const fade = float(1.0).sub(smoothstep(lam * 0.12, lam * 0.45, fw));
-        slopeW.addAssign(d.mul(dot(xz, d).mul(k).add(wob.mul(lam > 1 ? 1.0 : 0.6)).add(ang * 7.0).cos().mul(A).mul(fade)));
+        sub.addAssign(float(1.0).sub(fade).mul(A));
+        slopeW.addAssign(d.mul(dot(xz, d).mul(k).add(wob).add(ang * 7.0).cos().mul(A).mul(fade)));
       }
-      slopeW.mulAssign(U.uRipple);
+      slopeW.mulAssign(wind.mul(U.uRipple));
+      // rain rings: one ring a cell at most, each at its own stage of spreading
+      If(U.uRain.x.greaterThan(0.0), () => {
+        for (const [cs, o] of [[0.31, 0.0], [0.23, 0.5]]) {
+          const q = xz.div(cs).add(o).toVar();
+          const ci = floor(q).toVar();
+          const ix = int(ci.x), iy = int(ci.y);
+          const h1 = hash2(ix, iy), h2 = hash2(ix.add(int(71)), iy), h3 = hash2(ix, iy.add(int(53))), h4 = hash2(ix.add(int(29)), iy.add(int(17)));
+          const on = step(h1, U.uRain.x.mul(0.35));
+          const dv = q.sub(ci).sub(vec2(h2.mul(0.5).add(0.25), h3.mul(0.5).add(0.25))).mul(cs).toVar();
+          const dd = length(dv).add(1e-5).toVar();
+          const r = h4.mul(0.1).add(0.01), wr = h4.mul(0.012).add(0.006);
+          const x = dd.sub(r).div(wr).toVar();
+          const amp = float(1.0).sub(h4).mul(float(1.0).sub(h4)).mul(0.12).mul(on);
+          const ring = x.mul(-2.0).mul(exp(x.mul(x).negate())).mul(amp);
+          slopeW.addAssign(dv.div(dd).mul(ring).mul(float(1.0).sub(smoothstep(0.004, 0.02, fw))));
+        }
+      });
       const nw = normalize(vec3(slopeW.x.negate(), 1.0, slopeW.y.negate())).toVar();
       const R = reflect(rd, nw).toVar();
-      R.y.assign(max(R.y, 0.002));
-      const refl = skyColor(R, 1);
+      // ripples finer than a pixel blur the mirror: the patch reads as a duller, paler stretch
+      R.y.assign(max(R.y.add(sub.mul(wind).mul(U.uRipple).mul(2.5)), 0.002));
+      const refl = skyColor(normalize(R), 1);
       const fw2 = pow(float(1.0).sub(max(dot(nw, V), 0.0)), 5.0).mul(0.98).add(0.02);
-      const under = lightOn(U.uAlb.mul(0.6), vec3(0.0, 1.0, 0.0)).mul(exp(depth.mul(-30.0)));
+      // the rock under the water: its own (wet) colour, dimmed with depth
+      const under = lightOn(alb.mul(0.8), n).mul(occ).mul(exp(depth.mul(-45.0)));
       const water = mix(under, refl, fw2).add(U.uSparkCol.mul(rv).mul(U.uRiverB.y).mul(0.05));
-      col.assign(mix(stone, water, wAmt));
+      col.assign(mix(rockCol, water, wAmt));
     });
 
     const fog = fogAmount(rd, dist).toVar();
-    col.assign(mix(col, fc, fog));
+    col.assign(airOver(col, fc, fog, P, rd, dist));
     return vec4(finish(col), 1.0);
   })();
 
   // ---------------------------------------------------------------- sky
-  const skyMat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false });
+  // (round four: depth-tested and drawn after the ground and the buds, so the sky - the wall's full
+  // detail - is shaded only where the plain does not cover it)
+  const skyMat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: true });
   skyMat.fragmentNode = Fn(() => {
     const rd = normalize(positionWorld.sub(cameraPosition)).toVar();
     return vec4(finish(skyColor(rd, 2)), 1.0);
@@ -722,7 +973,7 @@ export function createTslMaterials(values) {
       const halo = exp(r2.mul(-0.6)).mul(0.03).mul(k).mul(float(1.0).sub(smoothstep(1.2, 1.95, sqrt(r2))));
       const c = mix(U.uSparkCol, U.uBudCol, D.z);
       const fogT = exp(dist.mul(U.uFog.x).negate());
-      return srgbEncode(aces(c.mul(D.y).mul(core.add(halo)).mul(fogT).mul(U.uExposure)));
+      return srgbEncode(tone(c.mul(D.y).mul(core.add(halo)).mul(fogT)));
     })();
     mat.opacityNode = float(1.0);
     const sprite = new THREE.Sprite(mat);
@@ -774,7 +1025,7 @@ export function createTslMaterials(values) {
     mat.colorNode = Fn(() => {
       const core = exp(vAcross.mul(vAcross).mul(-1.6)).mul(vK);
       const along = pow(smoothstep(0.0, 0.9, vAlong), 1.6).mul(float(1.0).sub(smoothstep(0.9, 1.0, vAlong).mul(0.5)));
-      return srgbEncode(aces(U.uSparkCol.mul(vS).mul(core).mul(along).mul(U.uExposure)));
+      return srgbEncode(tone(U.uSparkCol.mul(vS).mul(core).mul(along)));
     })();
     mat.opacityNode = float(1.0);
     const mesh = new THREE.Mesh(g, mat);
@@ -783,12 +1034,13 @@ export function createTslMaterials(values) {
     return mesh;
   };
 
-  // ---------------------------------------------------------------- buds: stone shells
-  // core: per instance, the light's world position (open buds), or w = 0 (shut). aSeam: 1 at a
-  // plate's side edges, 0 at its middle; an open bud's light shows only as a thin seam there.
+  // ---------------------------------------------------------------- buds: mineral growths
+  // (round four) matte weathered stone the colour of the dry ground, no sheen and no rim. core.w: 1
+  // for an open bud, whose light shows only as a faint seam up one side. aBud: [phi / 2pi, height
+  // 0..1, cavity, seam].
   const makeBudMaterial = (coreAttr) => {
     const C = instancedBufferAttribute(coreAttr, 'vec4');
-    const seam = attribute('aSeam', 'float');
+    const bud = attribute('aBud', 'vec4');
     const m = new THREE.MeshBasicNodeMaterial();
     m.fragmentNode = Fn(() => {
       const P = positionWorld.toVar();
@@ -796,34 +1048,24 @@ export function createTslMaterials(values) {
       const dist = length(toP).toVar();
       const rd = toP.div(dist);
       const n = normalize(normalWorld).toVar();
-      // shell plates: dark layered mineral, banded along the height, a little pitted
-      const band = vnoise(vec2(P.y.mul(38.0), P.x.add(P.z).mul(3.0))).mul(0.22);
-      const grain = vnoise(vec2(P.x.add(P.z).mul(29.0), P.y.mul(53.0))).mul(0.12);
-      const alb = U.uAlb.mul(0.85).mul(band.add(grain).add(1.0)).toVar();
-      const col = lightOn(alb, n).toVar();
-      const ndv = max(dot(n, rd.negate()), 0.0).toVar();
-      // (round three: a dull shell; the sky's sheen at its edges was a hard pale rim in the bright looks)
-      const fr = pow(float(1.0).sub(ndv), 5.0).mul(0.5).add(0.03);
-      const Rr = reflect(rd, n).toVar();
-      Rr.y.assign(abs(Rr.y));
-      col.addAssign(skyBase(Rr).mul(fr).mul(0.05));
-      // the light inside an open bud: a thin seam between the plates, and a little on the faces near it
-      const dv = C.xyz.sub(P).toVar();
-      const d2 = dot(dv, dv);
-      col.addAssign(U.uBudCol.mul(C.w).mul(0.006).div(d2.add(0.01)).mul(max(dot(n, dv.div(sqrt(d2).add(1e-4))), 0.0)));
-      // (round three: the seam fades where the plate turns edge-on, so a silhouette never carries a
-      // pale outline)
-      col.addAssign(U.uBudCol.mul(C.w).mul(pow(seam, 16.0)).mul(0.12).mul(smoothstep(0.12, 0.55, ndv)));
-      col.assign(mix(col, fogColor(rd), fogAmount(rd, dist)));
+      // pitted, weathered: two noises across the surface, darker in the flutes and the pits
+      const q = vec2(bud.x.mul(60.0), bud.y.mul(45.0));
+      const pit = vnoise(q.add(vec2(3.0, 1.0))).mul(0.55).add(vnoise(q.mul(2.7)).mul(0.3)).toVar();
+      const crust = vnoise(vec2(bud.x.mul(9.0), bud.y.mul(7.0)).add(vec2(5.0, 9.0)));
+      const tone = float(1.0).add(pit.mul(0.18)).add(crust.mul(0.14)).sub(bud.z.mul(0.45)).toVar();
+      // the foot: a skirt of grit, a little lighter and warmer
+      const skirt = float(1.0).sub(smoothstep(0.0, 0.06, bud.y));
+      // (a little paler than the bare rock: dry, rough and weathered, it has no wet film darkening it)
+      const alb = mix(U.uAlb.mul(1.5).mul(tone), U.uAlb.mul(vec3(1.7, 1.62, 1.5)).mul(pit.mul(0.3).add(1.0)), skirt).toVar();
+      const occ = float(1.0).sub(bud.z.mul(0.5)).mul(smoothstep(-0.05, 0.25, bud.y).mul(0.35).add(0.65));
+      const col = lightOn(alb, n).mul(occ).toVar();
+      const ndv = max(dot(n, rd.negate()), 0.0);
+      col.addAssign(U.uBudCol.mul(C.w).mul(pow(bud.w, 6.0)).mul(0.035).mul(smoothstep(0.2, 0.6, ndv)));
+      col.assign(airOver(col, fogColor(rd), fogAmount(rd, dist), P, rd, dist));
       return vec4(finish(col), 1.0);
     })();
     return m;
   };
-  const coreMat = new THREE.MeshBasicNodeMaterial();
-  coreMat.fragmentNode = Fn(() => {
-    const dist = length(positionWorld.sub(cameraPosition));
-    return vec4(finish(U.uBudCol.mul(0.4).mul(exp(dist.mul(U.uFog.x).negate()))), 1.0);
-  })();
 
   // ---------------------------------------------------------------- probe (GPU formula vs height.js)
   const probe = new THREE.MeshBasicNodeMaterial({ depthWrite: false, depthTest: false });
@@ -831,12 +1073,12 @@ export function createTslMaterials(values) {
   probe.fragmentNode = Fn(() => {
     const idx = floor(uv().mul(8.0)).toVar();
     const pp = uProbeO.add(vec2(idx.x.mul(13.7).sub(idx.y.mul(5.1)), idx.y.mul(11.3).add(idx.x.mul(2.9)))).toVar();
-    const g = ground(pp, U.uGround.x, float(G.riserW), mesa(pp, float(G.riserW)));
+    const g = ground(pp, U.uGround.x, float(G.riserW), mesa(pp, float(G.riserW)), float(1.0));
     return vec4(g.x, g.y, idx.x, idx.y);
   })();
 
   return {
-    ground: groundMat, sky: skyMat, probe, makeLights, makeStreaks, makeBudMaterial, coreMat, uniforms: U,
+    ground: groundMat, sky: skyMat, probe, makeLights, makeStreaks, makeBudMaterial, uniforms: U,
     set(name, v) {
       const u = name === 'uGridOrigin' ? uGridOrigin : name === 'uProbeO' ? uProbeO : U[name];
       if (typeof u.value === 'number') u.value = v; else u.value.fromArray(v);
