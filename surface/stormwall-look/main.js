@@ -1,6 +1,6 @@
 // Stormwall, step 1: the look test. One still of the tempest plain under the wall, no loop.
 //   look=far|near|after    the three times: the calm, the light has come, the trailing edge
-//   ground=a|b             A wet terraces (default), B dry cracked plain
+//   ground=a|b             A wet terraces (the world's ground), B dry cracked plain (a switch only)
 //   pose=stand|ledge       standing on the plain, or on the low ledge behind
 //   r=webgpu|webgl2        WebGPURenderer on WebGPU, or the same with forceWebGL
 //   seed=N                 where the sparks and the buds fall (default 1)
@@ -33,10 +33,10 @@ function showIndex() {
   readoutEl.hidden = true;
   const list = nav.querySelector('ul');
   for (const look of Object.keys(LOOKS)) {
-    for (const gr of Object.keys(GROUNDS)) {
+    for (const gr of ['a']) {
       for (const pose of Object.keys(POSES)) {
         const li = document.createElement('li');
-        li.append(`${look} / ground ${gr.toUpperCase()} / ${pose}: `);
+        li.append(`${look} / ${pose}: `);
         for (const r of RENDERERS) {
           for (const bench of [false, true]) {
             const a = document.createElement('a');
@@ -84,15 +84,18 @@ function buildGrid(THREE) {
   return { geometry: g, vertices: pos.length / 3, triangles: idx.length / 3 };
 }
 
-// ---- the buds' shells: five stone plates on a lathe, overlapping when shut, splayed when open
-const PROFILE = [[0.0, 0.0], [0.09, 0.005], [0.16, 0.035], [0.2, 0.09], [0.208, 0.15], [0.186, 0.22], [0.14, 0.29], [0.085, 0.34], [0.035, 0.37], [0.0, 0.385]];
+// ---- the buds' shells: four tall narrow stone plates on a lathe. Shut, they overlap and seal (a
+// closed point on top); open, they stand a few degrees apart, so the light inside shows only as thin
+// slits between them. Each vertex carries aSeam (1 at a plate's side edge, 0 at its middle).
+const PROFILE = [[0.0, 0.0], [0.05, 0.004], [0.085, 0.04], [0.104, 0.12], [0.11, 0.22], [0.102, 0.33], [0.083, 0.43], [0.058, 0.51], [0.032, 0.57], [0.01, 0.61]];
+const SEGS = 6;
 function merge(THREE, geos) {
   let nv = 0, ni = 0;
   for (const g of geos) { nv += g.attributes.position.count; ni += g.index.count; }
-  const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), idx = new Uint32Array(ni);
+  const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), sea = new Float32Array(nv), idx = new Uint32Array(ni);
   let vo = 0, io = 0;
   for (const g of geos) {
-    pos.set(g.attributes.position.array, vo * 3); nrm.set(g.attributes.normal.array, vo * 3);
+    pos.set(g.attributes.position.array, vo * 3); nrm.set(g.attributes.normal.array, vo * 3); sea.set(g.attributes.aSeam.array, vo);
     const gi = g.index.array;
     for (let i = 0; i < gi.length; i++) idx[io + i] = gi[i] + vo;
     vo += g.attributes.position.count; io += gi.length;
@@ -100,38 +103,41 @@ function merge(THREE, geos) {
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  out.setAttribute('aSeam', new THREE.BufferAttribute(sea, 1));
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   return out;
 }
 function budGeometry(THREE, openDeg) {
   const plates = [];
-  const N = 5, step = (2 * Math.PI) / N;
+  const N = 4, step = (2 * Math.PI) / N, open = openDeg > 0;
   for (let i = 0; i < N; i++) {
-    const swell = 1 + 0.035 * (i % 2) + 0.012 * i;            // plates overlap, each a little outside the last
-    const open = openDeg > 0;
-    const prof = PROFILE.map(([r, y]) => new THREE.Vector2(Math.max(r * swell * (open ? 1.08 : 1), 1e-3), y * (open ? 0.9 : 1)));
-    const len = open ? step * 0.92 : step * 1.2;
-    const phi0 = i * step + (open ? step * 0.04 : -step * 0.1);
-    const g = new THREE.LatheGeometry(open ? prof.slice(0, -2) : prof.slice(0, -2).concat([new THREE.Vector2(0.05, 0.40), new THREE.Vector2(0.001, 0.47)]), 7, phi0, len);
+    const swell = 1 + 0.04 * (i % 2) + 0.01 * i;                // plates overlap, each a little outside the last
+    const prof = PROFILE.map(([r, y]) => new THREE.Vector2(Math.max(r * swell, 1e-3), y));
+    const len = open ? step * 0.975 : step * 1.18;               // open: a slit of a few degrees between plates
+    const phi0 = i * step + (open ? step * 0.0125 : -step * 0.09);
+    const g = new THREE.LatheGeometry(prof, SEGS, phi0, len);
+    const pts = prof.length, sea = new Float32Array(g.attributes.position.count);
+    for (let k = 0; k <= SEGS; k++) for (let j = 0; j < pts; j++) sea[k * pts + j] = open ? 1 - Math.min(k, SEGS - k) / (SEGS / 2) : 0;
+    g.setAttribute('aSeam', new THREE.BufferAttribute(sea, 1));
     if (open) {
+      // tip each plate out a little about a hinge low on its outer face
       const pm = phi0 + len / 2;
       const radial = new THREE.Vector3(Math.sin(pm), 0, Math.cos(pm));
       const axis = new THREE.Vector3(Math.cos(pm), 0, -Math.sin(pm));
-      const hinge = radial.clone().multiplyScalar(0.07).setY(0.02);
-      // pick the sense of the turn that tips the plate's top outward
-      const tip = new THREE.Vector3(0, 0.45, 0).addScaledVector(radial, 0.08);
-      const turn = (s) => new THREE.Matrix4().makeTranslation(hinge.x, hinge.y, hinge.z)
-        .multiply(new THREE.Matrix4().makeRotationAxis(axis, s * (openDeg + 8 * (i % 3)) * DEG))
+      const hinge = radial.clone().multiplyScalar(0.06).setY(0.03);
+      const tip = new THREE.Vector3(0, 0.6, 0).addScaledVector(radial, 0.02);
+      const turn = (sg) => new THREE.Matrix4().makeTranslation(hinge.x, hinge.y, hinge.z)
+        .multiply(new THREE.Matrix4().makeRotationAxis(axis, sg * (openDeg + 2 * (i % 3)) * DEG))
         .multiply(new THREE.Matrix4().makeTranslation(-hinge.x, -hinge.y, -hinge.z));
       const m = tip.clone().applyMatrix4(turn(1)).dot(radial) > tip.clone().applyMatrix4(turn(-1)).dot(radial) ? turn(1) : turn(-1);
       g.applyMatrix4(m);
     }
-    // rough stone: every vertex pushed in or out by a noise of where it is (seam vertices agree)
+    // rough mineral: every vertex pushed in or out by a noise of where it is (seam vertices agree)
     const pa = g.attributes.position;
     for (let v = 0; v < pa.count; v++) {
       const x = pa.getX(v), y = pa.getY(v), z = pa.getZ(v);
-      const k = 1 + 0.09 * vnoise(x * 17 + y * 5 + 3.1, z * 17 - y * 11 + 1.7) + 0.05 * vnoise(x * 41 + 7.0, z * 41 + y * 23);
-      pa.setXYZ(v, x * k, y * (1 + 0.04 * vnoise(x * 9, z * 9)), z * k);
+      const k = 1 + 0.07 * vnoise(x * 23 + y * 7 + 3.1, z * 23 - y * 13 + 1.7) + 0.05 * vnoise(y * 31 + 7.0, (x + z) * 9);
+      pa.setXYZ(v, x * k, y, z * k);
     }
     g.computeVertexNormals();
     plates.push(g);
@@ -240,13 +246,19 @@ async function run() {
     return null;
   };
 
-  // ---- sparks: along the river, drawn to the cracks and the water's edge, low over the stone
+  // ---- sparks: thin filaments along the river, running away from the wall along the cracks, the
+  // ledges' edges and the water's edge, a few centimetres over the stone; each seen in the water
   const lights = [], refl = [];
   const addLight = (p, radius, strength, kind) => {
     lights.push(p[0], p[1], p[2], radius, strength, kind, 0);
     const m = mirror(p);
     if (m) refl.push(m.Q[0], m.Q[1] + 0.003, m.Q[2], radius * m.ratio, strength * 0.3, kind, 0);
   };
+  const SA = [], SB = [], SD = [], RA = [], RB = [], RD = [];
+  const away = [-values.uWallN[0], -values.uWallN[1]];
+  const CXc = Math.cos(G.crackDeg * DEG), CZc = Math.sin(G.crackDeg * DEG);
+  const crackT = (CXc * away[0] + CZc * away[1] >= 0) ? [CXc, CZc] : [-CXc, -CZc];
+  const lenK = look === 'near' ? 1 : 0.6;
   let sparks = 0, tries = 0;
   const nSp = L.river.count;
   while (sparks < nSp && tries < nSp * 40) {
@@ -262,13 +274,40 @@ async function run() {
     const g = ground(x, z, wl);
     const edge = Math.exp(-Math.abs(g[1] - g[0]) / 0.012);           // the water's edge
     const toCrack = Math.exp(-ck[0] / (GR.crackW1 * 4 + 0.15)) * 0.8 + Math.exp(-ck[1] / 0.12) * 0.25;
-    if (rnd() > 0.05 + 0.95 * Math.min(1, toCrack * toCrack + edge * 0.5)) continue;
+    if (rnd() > 0.04 + 0.96 * Math.min(1, toCrack * toCrack + edge * 0.5)) continue;
     if (!inView(x, z)) continue;
-    const top = Math.max(g[0], g[1]);
-    const lift = 0.025 + 0.45 * Math.pow(rnd(), 3.5) + (gName === 'b' && ck[0] < GR.crackW1 ? -0.02 : 0);
-    addLight([x, top + lift, z], 0.008 + 0.012 * rnd(), 1.5 + 6 * Math.pow(rnd(), 2), 0);
+    // direction of travel: along the crack, or along the water's edge, else straight away from the wall
+    let d = away;
+    if (toCrack > edge * 0.6 && toCrack > 0.25) d = crackT;
+    else if (edge > 0.3) {
+      const e = 0.05, gx = ground(x + e, z, wl)[0] - g[0], gz = ground(x, z + e, wl)[0] - g[0];
+      const gl = Math.hypot(gx, gz);
+      if (gl > 1e-6) { d = [-gz / gl, gx / gl]; if (d[0] * away[0] + d[1] * away[1] < 0) d = [-d[0], -d[1]]; }
+    }
+    const tw = (rnd() - 0.5) * 0.35, ct = Math.cos(tw), st = Math.sin(tw);
+    d = [d[0] * ct - d[1] * st, d[0] * st + d[1] * ct];
+    const len = lenK * (0.12 + 0.75 * Math.pow(rnd(), 1.5));
+    const lift = 0.012 + 0.05 * Math.pow(rnd(), 3) + (gName === 'b' && ck[0] < GR.crackW1 ? -0.01 : 0);
+    const tx = x - d[0] * len, tz = z - d[1] * len;
+    const head = [x, surface(x, z, wl) + lift, z], tail = [tx, surface(tx, tz, wl) + lift, tz];
+    const dist = Math.hypot(x - eye[0], z - eye[2]);
+    // far streaks dim (a dense band of them must not add up to white at the horizon)
+    const s = (1.2 + 4 * Math.pow(rnd(), 2)) * (0.25 + 0.75 * Math.exp(-dist / 260));
+    const hw = 0.0012 + 0.0016 * rnd();
+    SA.push(...tail); SB.push(...head); SD.push(hw, s, 0, 0);
+    const m = mirror(head);
+    if (m) {
+      const W = m.Q[1];
+      RA.push(tail[0], 2 * W - tail[1], tail[2]); RB.push(head[0], 2 * W - head[1], head[2]); RD.push(hw, s * 0.35, 0, 0);
+    }
     sparks++;
   }
+  const streakOf = (A, Bv, D, reflections) => {
+    if (!A.length) return;
+    scene.add(mats.makeStreaks(A.length / 3, new Float32Array(A), new Float32Array(Bv), new Float32Array(D), reflections));
+  };
+  streakOf(SA, SB, SD, false);
+  streakOf(RA, RB, RD, true);
 
   // ---- buds: clusters on dry stone; shut near the sparks, open (a violet light inside) elsewhere
   const B = L.buds;
@@ -279,9 +318,9 @@ async function run() {
     const r = 7 + 520 * Math.pow(rnd(), 1.6);
     const az = (headingDeg + (rnd() - 0.5) * 1.6 * (vfov * aspect > 60 ? 75 : 60)) * DEG;
     const cx = eye[0] + Math.cos(az) * r, cz = eye[2] + Math.sin(az) * r;
-    const n = 3 + Math.floor(rnd() * 9);
+    const n = 4 + Math.floor(rnd() * 10);
     for (let k = 0; k < n; k++) {
-      const rr = 0.25 + 1.6 * Math.sqrt(rnd()), aa = rnd() * Math.PI * 2;
+      const rr = 0.12 + 0.75 * Math.sqrt(rnd()), aa = rnd() * Math.PI * 2;
       const x = cx + Math.cos(aa) * rr, z = cz + Math.sin(aa) * rr;
       const g = ground(x, z, wl);
       if (g[1] > g[0] - 0.006) continue;                               // not in the water
@@ -289,7 +328,7 @@ async function run() {
       if (Math.hypot(gx, gz) / e > 0.35) continue;                     // not on a riser
       if (Math.hypot(x - eye[0], z - eye[2]) < 3) continue;
       const d = Math.hypot(x - eye[0], z - eye[2]);
-      const s = 0.62 + 0.62 * rnd();
+      const s = 0.7 + 0.6 * rnd();
       let isOpen = true;
       if (B.closeR > 0) {
         // the lights go out in an uneven front from the wall's side toward the visitor: shut near,
@@ -298,20 +337,45 @@ async function run() {
         const front = B.goneR + 70 * Math.sin(lat / 23 + 1.1) + 40 * Math.sin(lat / 9.3);
         isOpen = d > front || (d > B.closeR && rnd() < B.open * 0.2);
       }
-      eu.set((rnd() - 0.5) * 0.25, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.25);
-      qt.setFromEuler(eu); sc.set(s, s * (0.85 + 0.3 * rnd()), s);
+      eu.set((rnd() - 0.5) * 0.16, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.16);
+      qt.setFromEuler(eu); sc.set(s * (0.85 + 0.2 * rnd()), s * (0.8 + 0.5 * rnd()), s);
       m4.compose(new THREE.Vector3(x, g[0] - 0.025, z), qt, sc);
       (isOpen ? open : shut).push(m4.clone());
       budCount++;
       if (isOpen) {
-        const core = [x, g[0] + 0.12 * s, z];
+        const core = [x, g[0] + 0.28 * s, z];
         cores.push(core);
-        addLight([core[0], core[1] + 0.07 * s, core[2]], 0.022 * s, 1.1 + 0.8 * rnd(), 1);
+        // far off a bud is only a point of light; near, only its seams show it
+        if (d > 30) addLight([core[0], core[1], core[2]], 0.01, 0.5 + 0.4 * rnd(), 1);
       }
     }
   }
+  // ---- far rows: lines of bud lights running out across the plain toward the wall, points only
+  // (scale: they shrink to nothing long before the wall's foot). In near the lights are out beyond
+  // an uneven front: the closing has already passed out there.
+  const [nRows, rowOut, rowGone] = B.rows;
+  const wallAz = Math.atan2(values.uWallN[1], values.uWallN[0]);
+  for (let ri = 0; ri < nRows; ri++) {
+    const az = wallAz + (rnd() - 0.5) * 1.5;
+    const r0 = 60 + 220 * rnd();
+    const lat0 = (rnd() - 0.5) * 0.7 * r0;
+    const ox = eye[0] + Math.cos(az) * r0 - Math.sin(az) * lat0, oz = eye[2] + Math.sin(az) * r0 + Math.cos(az) * lat0;
+    const dd = wallAz + (rnd() - 0.5) * 0.5, dx = Math.cos(dd), dz = Math.sin(dd);
+    const gone = rowGone > 0 ? rowGone * (0.75 + 0.5 * rnd()) : Infinity;
+    for (let u = 0; u < rowOut; u += 5 + 9 * rnd()) {
+      const wig = 6 * Math.sin(u / 47 + ri) ;
+      const x = ox + dx * u - dz * wig, z = oz + dz * u + dx * wig;
+      const d = Math.hypot(x - eye[0], z - eye[2]);
+      if (d > gone || rnd() < 0.15) continue;
+      const g = ground(x, z, wl);
+      if (g[1] > g[0] - 0.006) continue;
+      if (!inView(x, z, 1.05)) continue;
+      addLight([x, g[0] + 0.35, z], 0.02, 1.6 + 1.0 * rnd(), 1);
+    }
+  }
+
   const budGroup = new THREE.Group();
-  const openDeg = look === 'after' ? 24 : 17;
+  const openDeg = look === 'after' ? 1.6 : 1.2;
   const mkInst = (geo, mats4, coreArr) => {
     if (!mats4.length) return null;
     const core = new Float32Array(mats4.length * 4);
@@ -325,7 +389,7 @@ async function run() {
   mkInst(budGeometry(THREE, 0), shut, null);
   mkInst(budGeometry(THREE, openDeg), open, cores);
   if (cores.length) {
-    const cm = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.045, 1), mats.coreMat, cores.length);
+    const cm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.018, 0.026, 0.42, 6), mats.coreMat, cores.length);
     cores.forEach((c, i) => cm.setMatrixAt(i, new THREE.Matrix4().makeTranslation(c[0], c[1], c[2])));
     cm.frustumCulled = false;
     budGroup.add(cm);
@@ -363,7 +427,7 @@ async function run() {
     css: [window.innerWidth, window.innerHeight], dpr,
     camera: { x: +eye[0].toFixed(2), y: +eye[1].toFixed(3), z: +eye[2].toFixed(2), headingDeg, pitchDeg: L.pitchDeg, vfov },
     grid: { vertices: grid.vertices, triangles: grid.triangles },
-    sparks, reflections: refl.length / 7, buds: budCount, budsOpen: open.length,
+    sparks, reflections: refl.length / 7 + RA.length / 3, buds: budCount, budsOpen: open.length,
   });
 
   try { state.probe = await runProbe(THREE, renderer, mats, eye, wl); } catch (e) { state.probe = { error: String(e?.message || e) }; }

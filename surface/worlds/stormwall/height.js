@@ -11,8 +11,10 @@
 // Cracks are level lines of a noise stretched along the bedding (two families: long major cracks,
 // short minor ones), measured in metres; they are shading only, never geometry.
 //
+// Rare low mesas stand far out on the plain (never near the standing ground): one chance per cell of
+// G.mesa.cell metres, a ragged two-tier slab, dry on top. They are the scale cue at the wall's foot.
 // Function order (kept identical in tsl-material.js):
-//   hash2 -> vnoise -> vnoiseD -> base -> ledge -> ground -> crackFamily -> cracks -> river
+//   hash2 -> vnoise -> vnoiseD -> base -> ledge -> mesa -> ground -> crackFamily -> cracks -> river
 
 import { G, DEG } from './params.js';
 
@@ -73,6 +75,23 @@ export function ledge(x, z) {
   return L.h * t * t * (3 - 2 * t);
 }
 
+// a far mesa (0 off it); rw widens its edge far off like a riser's
+export function mesa(x, z, rw = G.riserW) {
+  const M = G.mesa;
+  const cx = Math.floor(x / M.cell) | 0, cz = Math.floor(z / M.cell) | 0;
+  if (hash2(cx + 101, cz - 37) > M.p) return 0;
+  const h1 = hash2(cx - 59, cz + 211), h2 = hash2(cx + 17, cz + 89), h3 = hash2(cx + 3, cz - 5), h4 = hash2(cx - 7, cz + 13);
+  const r = M.r[0] + (M.r[1] - M.r[0]) * h1;
+  const jit = M.cell * 0.5 - M.r[1] * 1.25 - M.warp * 1.5;
+  const mx = (cx + 0.5) * M.cell + (h2 * 2 - 1) * jit, mz = (cz + 0.5) * M.cell + (h3 * 2 - 1) * jit;
+  if (Math.hypot(mx, mz) < M.near) return 0;
+  const d = Math.hypot(x - mx, z - mz) + M.warp * vnoise(x / 70 + 1.3, z / 70 - 4.1) + M.warp * 0.4 * vnoise(x / 23, z / 23 + 2.2);
+  const e = Math.max(2.5, rw * 0.5);
+  const t1 = Math.min(Math.max((r - d) / e, 0), 1), t2 = Math.min(Math.max((r * 1.25 - d) / e, 0), 1);
+  const H = M.h[0] + (M.h[1] - M.h[0]) * h4;
+  return H * (0.65 * t1 * t1 * (3 - 2 * t1) + 0.35 * t2 * t2 * (3 - 2 * t2));
+}
+
 // The ground: [height, water level here (-1e4 where none can lie), tread index].
 // wl is the ground variant's water level above each tread (m); rw the riser width (the shaders
 // widen it to about a pixel far off, so a riser never draws a sawtooth across the grid).
@@ -89,7 +108,7 @@ export function ground(x, z, wl, rw = G.riserW) {
   const rise = u * u * (3 - 2 * u);
   const micro = G.microA[0] * vnoise(x * G.microF[0] - 3.7, z * G.microF[0] + 5.1)
     + G.microA[1] * vnoise(x * G.microF[1] + 7.7, z * G.microF[1] - 1.3);
-  const lg = ledge(x, z);
+  const lg = ledge(x, z) + mesa(x, z, rw);
   const h = G.step * (k + rise) + micro + lg;
   const W = lg > 0.02 ? -1e4 : G.step * k + wl;
   return [h, W, k];
@@ -102,7 +121,10 @@ export const surface = (x, z, wl) => { const g = ground(x, z, wl); return Math.m
 // in metres (|n| / |grad n|).
 export function crackFamily(x, z, F) {
   const a = x * CX + z * CZ;
-  const c = -x * CZ + z * CX + F.warp * vnoise(a / F.warpL + 5.5, (-x * CZ + z * CX) / F.warpL - 2.5);
+  const c0 = -x * CZ + z * CX;
+  // the warp wanders a crack over metres; the bend swings it over tens of metres, so no long crack
+  // runs ruler-straight
+  const c = c0 + F.warp * vnoise(a / F.warpL + 5.5, c0 / F.warpL - 2.5) + F.bend * vnoise(a / F.bendL - 3.1, c0 / F.bendL + 7.7);
   const nd = vnoiseD(a / F.along + F.seed, c / F.across + F.seed * 1.7);
   const gm = Math.max(Math.hypot(nd[1] / F.along, nd[2] / F.across), 1e-3);
   return Math.abs(nd[0]) / gm;
