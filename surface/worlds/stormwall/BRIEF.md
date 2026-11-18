@@ -76,3 +76,30 @@ low ledge, plus one sheet with two ground variants for the owner to choose betwe
 - **B, dry cracked plain:** the same stone with almost no water, deep cracks that carry the sparks.
 
 Numbers to hold: a still at 2880x1800 in about 6 ms or under on both backends; console empty.
+
+## The owner's direction, 18 Nov 2026: an icy, ocean-like planet
+
+After four look rounds (too cartoony at round three; "yes refine it" at round four) the owner said:
+"think of it as an icy, ocean like planet". This replaces the wet black stone plain. Ground A's wet
+terraces were the owner's choice and their structure carries over as ice; the rock does not.
+
+- **The place:** a frozen ocean. You walk on sea ice under the wall. One sentence: a plain of sea
+  ice over a black ocean, under a wall of weather so tall it has no top, where the light arrives
+  before the wall does, and it arrives under the ice.
+- **The ground:** pack ice. Wide flat floes, grey-white to blue-white, wind-scoured, with thin
+  drifted snow in the lee of things. The old terraces become rafted floes (one plate ridden a hand
+  to a metre over the next) and low pressure ridges of broken, tilted blocks. Fractures show blue
+  depth. Refrozen leads are smooth dark glassy ice.
+- **The water:** open leads and melt pools of near-black ocean, a still mirror of the sky and the
+  wall, edged with thin grey new ice and slush. Far off, in places, open sea to the horizon.
+- **The light that runs ahead:** it travels under the ice. Violet-white light moving along the
+  fractures and beneath thin ice, glowing up through it, breaking out as sparks only where there
+  is open water or a crack reaches the surface.
+- **The plants become growths:** sparse clusters of ice-crusted mineral spires, rimed, far from the
+  eye, a faint light in a seam. Still no creatures, no faces.
+- **The wall:** a polar storm front. The same shelf and face; what falls under it is snow and ice
+  squall (curtains that drift and slant), not warm rain. Sheet light deep inside, slow.
+- **Colour:** cold. Ice blues, steel greys and near-black water; violet belongs to the light; the
+  after look keeps a low warm light on the ice as its one warm note.
+- **Reference to hold it to:** photographs of Arctic and Antarctic pack ice, leads and pressure
+  ridges under storm light; Europa and Enceladus for the planet. A photograph, not a painting.
