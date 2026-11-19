@@ -1,7 +1,8 @@
 # Stormwall: the walk (playbook step 2, the first walkable slice)
 
 Written 18 Nov 2026; walk 3 (19 Nov 2026) re-placed the towers, reshaped the hummock and broke up near's sky
-behind (see "Walk 3" below). The page is `surface/stormwall/` (a copy of the Dust Sea's `surface/walk/` page and its
+behind (see "Walk 3" below); walk 4 (19 Nov 2026) took the dashed lines off the ice, rebuilt the hummock as a
+pressure hummock and gave near's sky behind shafts of snow (see "Walk 4"). The page is `surface/stormwall/` (a copy of the Dust Sea's `surface/walk/` page and its
 three-line `main.js`, booting the shared engine on `worlds/stormwall/world.js`). The look it walks in is the
 look test's round nine (`surface/stormwall-look/RESULTS.md`), unchanged. First person only: no figure, no trace,
 no events, no sound yet, no link from the planet.
@@ -167,6 +168,80 @@ Sheets and logs in `sw/work/walk3/` (`sheets/around-stand-webgpu.jpg`, `sheets/h
   to 0.6 m from the summit, 2.4 cm below it, on both backends (`logs/ramp-*.json`).
 - Console empty on every page this pass opened.
 
+## Walk 4 (19 Nov 2026): no dashed lines, a pressure hummock, near's sky behind
+
+Sheets, logs and scripts in `sw/work/walk4/` (`sheets/around-stand-{webgpu,webgl2}.jpg`, `sheets/hummock.jpg`,
+`sheets/lines-before-after.jpg`, `sheets/near-behind.jpg`, `sheets/default-before-after.jpg`,
+`sheets/clip-near-turn.mp4`; "before" is walk 3, fcbaa84, served from a worktree of its own).
+
+- **The dashed lines on the ice** (walk only, `tsl-material.js`): the cause was pixel quads whose four pixels
+  took the ice's slope by different branches. The slope is taken four ways (the closed form inside a floe,
+  the pixel quad's differences far off (walk 2, 28df7bd) and on the hummock (walk 2, 91da5e6), differences at
+  the pixel near an edge), and where a quad's pixels parted between them its edge pixels came out dark: a
+  dotted line along the outer edge of every edge's zone (the diagonal lines in far h000/h045, after h045,
+  near h000) and round the hummock's foot. The same dots on both backends; walk 1 (2e03a12) and the look test
+  have neither quad branch and are clean. Two things made it worse: both quad slopes were lazily built and so
+  first taken inside their branches, and the far one, once moved up, was laid after the branches that read
+  it (TSL lays statements in the order they are made). Now: the branch is the same for the whole pixel quad
+  (a quad that parts takes the closed form, or differences at the pixel if it touches the hummock; a lane
+  learns that its quad parts from the differences of a flag), the far slope is assigned before the branches,
+  the hummock's slope is taken by differences of the hummock alone at the pixel (its height carried out of
+  the ground in the water slot as -200 less it, walk only), its snow and colour fade in with its own height
+  (they had jumped at its outline), the snow crust's slope is spread over a few pixels where a pixel spans
+  more than a few centimetres, and on the hummock the snow's edge has a fixed width and no crust (across the
+  silhouette of a crest over its own far flank a quad spans two surfaces).
+- **The hummock** (`params.js G.hummock`, `height.js hummock`, the same maths in `tsl-material.js`): rebuilt as
+  a pressure hummock in the wind's frame. A drift mound 2.45 m high, short and steep to windward (5.2 m), a
+  long lee tail (12 m) toward the stand's right that is the way up, two drift tails, and eight tilted slabs
+  and blocks of old ice pushed up through it: each a top plane over a warped rectangle with rounded corners
+  (0.2 m), falling away past its outline at its own slope (0.95 to 1.7, never plumb) under a brink rounded
+  over 0.15 m, joined to the drift by a smooth maximum whose rounding fades out where either is 0 (a plain
+  smooth maximum of 0 and 0 lifts the ice by k/4: twelve of them had made a 0.23 m plinth). From the stand
+  the crest is lopsided and broken: raised slab edges and a leaning slab on the left (windward), the drift
+  falling away to the right. On it the snow is decided by steepness broken by a noise in the face's own plane
+  (along it and up it), so bare ice shows only as ragged spalls on the steepest faces (the drift's textures,
+  read flat, drew vertical teeth down a face; whole faces bare read as windows). Its highest point is a slab
+  edge 2.89 m over the ice under it (3.19 m above the sea); the `ledge` start is the highest place one can
+  stand, on the summit slab at (-17.2, -0.05), 2.8 m over the ice, sloping 4 degrees. Slopes over its area:
+  under 10 degrees 14 percent, 10-20 21, 20-30 28, 30-40 17, over 40 20 (the slab faces). It ends 12 m from its
+  centre (R 13). The GPU skips a slab beyond the distance where it is surely at or under 0 (the result is
+  exactly the same).
+- **Near's sky behind** (`params.js WALK_SKY.near.brk.vary`, `tsl-material.js skyColor`): below the deck,
+  bearings about 85 to 295 (none in the default view's cone), whether the break is open or closed: the light
+  low on the horizon uneven along it; grey shafts of snow hanging from the deck, growing out of its colour and
+  paler below, leaning and bending a little, of uneven width and depth, some to the ice; ragged scud under its
+  base. Far and after are unchanged. The 400 m tower is lost by nine tenths of the top of its fade (its own
+  top, at about 8.7 degrees in near, showed as a level edge), and the scud across it is the sky's own, by the
+  view's bearing and elevation (read up its height every 13 m it drew fine horizontal stripes).
+
+### Gates (walk 4)
+
+- The look test's 12 stills byte-identical to `walk1/look-before/`, consoles empty (`logs/look-gate.log`); the
+  Dust Sea's 16 held stills byte-identical to `walk1/ds-before.json` (`logs/ds-gate-summary.log`).
+- Height agreement over the hummock: 5760 probe points (x -32..-4, z -13..13), max |dh| 2.5e-5 m on both
+  backends (`logs/hummock-dh-*.json`). The walker goes up the lee tail from 9.8 m out on bearing -40 (a pool
+  lies across it 10.5 to 12 m out) to 0.29 m from the summit point, on ground 3.14 m high, on both backends;
+  along the way GPU against CPU 1.5e-6 m (`logs/ramp-*.json`).
+- Frame time at 2880 x 1800 (`logs/perf-final.txt`; figures over walk 3's retried on a page of their own after
+  90 s, then walk 3's code (fcbaa84) measured the same way, `logs/perf-retry.jsonl`). Under or equal to walk 3's
+  everywhere except: the default heading, WebGPU near 6.14 / far 5.64 / after 6.15 (walk 3's table 6.06 / 5.56 /
+  6.07; walk 3's code the same session 6.05 / 5.57 / 6.08), WebGL2 near 6.46 / far 5.97 / after 6.64 (6.37 /
+  5.93 / 6.58; same session 6.37 / 5.93 / 6.58); near 45 right 6.55 WebGPU (6.54) and 6.93 WebGL2 (6.92), near
+  315 6.07 WebGL2 (6.05). That is 0.02 to 0.09 ms of real cost on the default heading, from the fix for the
+  lines (the far slope taken for every pixel, the quad-wide branch). Elsewhere it is lower than walk 3:
+  near 90 to 270 by 0.04 to 0.4 ms (the hummock is cheaper). The edge start (new): WebGPU 5.07 to 6.03, WebGL2
+  5.28 to 6.33. The 60 m walk (synced frames after the first second, `logs/walk-*.json`): WebGPU mean 6.72
+  ms, worst 9.4; WebGL2 mean 9.62, worst 14.1; no frame over 16.7.
+- (The frame times were taken one commit before the last, which moved the hummock's bare-ice threshold, a
+  constant in the shading; the gates, sheets and clip are of the last commit.)
+- The clip (`sheets/clip-near-turn.mp4`, 1280 x 800, 35 s, WebGPU, near): a 360-degree turn at the stand over
+  12 s, then a walk round the pool and up the lee tail. No pop in it: frame-to-frame RMS difference has no
+  step 2.5 times its neighbours' (`logs/clip-diff.txt`). The walker stops 1.2 m short of the summit point at a
+  slab's face, 2.6 m up (the clip steers by waypoints; the straight ramp test reaches it).
+- Keys 1, 2, 3 change the time at the stand on both backends; `&reduced=1` loads with reduced motion on; the
+  canvas is byte-identical 3 s apart standing (with and without reduced motion) (`logs/keys.jsonl`). Console
+  empty on every page this pass opened.
+
 ## Measured (walk 2, 19 Nov 2026, headless Chrome, M5 Pro; logs and sheets in `sw/work/walk2/`)
 
 - **Frame time standing at 2880 x 1800**, eight headings from each start in each time (WebGPU batched, WebGL2
@@ -190,13 +265,17 @@ Sheets and logs in `sw/work/walk3/` (`sheets/around-stand-webgpu.jpg`, `sheets/h
 
 ## Not done, or wrong in motion
 
+- (walk 4) The default heading costs 0.02 to 0.09 ms more than walk 3 in every time on both backends (the fix
+  for the lines); see "Gates (walk 4)".
+- (walk 4) Near's sky behind: at headings 135 and 180 the shafts are faint and the band under the deck is still
+  mostly a smooth gradient; at 225 the shafts are much of a width and evenly spaced, near to beams.
+- (walk 4) The hummock: from the stand it reads as drift over a few slabs more than as rubble; little bare ice
+  shows (one thin dark crack-like spall on the left slab's face and a short dark slit on the right flank); from
+  the north its bare faces are smooth pale blue planes. From its top, the rafted floe edge below shows a
+  saw-toothed lip and lilac glossy patches (the floe relief, not the hummock).
+
 - (walk 3) The largest tower's top goes into the sky behind it: in near and far that reads as cloud, in after
-  (clear toward it) as haze. Its own broken top shows as a short level edge inside the fade in near, and the
-  scud bands across it are fine horizontal stripes when looked at closely.
-- (walk 3) From the south the hummock's one face shows as a single dark-blue streak low on its flank; from
-  the north its steepest drifts show some bare blue ice in patches.
-- (walk 3) Near's shafts of snow are faint at 1440 x 900; the closed part of the break (bearings 200 to 250) is
-  still a darker smooth gradient between the deck and the horizon, broken only by them.
+  (clear toward it) as haze. (walk 4: its level top and the striped scud across it are gone.)
 - WebGL2 at the stand start looking 45 degrees right is 7.51 (far) and 7.66 (near) ms: over the 7.5 limit.
 - Far's front leaves faint vertical curtain streaks high in the sky as it fades.
 - The floe edge by the water at the edge start (bottom left) shows curved pale streaks on its sloping bank
