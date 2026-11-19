@@ -29,6 +29,7 @@ import {
 } from 'three/tsl';
 import { G, ICE, GRID, DEG, POSES, RIDGE_MESH, FORE, UNIFORM_TYPES } from './params.js';
 import { ICE_T, SNOW_T, FROST_T, DEC } from './ice-bake.js';
+import { sstepInv } from './height.js';
 
 const CX = Math.cos(ICE.windDeg * DEG), CZ = Math.sin(ICE.windDeg * DEG);
 const WDX0 = CX, WDZ0 = CZ;   // (walk 2: the wind, for the hummock's windward ramp)
@@ -244,13 +245,13 @@ export function createTslMaterials(values, tex, opts = {}) {
   // (walk 2) the walk's hummock (height.js hummock, the same maths in the same order)
   const HM = G.hummock;
   const sstJ = (a, b, x) => { const t = clamp(x.sub(a).div(b.sub ? b.sub(a) : float(b).sub(a)), 0.0, 1.0).toVar(); return t.mul(t).mul(float(3.0).sub(t.mul(2.0))); };
-  const humLobe = (p, cx, cz, H, ws) => {
+  const humLobe = (p, cx, cz, H, ws, wp) => {
     const dxz = p.sub(vec2(cx, cz)).toVar();
     const ca = Math.cos(HM.axis * DEG), sa = Math.sin(HM.axis * DEG);
     const a = dxz.x.mul(ca).add(dxz.y.mul(sa)), b = dxz.y.mul(ca).sub(dxz.x.mul(sa));
-    const r = length(vec2(a.mul(HM.stretch[0]), b.mul(HM.stretch[1])));
+    const r = length(vec2(a.mul(HM.stretch[0]), b.mul(HM.stretch[1]))).toVar();
     const u = dxz.div(max(length(dxz), 1e-3)).toVar();
-    const d = r.add(vnoise(p.mul(HM.warpF).add(vec2(4.1, -2.7))).mul(HM.warpA)).add(vnoise(p.mul(HM.warpF * 3.3).add(vec2(-8.2, 1.9))).mul(HM.warpA * 0.35)).toVar();
+    const d = r.add(wp.mul(sstJ(float(0.0), float(4.0), r))).toVar();
     const wv = dot(u, vec2(WDX0, WDZ0)).negate();
     const W = sstJ(float(0.15), float(0.95), wv).mul(HM.w[1] - HM.w[0]).add(HM.w[0]).add(vnoise(u.mul(1.7).add(vec2(3.3, -6.1))).mul(HM.wander)).mul(ws).toVar();
     const Rb = W.add(HM.top).toVar();
@@ -258,32 +259,44 @@ export function createTslMaterials(values, tex, opts = {}) {
   };
   const hummock = Fn(([p]) => {
     const ca = Math.cos(HM.axis * DEG), sa = Math.sin(HM.axis * DEG);
-    const L0 = humLobe(p, HM.x, HM.z, HM.H, 1.0);
-    const h = L0.h.toVar(), d = L0.d, W = L0.W, Rb = L0.Rb, u = L0.u;
+    const wp = vnoise(p.mul(HM.warpF).add(vec2(4.1, -2.7))).mul(HM.warpA).add(vnoise(p.mul(HM.warpF * 3.3).add(vec2(-8.2, 1.9))).mul(HM.warpA * 0.35)).toVar();
+    const L0 = humLobe(p, HM.x, HM.z, HM.H, 1.0, wp);
+    const h = L0.h.toVar(), W = L0.W;
     HM.faces.forEach(([bd, at, fh, len], i) => {
       const bx = Math.cos(bd * DEG), bz = Math.sin(bd * DEG);
       const rel = p.sub(vec2(HM.x, HM.z));
       const sc = rel.x.mul(bx).add(rel.y.mul(bz)), sl = rel.y.mul(bx).sub(rel.x.mul(bz)).toVar();
-      const sv = sc.add(vnoise(vec2(sl.div(3.2).add(i * 7.0), 4.4)).mul(0.7)).add(vnoise(vec2(sl.div(1.1).add(i * 3.0), 8.8)).mul(0.25)).toVar();
+      // (walk 3: nothing to do where the face's fade along its length is 0: |sl| past its length and the wander)
+      If(abs(sl).lessThan(len + 0.85), () => {
+      const sv = sc.add(vnoise(vec2(sl.div(2.6).add(i * 7.0), 4.4)).mul(0.6)).add(vnoise(vec2(sl.div(0.9).add(i * 3.0), 8.8)).mul(0.12)).toVar();
       const hb = HM.H * at, ha = hb * (1 - fh);
-      const Rs = W.mul((1 - at) * 0.55).add(HM.top).toVar();
+      const Rs = W.mul(1 - sstepInv(at)).add(HM.top).toVar();
       const apron = sstJ(Rs.add(HM.cliffW + HM.apronW), Rs.add(HM.cliffW), sv).mul(ha);
       const cliff = sstJ(Rs.add(HM.cliffW), Rs, sv).mul(hb - ha).add(ha).add(sstJ(Rs, Rs.sub(2.0), sv).mul(3 * HM.H));
-      const fl = sstJ(float(len), float(len * 0.45), abs(sl.add(vnoise(vec2(sc.div(2.1).add(i), 1.3)).mul(0.8))));
+      const fl = sstJ(float(len), float(len * 0.45), abs(sl.add(vnoise(vec2(sc.div(2.1).add(i), 1.3)).mul(0.8))))
+        .mul(sstJ(float(-0.45), float(0.1), vnoise(vec2(sl.div(1.5).add(i * 5.3), 2.7)))).toVar();
       const b = h.add(max(apron, cliff).sub(h).mul(fl)).toVar();
-      const q = max(float(HM.brink).sub(abs(h.sub(b))), 0.0).div(HM.brink);
+      const q = max(float(HM.brink).sub(abs(h.sub(b))), 0.0).div(HM.brink).mul(sstJ(float(0.3), float(0.8), fl));
       h.assign(min(h, b).sub(q.mul(q).mul(HM.brink * 0.25).mul(sstJ(float(0.0), float(0.3), h))));
+      });
     });
-    const L = HM.lobe;
-    const h2 = humLobe(p, HM.x + L[0] * ca - L[1] * sa, HM.z + L[0] * sa + L[1] * ca, L[2], L[3]).h.toVar();
-    const q2 = max(float(1.2).sub(abs(h.sub(h2))), 0.0).div(1.2);
-    const m2 = max(h, h2).toVar();
-    h.assign(m2.add(q2.mul(q2).mul(1.2 * 0.25).mul(sstJ(float(0.0), float(0.6), m2))));
+    HM.humps.forEach(([al, ac, Hh, ws]) => {
+      // (walk 3: a lobe is 0 past where even the most its outline's warp and wander can reach)
+      const hc = vec2(HM.x + al * ca - ac * sa, HM.z + al * sa + ac * ca);
+      const h2 = float(0.0).toVar();
+      If(length(p.sub(hc)).lessThan((HM.top + HM.warpA * 1.35 + (HM.w[1] + HM.wander) * ws) / Math.min(...HM.stretch) + 0.5), () => {
+        h2.assign(humLobe(p, hc.x, hc.y, Hh, ws, wp).h);
+      });
+      const q2 = max(float(1.2).sub(abs(h.sub(h2))), 0.0).div(1.2);
+      const m2 = max(h, h2).toVar();
+      h.assign(m2.add(q2.mul(q2).mul(1.2 * 0.25).mul(sstJ(float(0.0), float(0.6), m2))));
+    });
     h.addAssign(vnoise(vec2(p.x.div(HM.lump[1]).add(1.7), p.y.div(HM.lump[1]).sub(9.3))).mul(HM.lump[0])
       .add(vnoise(vec2(p.x.div(HM.lump[3]).sub(4.4), p.y.div(HM.lump[3]).add(2.6))).mul(HM.lump[2])).mul(sstJ(float(0.02), float(0.6), h)));
     return max(h, 0.0);
   }).setLayout({ name: 'swHummock', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] });
-  const HM_R = (HM.top + HM.w[1] + HM.wander) / HM.stretch[0] + HM.warpA * 1.35 + Math.hypot(HM.lobe[0], HM.lobe[1]) * 0.6 + 1.0;
+  // (the radius about its centre outside which it is 0: the furthest hump's reach)
+  const HM_R = Math.max(...[[0, 0, 0, 1], ...HM.humps].map(([al, ac, , ws]) => Math.hypot(al, ac) + (HM.top + (HM.w[1] + HM.wander) * ws) / Math.min(...HM.stretch))) + HM.warpA * 1.35 + 1.0;
 
   const MS = G.mesa;
   const mesa = Fn(([p, rw]) => {
@@ -1006,10 +1019,26 @@ export function createTslMaterials(values, tex, opts = {}) {
     const K = WS.brk, hz = rd.xz.div(max(length(rd.xz), 1e-4)).toVar();
     const el = atan(rd.y, length(rd.xz)).toVar();
     const az = atan(rd.z, rd.x);
-    const h = smoothstep(Math.cos(K.w[1] * DEG), Math.cos(K.w[0] * DEG), dot(hz, vec2(Math.cos(K.az * DEG), Math.sin(K.az * DEG)))).toVar();
+    const cK = vec2(Math.cos(K.az * DEG), Math.sin(K.az * DEG));
+    const h = smoothstep(Math.cos(K.w[1] * DEG), Math.cos(K.w[0] * DEG), dot(hz, cK)).toVar();
+    // (walk 3, K.vary) the bearing about the break's own centre (its seam lies opposite, in the default
+    // view's cone, where there is no break) and the break's profile along the horizon, 0..1: open and
+    // bright in one sector (hot [bearing, width]), nearly closed elsewhere
+    const V = K.vary;
+    const azr = V ? atan(dot(hz, vec2(-Math.sin(K.az * DEG), Math.cos(K.az * DEG))), dot(hz, cK)).toVar() : null;
+    const prof = float(1.0).toVar();
     const ragT = float(0.0).toVar();
-    If(h.greaterThan(0.0), () => { ragT.assign(tnoise(vec2(az.mul(6.0), 13.7)).mul(0.6).add(tnoise(vec2(az.mul(19.0), 2.1)).mul(0.25)).mul(K.top[1] * 0.5 * DEG)); });
-    return { h, el, ragT, v: float(1.0).sub(smoothstep(K.top[0] * DEG, K.top[1] * DEG, el.add(ragT))) };
+    If(h.greaterThan(0.0), () => {
+      const a = V ? azr : az;
+      ragT.assign(tnoise(vec2(a.mul(6.0), 13.7)).mul(0.6).add(tnoise(vec2(a.mul(19.0), 2.1)).mul(0.25)).mul(K.top[1] * 0.5 * DEG));
+      if (V) {
+        const dh = azr.sub((V.hot[0] - K.az) * DEG).div(V.hot[1] * DEG);
+        prof.assign(clamp(exp(dh.mul(dh).negate()).mul(0.9).add(tnoise(vec2(azr.mul(2.3), 21.3)).mul(0.3)).add(0.12), 0.04, 1.0));
+      }
+    });
+    // (the share of the break's height that opens at this bearing)
+    const topK = V ? prof.mul(0.88).add(0.12) : float(1.0);
+    return { h, el, ragT, prof, topK, azr, v: float(1.0).sub(smoothstep(K.top[0] * DEG, K.top[1] * DEG, el.add(ragT))) };
   };
   const deckOf = (rd, sky, detail, br) => {
     const K = WS.deck;
@@ -1043,7 +1072,9 @@ export function createTslMaterials(values, tex, opts = {}) {
       const broad = broad0.mul(K.patch).toVar();
       const nv = nn.add(broad).toVar();
       // (its cover: a soft edge, broken; in a break it opens from below, its edge cut by the cells)
-      const brk = br.h.mul(float(1.0).sub(smoothstep(WS.brk.top[0] * DEG, WS.brk.top[1] * DEG, br.el.add(br.ragT).sub(nv.sub(0.5).mul(WS.brk.top[1] * 0.6 * DEG)))));
+      const brk = WS.brk.vary
+        ? br.h.mul(float(1.0).sub(smoothstep(br.topK.mul(WS.brk.top[0] * DEG), br.topK.mul(WS.brk.top[1] * DEG), br.el.add(br.ragT.mul(br.topK)).sub(nv.sub(0.5).mul(br.topK).mul(WS.brk.top[1] * 0.6 * DEG)))))
+        : br.h.mul(float(1.0).sub(smoothstep(WS.brk.top[0] * DEG, WS.brk.top[1] * DEG, br.el.add(br.ragT).sub(nv.sub(0.5).mul(WS.brk.top[1] * 0.6 * DEG)))));
       const cov = smoothstep(K.thr - K.soft, K.thr + K.soft, nv).mul(float(1.0).sub(brk)).toVar();
       // (light: the cells' sides toward the light's bearing, and more of it looking that way)
       const Lh = vec2(Math.cos(K.lit[3] * DEG), Math.sin(K.lit[3] * DEG));
@@ -1064,9 +1095,32 @@ export function createTslMaterials(values, tex, opts = {}) {
     const sky0 = skyBase(rd).toVar();
     const br = breakOf(rd);
     // (low in the break the sky beyond the deck shows: paler, colder)
-    const sky = mix(sky0, vec3(...WS.brk.tint), br.h.mul(float(1.0).sub(smoothstep(0.0, WS.brk.top[1] * DEG, br.el))).mul(WS.brk.k)).toVar();
+    const V = WS.brk.vary;
+    const sky = (V
+      ? mix(sky0, vec3(...WS.brk.tint).mul(br.prof.mul(V.bright[1] - V.bright[0]).add(V.bright[0])), br.h.mul(float(1.0).sub(smoothstep(0.0, br.topK.mul(WS.brk.top[1] * DEG), br.el))).mul(WS.brk.k))
+      : mix(sky0, vec3(...WS.brk.tint), br.h.mul(float(1.0).sub(smoothstep(0.0, WS.brk.top[1] * DEG, br.el))).mul(WS.brk.k))).toVar();
     const dk = deckOf(rd, sky, detail, br);
     const skyD = mix(sky, dk.xyz, dk.w).toVar();
+    // (walk 3, near) the deck's lower edge in the break is not a line: ragged scud hangs under it, denser
+    // toward the deck, and grey shafts of snow hang from it to different depths, some to the horizon
+    // (only low in the break: above 1.8 times the shafts' top (its most) neither reaches)
+    if (V && !PROF.has('noscud')) If(and(br.h.greaterThan(0.001), br.el.lessThan(WS.brk.top[1] * 0.62 * 1.8 * DEG)), () => {
+      const elD = br.el.div(DEG).toVar();
+      const topE = br.topK.mul(WS.brk.top[1] * 0.62).toVar();
+      const a = br.azr;
+      const n = tnoise(vec2(a.mul(13.0), elD.mul(0.75))).mul(0.65).add(tnoise(vec2(a.mul(38.0).add(3.0), elD.mul(2.4))).mul(0.3)).toVar();
+      const band = smoothstep(topE.mul(0.2), topE.mul(0.65), elD).mul(float(1.0).sub(smoothstep(topE.mul(1.2), topE.mul(1.6), elD)));
+      const scud = smoothstep(-0.05, 0.6, n.add(elD.div(max(topE, 0.3)).sub(0.8))).mul(band).mul(br.h).toVar();
+      const sh = smoothstep(-0.1, 0.45, tnoise(vec2(a.mul(8.0), 5.5))).toVar();
+      const reach = tnoise(vec2(a.mul(4.0), 9.1)).mul(0.5).add(0.5);
+      const bot = topE.mul(float(0.95).sub(reach.mul(1.1))).toVar();
+      const shaft = sh.mul(smoothstep(bot.sub(0.6), bot.add(1.6), elD)).mul(float(1.0).sub(smoothstep(topE.mul(1.3), topE.mul(1.8), elD)))
+        .mul(tnoise(vec2(a.mul(240.0), elD.mul(0.35).add(1.0))).mul(0.35).add(0.65)).mul(br.h).toVar();
+      const dc = vec3(...WS.deck.col);
+      // (a shaft is a grey veil: darker than the open break, paler than the deck where the break is closed)
+      skyD.assign(mix(skyD, vec3(...WS.brk.tint).mul(V.shaft[1]), shaft.mul(V.shaft[0])));
+      skyD.assign(mix(skyD, mix(dc.mul(1.6), sky, 0.25), scud.mul(V.scud)));
+    });
     // (the wall's function only where it can be seen: not where the ray never meets its face, nor past
     // the end of its fade allowing for the most its outline can reach, unless it goes on overhead)
     const wl = vec4(0.0).toVar();
@@ -1430,7 +1484,8 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (round eight) the snow's edge is crisp (a crust, not cotton). Round nine: a little more snow (round
     // seven's share), its edge feathered by the drift's own grain so the islands are not pasted on
     const snowA = snow0.add(smoothstep(0.004, 0.03, hS).mul(0.3)).sub(ridge.mul(smoothstep(0.55, 0.9, slope)).mul(0.6)).add(0.05).add(tS.w.sub(0.5).mul(0.16)).toVar();
-    if (WALK) snowA.addAssign(humK.mul(float(0.45).sub(smoothstep(0.95, 1.5, slope).mul(1.3))));
+    // (walk 3: drifted over all but its broken faces: bare patches on its gentler flanks read as dark windows)
+    if (WALK) snowA.addAssign(humK.mul(float(0.8).sub(smoothstep(1.1, 1.6, slope).mul(1.6))));
     const snowW = max(fwidth(snowA).mul(0.75), 0.06).toVar();
     const snowM = smoothstep(float(0.5).sub(snowW), float(0.5).add(snowW), snowA).toVar();
     const rv0 = river(xz).toVar();
@@ -1524,6 +1579,9 @@ export function createTslMaterials(values, tex, opts = {}) {
     });
     // (round nine) the lip's and the fragments' faces: pale blue-white ice, no layers (dark, they read as rock)
     faceCol.assign(mix(faceCol, mix(vec3(0.56, 0.64, 0.70), albSnow0, tB.z.mul(0.3).add(0.2)), foreK));
+    // (walk 3) the hummock's spalls: old glacier-blue ice, pale and cloudy with frost in its fractures
+    // (a dark grey read as a window cut into it)
+    if (WALK) faceCol.assign(mix(faceCol, mix(vec3(0.40, 0.55, 0.64), vec3(0.64, 0.72, 0.78), clamp(cloud.add(tF.w.sub(0.5)), 0.0, 1.0)), humK));
     albIce.assign(mix(albIce, faceCol, steep.mul(step(thin, 0.5)).mul(0.85)));
     // new ice at a lead's rim: grey nilas and slush; refrozen leads: dark and glassy
     const slush = smoothstep(-0.2, 0.6, tnoise(xz.div(0.7)).mul(0.6).add(tF.w.sub(0.5))).toVar();
@@ -1922,7 +1980,10 @@ export function createTslMaterials(values, tex, opts = {}) {
       // the dark mineral shows only in patches, on the lee and under the overhangs
       const feather = smoothstep(-0.3, 0.5, vnoise(vec2(bud.x.mul(26.0), bud.y.mul(0.9))).mul(0.6).add(tF.w.sub(0.5).mul(1.2)));
       const under = smoothstep(-0.05, -0.45, n0.y);
-      const rime = smoothstep(0.3, 0.6, bud.z.mul(feather.mul(0.5).add(0.75)).sub(under.mul(0.8))).toVar();
+      // (walk 3) aBud.z over 3.5: a tower whose top is lost in the cloud (its rime share is aBud.z - 4)
+      const lostT = WALK ? step(3.5, bud.z).toVar() : null;
+      const budZ = WALK ? bud.z.sub(lostT.mul(4.0)).toVar() : bud.z;
+      const rime = smoothstep(0.3, 0.6, budZ.mul(feather.mul(0.5).add(0.75)).sub(under.mul(0.8))).toVar();
       const snowy = smoothstep(0.5, 0.8, n.y).mul(0.9);
       const white = max(rime, snowy).toVar();
       const crust = vnoise(vec2(bud.x.mul(11.0), bud.y.mul(0.4)).add(vec2(5.0, 9.0)));
@@ -1931,7 +1992,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       const iceA = mix(vec3(0.46, 0.54, 0.6), vec3(0.72, 0.76, 0.8), smoothstep(-0.4, 0.6, crust.add(b1.x.mul(0.5))));
       const alb = mix(mineral, iceA.mul(tF.w.sub(0.5).mul(0.3).add(1.0)), white).toVar();
       // (round nine) a berg (aBud.z 2) is pale: old snow over glacier ice, a little bluer low on its cliffs
-      const berg = step(1.5, bud.z).toVar();
+      const berg = step(1.5, budZ).toVar();
       alb.assign(mix(alb, mix(vec3(0.62, 0.70, 0.76), vec3(0.86, 0.88, 0.9), smoothstep(10.0, 34.0, bud.y)), berg));
       // (and its cliffs are smooth at this distance: the bumps drew horizontal bands on them)
       n.assign(normalize(mix(n, n0, berg.mul(0.85))));
@@ -1948,6 +2009,19 @@ export function createTslMaterials(values, tex, opts = {}) {
       const veil = float(1.0).sub(exp(dist.div(-1400.0))).mul(0.55).add(0.12).add(U.uBudVeil.mul(float(1.0).sub(smoothstep(500.0, 2600.0, dist))));
       const foot = float(1.0).sub(smoothstep(0.0, 9.0, bud.y.add(vnoise(vec2(bud.x.mul(9.0), 2.0)).mul(2.5)))).mul(0.6);
       col.assign(mix(col, fc.mul(1.04), clamp(veil.add(foot), 0.0, 0.92)));
+      // (walk 3) a tower tall enough to reach the cloud: above an elevation (WS.lost [from, to] degrees,
+      // ragged by a slow noise and torn across by bands of scud) it goes into the sky behind it (the
+      // time's baked sky map, the sky's own function), so its top is lost in the cloud
+      if (WALK && WS && WS.lost && !PROF.has('nolost')) {
+        If(lostT.greaterThan(0.5), () => {
+          const elT = P.y.sub(cameraPosition.y).div(max(length(toP.xz), 1.0)).toVar();
+          const rag = vnoise(vec2(bud.x.mul(3.0), P.y.div(31.0))).mul(0.55).add(vnoise(vec2(bud.x.mul(9.0).add(4.0), P.y.div(9.0))).mul(0.25)).toVar();
+          const scud = smoothstep(0.15, 0.7, vnoise(vec2(bud.x.mul(1.3).add(P.y.div(140.0)), P.y.div(13.0).add(7.0)))).mul(0.6);
+          const t0 = Math.tan(WS.lost[0] * DEG), t1 = Math.tan(WS.lost[1] * DEG);
+          const lost = clamp(smoothstep(t0, t1, elT.add(rag.mul(t1 - t0).mul(0.6))).add(scud.mul(smoothstep(t0 * 0.6, t0, elT))), 0.0, 1.0);
+          col.assign(mix(col, reflMapped(rd), lost));
+        });
+      }
       return vec4(finish(col), 1.0);
     })();
     return m;

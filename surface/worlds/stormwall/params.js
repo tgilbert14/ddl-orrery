@@ -90,19 +90,20 @@ export const G = {
   edge: { f1: 1 / 1.1, a1: 0.006, c1: 1.1, a2: 0.0035, f3: 1 / 3.3, a3: 0.009 },
   microF: [1 / 7.5, 1 / 2.1], microA: [0.07, 0.022], // relief on a tread; pools lie in its low places
   ledge: { x: -18, z: 0, r: 11, h: 3.2, edge: 0.35, warpF: 1 / 6, warpA: 2.4 },
-  // (walk 2) the walk's hummock in place of the ledge (the look test keeps the ledge): a grounded mass of
-  // old pressure ice. About (x, z), H m high: its height falls from a rounded top (radius top) over a
-  // flank w m wide (w[0] on the lee, up to w[1] on the windward side, where the drift ramps it; wander:
-  // how much the width wanders round it), so the flanks are mostly 20 to 40 degrees. Its outline is
-  // warped (warpF, warpA) and its surface lumpy (lump [m, cell m, m, cell m]; brink: how
-  // rounded a face's brink is, m). faces: broken faces of blue ice cut
-  // into the flank [bearing from its centre (deg) of the plane that cuts it, the brink's height (share of
-  // H), the drop (share of the brink's height), its half length (m)]: a steep drop cliffW m across,
-  // a drift apron (apronW m) below it. It is long along axis (deg; stretch: the scale along and across),
-  // with a lower second lobe behind [along m, across m, height m, width share] joined by drift
-  hummock: { x: -18, z: 0, H: 3.1, top: 1.5, w: [6.4, 12], wander: 1.1, warpF: 1 / 7, warpA: 1.6, lump: [0.07, 2.6, 0.3, 5.5], brink: 0.6,
-    axis: 20, stretch: [0.82, 1.12], lobe: [-7.5, -1.5, 1.9, 0.72],
-    faces: [[-38, 0.6, 0.5, 3.6], [-125, 0.55, 0.55, 4.6]], cliffW: 1.1, apronW: 4 },
+  // (walk 2, reshaped in walk 3) the walk's hummock in place of the ledge (the look test keeps the ledge): a
+  // grounded mass of old pressure ice. Its highest hump stands about (x, z), H m high, a rounded peak (top: the
+  // radius of its rounding; the outline's warp fades out toward the middle, so no plateau), its flank w m
+  // wide (w[0] on the lee, up to w[1] on the windward side, where the drift ramps it; wander: how much the
+  // width wanders round it). Its outline is warped (warpF, warpA) and its surface lumpy (lump [m, cell m, m,
+  // cell m]). It is long along axis (deg; stretch: the scale along and across): the crest runs on as a
+  // broken ridge line of lower humps [along m, across m, height m, width share], joined by drift. faces:
+  // broken faces of blue ice low on its flank (walk 3: one, on the north-east) [bearing from its centre (deg) of the plane that
+  // cuts it, the brink's height (share of H), the drop (share of the brink's height), its half length (m)]:
+  // a steep drop cliffW m across, a drift apron (apronW m) below it, drifted over in places along its length
+  // (brink: how rounded a face's brink is, m)
+  hummock: { x: -18, z: 0, H: 3.05, top: 0.35, w: [6.4, 12], wander: 1.1, warpF: 1 / 7, warpA: 1.6, lump: [0.07, 2.6, 0.3, 5.5], brink: 0.45,
+    axis: 20, stretch: [1.2, 1.12], humps: [[5.8, -0.9, 2.3, 0.75], [-8.8, -1.3, 1.85, 0.75]],
+    faces: [[-12, 0.3, 0.72, 2.6]], cliffW: 0.6, apronW: 3.2 },
   crackDeg: 64,         // the bedding: cracks run along this heading
   crack1: { along: 22, across: 6.5, seed: 0.37, warp: 4, warpL: 9, bend: 9, bendL: 41 },   // long major cracks (bend: a slow meander, m over m)
   crack2: { along: 6.0, across: 2.3, seed: 11.3, warp: 0.8, warpL: 4, bend: 2.2, bendL: 13 },  // short minor ones
@@ -241,6 +242,7 @@ export const LOOKS = {
 //     the look's own sky is kept exactly.
 //   brk: a break in the deck: bearing (deg), half width [inner, outer] (deg), top [inner, outer] (deg of
 //     elevation), and the colour the sky takes low in it (tint, mixed by k)
+//   lost: (walk 3) a tower that reaches the cloud goes into the sky over [from, to] degrees of elevation
 //   hideDeck: the deck is not worked out where the front stands whole in front of it (a front with no
 //     top: far, near); after's front has a top, so its deck is seen over it
 export const WALK_SKY = {
@@ -249,18 +251,25 @@ export const WALK_SKY = {
     deck: { h: 2600, scale: 2400, thr: 0.18, soft: 0.22, patch: 0.35, col: [0.15, 0.172, 0.222], dark: 0.62, lit: [0.07, 0.075, 0.09, 115], relief: 0.9, fade: 1 / 26000 },
     brk: { az: 115, w: [28, 70], top: [3, 12], tint: [0.50, 0.55, 0.63], k: 0.35 },
     clear: [50, 78], hideDeck: true,
+    lost: [4.5, 10],
   },
   near: {
     ends: { L: [62, 128, 50, 3.6], R: [62, 128, 50, 3.6], rise: 0.9, rag: 10, anvil: [16, 46] },
     deck: { h: 1700, scale: 900, thr: 0.05, soft: 0.25, patch: 0.3, col: [0.020, 0.021, 0.027], dark: 0.45, lit: [0.030, 0.032, 0.042, 176], relief: 1.6, fade: 1 / 16000 },
-    brk: { az: 176, w: [30, 78], top: [1.5, 12], tint: [0.072, 0.082, 0.104], k: 1.0 },
+    brk: { az: 176, w: [30, 78], top: [1.5, 12], tint: [0.072, 0.082, 0.104], k: 1.0,
+      // (walk 3) the break varies along the horizon: open and brighter about hot [bearing, width], nearly
+      // closed elsewhere (bright: its tint's strength [closed, open]); scud under the deck's edge (strength)
+      // and shafts of snow hanging from it ([strength, their grey as a share of the tint])
+      vary: { hot: [146, 26], bright: [0.55, 1.35], scud: 0.8, shaft: [0.7, 0.8] } },
     clear: [50, 76], hideDeck: true,
+    lost: [4, 9.5],
   },
   after: {
     ends: { L: [42, 104, 38, 3.0], R: [200, 210, 200, 1], rise: 1.2, rag: 9, anvil: null, keepLook: 'R' },
     deck: { h: 5200, scale: 1900, thr: 0.58, soft: 0.16, patch: 0.45, col: [0.105, 0.098, 0.15], dark: 0.75, lit: [0.42, 0.24, 0.16, 34], relief: 0.8, fade: 1 / 60000 },
     brk: { az: 34, w: [55, 100], top: [25, 60], tint: [0, 0, 0], k: 0 },
     clear: [52, 80],
+    lost: [5, 11],
   },
 };
 

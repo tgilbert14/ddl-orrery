@@ -25,9 +25,19 @@ export function rng(seed) {
 }
 export const LOOK_FRAME = [1440, 900];   // the look test's stills (the frame its views were placed in)
 // (walk 2) the towers every time shares: [azimuth from the standing point (deg, 0 the default heading),
-// distance (m), height (m), a seam of light]. Chosen so the default view in each time (heading 0, the
-// walk's one field of view) has one far and hazed: the nearest is 600 m out
-export const SHARED_TOWERS = [[14, 600, 36, false], [-20, 1000, 56, true], [3, 1750, 70, false], [33, 1400, 62, true]];
+// distance (m), height (m), a seam of light, lost (walk 3: its top goes up into the cloud and is lost in it)].
+// Walk 3: not a skyline. Spread round the whole circle at uneven bearings and distances, of strongly
+// different sizes, so a 48-degree view holds one clear tower at most (and perhaps one more barely there in
+// the haze), some headings none. The default view (heading 0) has one, off to the left, away from the berg
+// (bearing 27); the largest, 400 m, stands 1.9 km off behind the left shoulder of the hummock, in near's
+// pale break, its top lost in the cloud; the furthest is barely there
+export const SHARED_TOWERS = [
+  [-21, 820, 44, false, false],
+  [94, 1500, 58, true, false],
+  [158, 1900, 400, false, true],
+  [243, 1100, 30, false, false],
+  [300, 4200, 90, false, false],
+];
 
 // values: lookUniforms(look, 'a', 0, stand). Returns { streaks: { A, B, D }, refl: { A, B, D } (D.z: the
 // water's level), lights: [x, y, z, radius, strength, kind, waterLevel] * n (waterLevel -1e4: none),
@@ -132,7 +142,7 @@ export function placeLook(look, values, seed = 1) {
     }
   }
   const tr = rng(4049);
-  for (const [azT, rT, hT, seamT] of SHARED_TOWERS) {
+  for (const [azT, rT, hT, seamT, lostT] of SHARED_TOWERS) {
     const az = azT * DEG;
     const cx = ps.x + Math.cos(az) * rT, cz = ps.z + Math.sin(az) * rT;
     const n = 1 + Math.floor(tr() * 3);
@@ -141,9 +151,13 @@ export function placeLook(look, values, seed = 1) {
       const rr = main ? 0 : hT * (0.35 + 0.6 * tr()), aa = tr() * Math.PI * 2;
       const x = cx + Math.cos(aa) * rr, z = cz + Math.sin(aa) * rr;
       const g = ground(x, z);
-      const H = main ? hT * (0.85 + 0.3 * tr()) : hT * (0.12 + 0.3 * tr());
+      // (walk 3: beside the tallest the broken pieces at its foot stay small, not a second tower)
+      const H = main ? hT * (0.85 + 0.3 * tr()) : hT * (0.12 + 0.3 * tr()) * (lostT ? 0.3 : 1);
       const seamOn = main && seamT;
+      const d0 = gOut.dat.length;
       spireInto(gOut, tr, [x, Math.max(g[0], 0.2) - 0.06 * H - 0.5, z], H * 1.06, H * (0.15 + 0.07 * tr()), seamOn);
+      // (walk 3) a tower whose top is lost in the cloud: its rime share (aBud.z) carries 4 more (the shader's flag)
+      if (main && lostT) for (let k = d0 + 2; k < gOut.dat.length; k += 4) gOut.dat[k] += 4;
       budCount++;
       if (seamOn) { seams++; addLight([x, g[0] + 0.35 * H, z], 0.03, 0.4, 1); }
     }

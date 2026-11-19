@@ -23,7 +23,7 @@ import { placeLook } from './placements.js';
 import { growthGeometry } from './growths.js';
 import { ground } from './height.js';
 
-// (?prof=a,b: shading terms switched off for timing, scripts only: nodeck, norefl, nowall1, nowater, nounder, nofore, noopen, interior, nofar, reflexact, skymap, showdiff)
+// (?prof=a,b: shading terms switched off for timing, scripts only: nodeck, norefl, nowall1, nowater, nounder, nofore, noopen, interior, nofar, reflexact, skymap, showdiff, noscud, nolost)
 const PROF = new Set((typeof location !== 'undefined' ? new URLSearchParams(location.search).get('prof') || '' : '').split(','));
 
 export const WALKGRID = {
@@ -33,7 +33,8 @@ export const WALKGRID = {
   ORIGIN_STEP: 0.05,                 // the grid's origin moves on this lattice (m): about a frame's walk
   RIDGE_RELAY: 3,                    // the ridge mesh is re-laid when the eye is this far from its origin (m)
   ridgeR: [RIDGE_MESH.r0, RIDGE_MESH.r1],
-  towerCell: 1000, towerP: 0.2, towerFrom: 2600, towerReach: 7000, towerMove: 400,   // streamed towers
+  // streamed towers (walk 3: rarer and further, so they are barely there in the haze, never a skyline)
+  towerCell: 1000, towerP: 0.06, towerFrom: 3600, towerReach: 7000, towerMove: 400,
 };
 
 // the look's polar grid over the full ring, with a centre vertex; returns positions and, per band, the
