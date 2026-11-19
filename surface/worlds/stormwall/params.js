@@ -241,18 +241,20 @@ export const LOOKS = {
 //     the look's own sky is kept exactly.
 //   brk: a break in the deck: bearing (deg), half width [inner, outer] (deg), top [inner, outer] (deg of
 //     elevation), and the colour the sky takes low in it (tint, mixed by k)
+//   hideDeck: the deck is not worked out where the front stands whole in front of it (a front with no
+//     top: far, near); after's front has a top, so its deck is seen over it
 export const WALK_SKY = {
   far: {
     ends: { L: [52, 112, 48, 3.2], R: [52, 112, 48, 3.2], rise: 1.4, rag: 9, anvil: null },
     deck: { h: 2600, scale: 2400, thr: 0.18, soft: 0.22, patch: 0.35, col: [0.15, 0.172, 0.222], dark: 0.62, lit: [0.07, 0.075, 0.09, 115], relief: 0.9, fade: 1 / 26000 },
     brk: { az: 115, w: [28, 70], top: [3, 12], tint: [0.50, 0.55, 0.63], k: 0.35 },
-    clear: [50, 78],
+    clear: [50, 78], hideDeck: true,
   },
   near: {
     ends: { L: [62, 128, 50, 3.6], R: [62, 128, 50, 3.6], rise: 0.9, rag: 10, anvil: [16, 46] },
     deck: { h: 1700, scale: 900, thr: 0.05, soft: 0.25, patch: 0.3, col: [0.020, 0.021, 0.027], dark: 0.45, lit: [0.030, 0.032, 0.042, 176], relief: 1.6, fade: 1 / 16000 },
     brk: { az: 176, w: [30, 78], top: [1.5, 12], tint: [0.072, 0.082, 0.104], k: 1.0 },
-    clear: [50, 76],
+    clear: [50, 76], hideDeck: true,
   },
   after: {
     ends: { L: [42, 104, 38, 3.0], R: [200, 210, 200, 1], rise: 1.2, rag: 9, anvil: null, keepLook: 'R' },

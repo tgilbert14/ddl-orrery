@@ -731,7 +731,6 @@ export function createTslMaterials(values, tex, opts = {}) {
   // E: that side's [fade from, fade to, curve from, distance at the end] (radians, times D); g: how much
   // further off the front lies there (1 within the look's view, growing as the line curves away)
   const WS = opts.sky || null;
-  const FAR_E = PROF.has('farE') ? 0.05 : 0;
   const endOf = (rdxz) => {
     const phi = atan(dot(rdxz, U.uWallT), dot(rdxz, U.uWallN)).toVar();
     const eL = WS.ends.L, eR = WS.ends.R;
@@ -965,10 +964,10 @@ export function createTslMaterials(values, tex, opts = {}) {
     const hzL = exp(max(Y, 0.0).negate().div(U.uWallHaze.z)).mul(U.uWallHaze.y);
     const hz = float(1.0).sub(float(1.0).sub(hzD).mul(float(1.0).sub(hzL))).toVar();
     const out = mix(col, sky, hz).add(inner.mul(float(1.0).sub(hz.mul(0.6)))).toVar();
-    // (walk 2: not toward the front's ends, where a face seen nearly edge-on reaches that height along
-    // a wedge to the horizon; there it goes into the haze instead)
+    // (walk 2: a face leaning over the eye (near) not toward the front's ends, where seen nearly edge-on it
+    // reaches that height along a wedge to the horizon; there it goes into the haze instead)
     out.assign(mix(out, mix(U.uWallHigh, sky, 0.35), smoothstep(U.uWallTop.x, U.uWallTop.y, Yw).mul(mF)
-      .mul(WS ? float(1.0).sub(smoothstep(EN.E.x.sub(6 * DEG), EN.E.x.add(8 * DEG), abs(EN.phi))) : float(1.0))));
+      .mul(WS && WS.ends.anvil ? float(1.0).sub(smoothstep(EN.E.x.sub(6 * DEG), EN.E.x.add(8 * DEG), abs(EN.phi))) : float(1.0))));
     const half = U.uWallGeo.w;
     let a;
     if (WS) {
@@ -984,7 +983,9 @@ export function createTslMaterials(values, tex, opts = {}) {
       if (WS.ends.anvil) fe.mulAssign(float(1.0).sub(smoothstep(WS.ends.anvil[0] * DEG, WS.ends.anvil[1] * DEG, el.add(rag.mul(0.5)))));
       const lookA = smoothstep(half, half.mul(0.72), abs(Sw));
       const keep = WS.ends.keepLook === 'R' ? select(EN.phi.greaterThan(0.0), lookA, float(1.0)) : WS.ends.keepLook === 'L' ? select(EN.phi.greaterThan(0.0), float(1.0), lookA) : float(1.0);
-      a = keep.mul(w.w).mul(float(1.0).sub(fe)).toVar();
+      // (and where the face turns edge-on to the eye it thins out, so its high haze never meets the sky on a line)
+      const denW = dot(rd.xz, U.uWallN).add(rd.y.mul(U.uWallGeo.y));
+      a = keep.mul(w.w).mul(float(1.0).sub(fe)).mul(smoothstep(0.0, 0.12, denW)).toVar();
     } else {
       // (walk: seen from the side, where the face turns edge-on to the eye, it thins out over its last 7
       // degrees instead of ending on a line; the look test never looked that way)
@@ -1006,7 +1007,8 @@ export function createTslMaterials(values, tex, opts = {}) {
     const el = atan(rd.y, length(rd.xz)).toVar();
     const az = atan(rd.z, rd.x);
     const h = smoothstep(Math.cos(K.w[1] * DEG), Math.cos(K.w[0] * DEG), dot(hz, vec2(Math.cos(K.az * DEG), Math.sin(K.az * DEG)))).toVar();
-    const ragT = tnoise(vec2(az.mul(6.0), 13.7)).mul(0.6).add(tnoise(vec2(az.mul(19.0), 2.1)).mul(0.25)).mul(K.top[1] * 0.5 * DEG);
+    const ragT = float(0.0).toVar();
+    If(h.greaterThan(0.0), () => { ragT.assign(tnoise(vec2(az.mul(6.0), 13.7)).mul(0.6).add(tnoise(vec2(az.mul(19.0), 2.1)).mul(0.25)).mul(K.top[1] * 0.5 * DEG)); });
     return { h, el, ragT, v: float(1.0).sub(smoothstep(K.top[0] * DEG, K.top[1] * DEG, el.add(ragT))) };
   };
   const deckOf = (rd, sky, detail, br) => {
@@ -1014,11 +1016,19 @@ export function createTslMaterials(values, tex, opts = {}) {
     const out = vec4(sky, 0.0).toVar();
     const m = float(1.0).sub(smoothstep(Math.cos(WS.clear[1] * DEG), Math.cos(WS.clear[0] * DEG), dot(rd, vec3(...V0)))).toVar();
     if (PROF.has('nodeck')) m.assign(0.0);
+    // (nor where the front stands whole in front of it, short of its fade: there it is hidden, and the
+    // front's haze takes the sky as the look had it)
+    if (WS.hideDeck) {
+      const EN = endOf(rd.xz);
+      const front = dot(rd.xz, U.uWallN).add(rd.y.mul(U.uWallGeo.y)).greaterThan(0.0);
+      m.mulAssign(select(front, smoothstep(EN.E.x.sub(16 * DEG), EN.E.x.sub(5 * DEG), abs(EN.phi)), float(1.0)));
+    }
     If(m.greaterThan(0.0), () => {
       const y = max(rd.y, 0.012);
       const dist = float(K.h).div(y).toVar();
       const p = rd.xz.mul(dist).div(K.scale).toVar();
-      const wq = vec2(tnoise(p.div(2.7).add(vec2(3.1, 7.7))), tnoise(p.div(2.7).add(vec2(-5.3, 1.9)))).toVar();
+      const broad0 = tnoise(p.div(6.0).add(vec2(11.0, 4.0))).toVar();
+      const wq = vec2(tnoise(p.div(2.7).add(vec2(3.1, 7.7))), broad0).toVar();
       const q = p.add(wq.mul(0.9)).toVar();
       const d1 = texture(domes, q.div(DOME.cells)).level(0).xyz.toVar();
       const nn = d1.x.sub(0.32).div(0.68).mul(0.65).toVar();
@@ -1030,7 +1040,7 @@ export function createTslMaterials(values, tex, opts = {}) {
         nn.addAssign(d2.x.sub(0.32).div(0.68).mul(0.35));
         sl.addAssign(vec2(d2.y.mul(c2).add(d2.z.mul(s2)), d2.z.mul(c2).sub(d2.y.mul(s2))).mul(0.5));
       } else nn.addAssign(0.15);
-      const broad = tnoise(p.div(6.0).add(vec2(11.0, 4.0))).mul(K.patch).toVar();
+      const broad = broad0.mul(K.patch).toVar();
       const nv = nn.add(broad).toVar();
       // (its cover: a soft edge, broken; in a break it opens from below, its edge cut by the cells)
       const brk = br.h.mul(float(1.0).sub(smoothstep(WS.brk.top[0] * DEG, WS.brk.top[1] * DEG, br.el.add(br.ragT).sub(nv.sub(0.5).mul(WS.brk.top[1] * 0.6 * DEG)))));
@@ -1108,7 +1118,8 @@ export function createTslMaterials(values, tex, opts = {}) {
   // (walk 2) the sky the water mirrors, baked once per time into a map of the upper hemisphere (azimuth
   // across, the square root of elevation up, so the horizon has the most texels; the sky does not change
   // with the eye's place or with time). The water reads it for rays outside the cone about the default
-  // view; within it (all the look ever showed) it runs the sky's own function as before
+  // view and away from the standing point; there (all the look ever showed) it runs the sky's own
+  // function as before
   const REFL = [2048, 512];
   const reflRT = WS ? new THREE.RenderTarget(REFL[0], REFL[1], { type: THREE.HalfFloatType, depthBuffer: false }) : null;
   let reflBake = null;
@@ -1296,7 +1307,11 @@ export function createTslMaterials(values, tex, opts = {}) {
         // as its drifted joint: past that the ice is a plain floe, whose slope has the closed form. The
         // look took the differences there too (three times the ground per pixel) for the same slope
         ? max(hq.mul(ICE.ridgeH[1] - ICE.ridgeH[0]).add(ICE.ridgeH[0]).mul(ridgeGrow(xz)).mul(ridgeClear(xz)).mul(ICE.ridgeW).add(0.9), float(1.0).sub(ridgeClear(xz)).mul(ICE.joint).add(0.3).add(rw))
-        : hq.mul(ICE.ridgeH[1] - ICE.ridgeH[0]).add(ICE.ridgeH[0]).mul(ridgeGrow(xz)).mul(ICE.ridgeW).add(0.9), float(ICE.raft[1] + 4.8))));
+        : hq.mul(ICE.ridgeH[1] - ICE.ridgeH[0]).add(ICE.ridgeH[0]).mul(ridgeGrow(xz)).mul(ICE.ridgeW).add(0.9),
+      // (walk 2) a rafted edge's shape lies between the overridden plate's edge (at most raft[1] m back on its
+      // own side) and 4.5 m onto the plate that rides over: past those it is a plain floe. The look took the
+      // differences 8 m out on both sides
+      WALK ? select(select(hq.lessThan(0.5), d.negate(), d).lessThan(0.0), float(ICE.raft[1] + 0.3), float(4.5 + 0.3)) : float(ICE.raft[1] + 4.8))));
     const interior = (PROF.has('interior') ? and(u.greaterThan(-1.0), g.y.greaterThan(-100.0)) : and(u.greaterThan(zone.add(e).add(rw)), g.y.greaterThan(-100.0))).toVar();
     const grad0 = vec2(0.0).toVar();
     // the hummocks' slope in closed form (the differences below leave them out)
@@ -1327,12 +1342,12 @@ export function createTslMaterials(values, tex, opts = {}) {
       const tilt = vec2(hash2(ax.add(int(7)), ay.add(int(19))), hash2(ax.sub(int(3)), ay.sub(int(41)))).mul(2.0).sub(1.0).mul(ICE.tilt).mul(step(0.12, g.x));
       grad0.assign(tilt.add(gMicro));
     });
-    // (walk 2) far off, where a pixel spans more than FAR_E m of ground, the same: the differences there
-    // were taken a pixel apart anyway
-    const gFar = (WALK && !strip && FAR_E > 0) ? slopeOf(g.x.sub(G0.f).sub(m0.x.mul(ICE.microA[0]).add(m1.x.mul(ICE.microA[1])).mul(thick))).toVar() : null;
     let IFw = IFc;
     if (WALK && !strip) IFw = IFw.ElseIf(onHum, () => { grad0.assign(gHum.add(gMicro)); });
-    if (WALK && !strip && FAR_E > 0) IFw = IFw.ElseIf(e.greaterThan(FAR_E), () => { grad0.assign(gFar.add(gMicro)); });
+    // (walk 2) far off, where a pixel spans more than 5 cm of ground, the slope from the pixel quad too: the
+    // differences there were taken most of a pixel apart anyway
+    const gFar = (WALK && !strip && !PROF.has('nofar')) ? slopeOf(g.x.sub(G0.f).sub(m0.x.mul(ICE.microA[0]).add(m1.x.mul(ICE.microA[1])).mul(thick))).toVar() : null;
+    if (gFar) IFw = IFw.ElseIf(e.greaterThan(0.05), () => { grad0.assign(gFar.add(gMicro)); });
     IFw.Else(strip ? () => { grad0.assign(gq.add(gMicro)); } : () => {
       const oC = oW;
       const h0 = g.x.sub(G0.f).sub(m0.x.mul(ICE.microA[0]).add(m1.x.mul(ICE.microA[1])).mul(thick));
@@ -1701,7 +1716,9 @@ export function createTslMaterials(values, tex, opts = {}) {
       if (PROF.has('norefl')) refl.assign(skyBase(normalize(R)));
       else if (WS && !PROF.has('reflexact')) {
         const Rn = normalize(R).toVar();
-        const kc = outCone(Rn).toVar();
+        // (and wherever the eye is, once it is 30 to 60 m from the standing point: the look's own water was
+        // only ever seen from there, and the mirror of the sky's function costs 1.5 ms at the ice edge)
+        const kc = max(outCone(Rn), smoothstep(30.0, 60.0, length(cameraPosition.xz.sub(vec2(POSES.stand.x, POSES.stand.z))))).toVar();
         If(kc.greaterThan(0.999), () => { refl.assign(reflMapped(Rn)); })
           .Else(() => { refl.assign(mix(skyColor(Rn, 1), reflMapped(Rn), kc)); });
       } else refl.assign(skyColor(normalize(R), 1));
@@ -1769,6 +1786,7 @@ export function createTslMaterials(values, tex, opts = {}) {
 
     const fog = fogAmount(rd, dist).toVar();
     outc.assign(airOver(outc, fc, fog, P, rd, dist));
+    if (PROF.has('showdiff')) return vec4(select(interior, float(0.0), float(1.0)), select(onHum ?? interior, float(0.6), float(0.0)), kind.div(4.0), 1.0);
     return vec4(finish(outc), 1.0);
   })();
   return groundMat;
