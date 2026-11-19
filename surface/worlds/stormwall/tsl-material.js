@@ -1094,25 +1094,38 @@ export function createTslMaterials(values, tex, opts = {}) {
       : mix(sky0, vec3(...WS.brk.tint), br.h.mul(float(1.0).sub(smoothstep(0.0, WS.brk.top[1] * DEG, br.el))).mul(WS.brk.k))).toVar();
     const dk = deckOf(rd, sky, detail, br);
     const skyD = mix(sky, dk.xyz, dk.w).toVar();
-    // (walk 3, near) the deck's lower edge in the break is not a line: ragged scud hangs under it, denser
-    // toward the deck, and grey shafts of snow hang from it to different depths, some to the horizon
-    // (only low in the break: above 1.8 times the shafts' top (its most) neither reaches)
-    if (V && !PROF.has('noscud')) If(and(br.h.greaterThan(0.001), br.el.lessThan(WS.brk.top[1] * 0.62 * 1.8 * DEG)), () => {
+    // (walk 3, near; walk 4 rebuilt) below the deck behind the visitor the sky is not one smooth gradient: the
+    // light low on the horizon is uneven along it; grey shafts of snow hang from the deck, leaning and bending a
+    // little as they fall, of uneven width and depth, some to the ice; ragged scud hangs under the deck's base.
+    // All of it in the band below the deck whether the break is open or closed (walk 3's shafts and scud were
+    // squeezed into its open height, a degree or two where it is closed), all of it soft (no stripes)
+    // (its own window along the horizon, wider than the break's: [bearing, half width inner, outer])
+    const hzB = rd.xz.div(max(length(rd.xz), 1e-4));
+    const hB = V ? smoothstep(Math.cos(V.win[2] * DEG), Math.cos(V.win[1] * DEG), dot(hzB, vec2(Math.cos(V.win[0] * DEG), Math.sin(V.win[0] * DEG)))).toVar() : null;
+    if (V && !PROF.has('noscud')) If(and(hB.greaterThan(0.001), br.el.lessThan(V.band[1] * DEG)), () => {
       const elD = br.el.div(DEG).toVar();
-      const topE = br.topK.mul(WS.brk.top[1] * 0.62).toVar();
       const a = br.azr;
-      const n = tnoise(vec2(a.mul(13.0), elD.mul(0.75))).mul(0.65).add(tnoise(vec2(a.mul(38.0).add(3.0), elD.mul(2.4))).mul(0.3)).toVar();
-      const band = smoothstep(topE.mul(0.2), topE.mul(0.65), elD).mul(float(1.0).sub(smoothstep(topE.mul(1.2), topE.mul(1.6), elD)));
-      const scud = smoothstep(-0.05, 0.6, n.add(elD.div(max(topE, 0.3)).sub(0.8))).mul(band).mul(br.h).toVar();
-      const sh = smoothstep(-0.1, 0.45, tnoise(vec2(a.mul(8.0), 5.5))).toVar();
-      const reach = tnoise(vec2(a.mul(4.0), 9.1)).mul(0.5).add(0.5);
-      const bot = topE.mul(float(0.95).sub(reach.mul(1.1))).toVar();
-      const shaft = sh.mul(smoothstep(bot.sub(0.6), bot.add(1.6), elD)).mul(float(1.0).sub(smoothstep(topE.mul(1.3), topE.mul(1.8), elD)))
-        .mul(tnoise(vec2(a.mul(240.0), elD.mul(0.35).add(1.0))).mul(0.35).add(0.65)).mul(br.h).toVar();
-      const dc = vec3(...WS.deck.col);
-      // (a shaft is a grey veil: darker than the open break, paler than the deck where the break is closed)
-      skyD.assign(mix(skyD, vec3(...WS.brk.tint).mul(V.shaft[1]), shaft.mul(V.shaft[0])));
-      skyD.assign(mix(skyD, mix(dc.mul(1.6), sky, 0.25), scud.mul(V.scud)));
+      // (the light low on the horizon: brighter in stretches, where it leaks under the deck)
+      const glow = tnoise(vec2(a.mul(2.6), 3.3)).mul(0.6).add(tnoise(vec2(a.mul(7.9), 8.8)).mul(0.35));
+      const gl = smoothstep(-0.25, 0.75, glow).mul(float(1.0).sub(smoothstep(0.2, V.glow[1], elD))).mul(hB).toVar();
+      skyD.assign(mix(skyD, vec3(...WS.brk.tint).mul(V.glow[0]), gl.mul(0.6)));
+      // (the shafts: a coordinate along the horizon that leans with height and wanders, so they lean and bend)
+      const s = a.add(elD.mul(V.lean * DEG)).add(tnoise(vec2(elD.mul(0.12), a.mul(3.0).add(4.0))).mul(0.02)).toVar();
+      const sw = tnoise(vec2(s.mul(7.0), 4.4)).mul(0.6).add(tnoise(vec2(s.mul(17.0), 1.7)).mul(0.4));
+      const shf = smoothstep(-0.2, 0.4, sw).toVar();
+      // (each hangs to its own depth: some reach the ice, some end in the air, soft at the end)
+      const bot = tnoise(vec2(s.mul(4.5), 9.1)).mul(0.5).add(0.5).mul(V.depth[1] - V.depth[0]).add(V.depth[0]).toVar();
+      const vert = smoothstep(bot.sub(0.6), bot.add(1.6), elD).mul(float(1.0).sub(smoothstep(V.band[0] * 0.64, V.band[0] * 1.05, elD)));
+      // (inside a shaft the snow is uneven: slow, broad variations, not streaks)
+      const tex = tnoise(vec2(s.mul(55.0), elD.mul(0.09).add(2.0))).mul(0.25).add(tnoise(vec2(s.mul(17.0), elD.mul(0.3).add(6.0))).mul(0.25)).add(0.75);
+      const shaft = shf.mul(vert).mul(tex).mul(hB).toVar();
+      // (it grows out of the deck: its grey goes over into the deck's own colour as it rises, paler below)
+      const shC = mix(vec3(...V.shaftCol), vec3(...WS.deck.col).mul(1.4), smoothstep(2.0, V.band[0] * 0.85, elD));
+      skyD.assign(mix(skyD, shC, shaft.mul(V.shaft[0])));
+      // (the scud: ragged fragments under the deck's base, a band whose lower edge is torn)
+      const nS = tnoise(vec2(a.mul(16.0).add(elD.mul(0.03)), elD.mul(0.55))).mul(0.6).add(tnoise(vec2(a.mul(41.0), elD.mul(1.6).add(3.0))).mul(0.35));
+      const scud = smoothstep(0.05, 0.75, nS.add(elD.sub(V.scudAt).mul(0.07))).mul(smoothstep(V.scudAt - 3.5, V.scudAt, elD)).mul(float(1.0).sub(smoothstep(V.band[0] * 0.8, V.band[1], elD))).mul(hB).toVar();
+      skyD.assign(mix(skyD, vec3(...WS.deck.col).mul(1.1), scud.mul(V.scud)));
     });
     // (the wall's function only where it can be seen: not where the ray never meets its face, nor past
     // the end of its fade allowing for the most its outline can reach, unless it goes on overhead)
@@ -2057,9 +2070,18 @@ export function createTslMaterials(values, tex, opts = {}) {
         If(lostT.greaterThan(0.5), () => {
           const elT = P.y.sub(cameraPosition.y).div(max(length(toP.xz), 1.0)).toVar();
           const rag = vnoise(vec2(bud.x.mul(3.0), P.y.div(31.0))).mul(0.55).add(vnoise(vec2(bud.x.mul(9.0).add(4.0), P.y.div(9.0))).mul(0.25)).toVar();
-          const scud = smoothstep(0.15, 0.7, vnoise(vec2(bud.x.mul(1.3).add(P.y.div(140.0)), P.y.div(13.0).add(7.0)))).mul(0.6);
+          // (walk 4: the scud across it is the sky's own, by the view's bearing and elevation and at the sky's
+          // scale (tsl skyColor's nS), so its patches pass in front of the tower in line with the scud beside it;
+          // read up the tower's height every 13 m it drew fine horizontal stripes)
+          const Kz = WS.brk.az * DEG, hzT = rd.xz.div(max(length(rd.xz), 1e-4));
+          const aT = atan(dot(hzT, vec2(-Math.sin(Kz), Math.cos(Kz))), dot(hzT, vec2(Math.cos(Kz), Math.sin(Kz))));
+          const eT = atan(rd.y, length(rd.xz)).div(DEG).toVar();
+          const nT = tnoise(vec2(aT.mul(16.0).add(eT.mul(0.03)), eT.mul(0.55))).mul(0.6).add(tnoise(vec2(aT.mul(41.0), eT.mul(1.6).add(3.0))).mul(0.35));
+          const scud = smoothstep(0.1, 0.7, nT).mul(0.6);
           const t0 = Math.tan(WS.lost[0] * DEG), t1 = Math.tan(WS.lost[1] * DEG);
-          const lost = clamp(smoothstep(t0, t1, elT.add(rag.mul(t1 - t0).mul(0.6))).add(scud.mul(smoothstep(t0 * 0.6, t0, elT))), 0.0, 1.0);
+          // (and all of it is gone by nine tenths of the top of its fade, whatever the rag: its own top, a level
+          // edge, showed inside the fade)
+          const lost = clamp(smoothstep(t0, t1, elT.add(rag.mul(t1 - t0).mul(0.6))).add(scud.mul(smoothstep(t0 * 0.6, t0, elT))).add(smoothstep(t1 * 0.75, t1 * 0.92, elT)), 0.0, 1.0);
           col.assign(mix(col, reflMapped(rd), lost));
         });
       }

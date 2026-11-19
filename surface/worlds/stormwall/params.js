@@ -268,9 +268,13 @@ export const WALK_SKY = {
     deck: { h: 1700, scale: 900, thr: 0.05, soft: 0.25, patch: 0.3, col: [0.020, 0.021, 0.027], dark: 0.45, lit: [0.030, 0.032, 0.042, 176], relief: 1.6, fade: 1 / 16000 },
     brk: { az: 176, w: [30, 78], top: [1.5, 12], tint: [0.072, 0.082, 0.104], k: 1.0,
       // (walk 3) the break varies along the horizon: open and brighter about hot [bearing, width], nearly
-      // closed elsewhere (bright: its tint's strength [closed, open]); scud under the deck's edge (strength)
-      // and shafts of snow hanging from it ([strength, their grey as a share of the tint])
-      vary: { hot: [146, 26], bright: [0.55, 1.35], scud: 0.8, shaft: [0.7, 0.8] } },
+      // closed elsewhere (bright: its tint's strength [closed, open]). (walk 4) Below the deck, in the band
+      // [shafts' top, all of it] (deg of elevation): the light low on the horizon uneven along it [its strength
+      // as a share of the tint, up to (deg)]; win: where along the horizon [bearing, half width inner, outer] (deg); shafts of snow (shaft: [strength], shaftCol, lean: deg along the
+      // horizon per deg of height, depth: where they end [lowest, highest] (deg; under 0 they reach the ice));
+      // scud (strength, scudAt: the deck's base about which it hangs, deg)
+      vary: { hot: [146, 26], bright: [0.55, 1.35], win: [190, 70, 105], band: [11, 13], glow: [1.9, 4.0], shaft: [0.92], shaftCol: [0.058, 0.063, 0.076],
+        lean: 0.22, depth: [-3.0, 3.5], scud: 0.7, scudAt: 4.5 } },
     clear: [50, 76], hideDeck: true,
     lost: [4, 9.5],
   },
