@@ -1532,7 +1532,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     // textures, read flat, drew vertical teeth down a face, and whole faces bare read as dark windows)
     if (WALK) If(humK.greaterThan(0.0), () => {
       const nF = tnoise(vec2(dot(xz, tan).div(0.9), P.y.div(0.55)).add(vec2(5.0, 1.0))).mul(0.55).add(tnoise(vec2(dot(xz, tan).div(0.35), P.y.div(0.25)).add(vec2(2.0, 7.0))).mul(0.45));
-      const cover = float(1.0).sub(smoothstep(1.0, 1.9, slope));
+      const cover = float(1.0).sub(smoothstep(1.15, 2.0, slope));
       snowA.assign(mix(snowA, cover.sub(0.5).mul(1.6).add(0.5).add(nF.mul(0.95)), humK));
     });
     const snowW = max(fwidth(snowA).mul(0.75), 0.06).toVar();
