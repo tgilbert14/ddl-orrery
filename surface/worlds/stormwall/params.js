@@ -90,20 +90,30 @@ export const G = {
   edge: { f1: 1 / 1.1, a1: 0.006, c1: 1.1, a2: 0.0035, f3: 1 / 3.3, a3: 0.009 },
   microF: [1 / 7.5, 1 / 2.1], microA: [0.07, 0.022], // relief on a tread; pools lie in its low places
   ledge: { x: -18, z: 0, r: 11, h: 3.2, edge: 0.35, warpF: 1 / 6, warpA: 2.4 },
-  // (walk 2, reshaped in walk 3) the walk's hummock in place of the ledge (the look test keeps the ledge): a
-  // grounded mass of old pressure ice. Its highest hump stands about (x, z), H m high, a rounded peak (top: the
-  // radius of its rounding; the outline's warp fades out toward the middle, so no plateau), its flank w m
-  // wide (w[0] on the lee, up to w[1] on the windward side, where the drift ramps it; wander: how much the
-  // width wanders round it). Its outline is warped (warpF, warpA) and its surface lumpy (lump [m, cell m, m,
-  // cell m]). It is long along axis (deg; stretch: the scale along and across): the crest runs on as a
-  // broken ridge line of lower humps [along m, across m, height m, width share], joined by drift. faces:
-  // broken faces of blue ice low on its flank (walk 3: one, on the north-east) [bearing from its centre (deg) of the plane that
-  // cuts it, the brink's height (share of H), the drop (share of the brink's height), its half length (m)]:
-  // a steep drop cliffW m across, a drift apron (apronW m) below it, drifted over in places along its length
-  // (brink: how rounded a face's brink is, m)
-  hummock: { x: -18, z: 0, H: 3.05, top: 0.35, w: [6.4, 12], wander: 1.1, warpF: 1 / 7, warpA: 1.6, lump: [0.07, 2.6, 0.3, 5.5], brink: 0.45,
-    axis: 20, stretch: [1.2, 1.12], humps: [[5.8, -0.9, 2.3, 0.75], [-8.8, -1.3, 1.85, 0.75]],
-    faces: [[-12, 0.3, 0.72, 2.6]], cliffW: 0.6, apronW: 3.2 },
+  // (walk 2; walk 4 rebuilt) the walk's hummock in place of the ledge (the look test keeps the ledge): a grounded
+  // pressure hummock about (x, z). Its own frame: a along the wind (ICE.windDeg, + downwind, the lee), b across.
+  // drift: the snow over it, a mound H m high whose crest lies a0 m along, falling over Lw m to windward (short,
+  // steep) and Ll m to the lee (a long drifted tail: the way up), Wb m to each side, warped (warpF, warpA).
+  // tails: drift tails downwind of the pile [b, a from, length, height, half width] (m).
+  // slabs: rafted, tilted slabs and blocks of old ice pushed up through it [a, b, turn (deg, from the wind),
+  // half length, half width, height at its middle, rise along, rise across (m over m), the face's slope (m over
+  // m)]: a top plane over a rectangle warped by one shared noise (edge: amplitude, cell m), falling away past its
+  // outline at the face's slope (never plumb: a face a metre high spans several mesh cells where it is seen
+  // from), its brink rounded over brink m, joined to the drift by a smooth maximum k m wide; the drift buries
+  // most of each. lump: the drift's own lumps [m, cell m]. Its bound: everything is 0 beyond R m from (x, z).
+  hummock: { x: -18, z: 0, R: 13, k: 0.45, edge: [0.45, 1.6], brink: 0.15, corner: 0.2, lump: [0.07, 2.4],
+    drift: { H: 2.45, a0: -0.4, Lw: 5.2, Ll: 12, Wb: 6.4, warpF: 1 / 6, warpA: 0.8 },
+    tails: [[-2.6, 1.5, 9.5, 0.75, 1.6], [2.3, 1.0, 7.0, 0.55, 1.4]],
+    slabs: [
+      [-1.0, 0.5, 25, 2.2, 1.5, 2.62, 0.09, -0.08, 1.05],       // the summit: a broad slab tilted a little (the ledge start)
+      [-2.9, 3.0, -35, 2.0, 1.0, 2.0, 0.05, 0.62, 1.7],        // up on edge to windward: its edge on the skyline from the stand
+      [-2.8, -2.1, 60, 1.8, 1.1, 2.0, -0.42, 0.3, 1.35],
+      [-4.4, 0.9, 10, 1.7, 1.1, 1.35, 0.5, 0.05, 1.0],         // rafted, rising toward the pile
+      [-0.6, -3.6, -20, 2.0, 1.1, 1.75, 0.2, 0.45, 1.15],
+      [-2.2, 4.8, 15, 1.4, 0.9, 1.45, 0.15, 0.55, 1.5],        // leaning out at the windward end
+      [-5.6, -2.4, 70, 1.2, 0.9, 0.6, 0.35, 0.3, 0.95],         // rubble at the windward foot, mostly buried
+      [-5.7, 3.4, 30, 1.0, 0.8, 0.55, 0.05, 0.5, 0.95],
+    ] },
   crackDeg: 64,         // the bedding: cracks run along this heading
   crack1: { along: 22, across: 6.5, seed: 0.37, warp: 4, warpL: 9, bend: 9, bendL: 41 },   // long major cracks (bend: a slow meander, m over m)
   crack2: { along: 6.0, across: 2.3, seed: 11.3, warp: 0.8, warpL: 4, bend: 2.2, bendL: 13 },  // short minor ones

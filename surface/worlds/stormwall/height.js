@@ -68,60 +68,46 @@ export function ledge(x, z) {
 // (walk 2) which of the two the ground carries: the look test's ledge (default) or the walk's hummock.
 // Set by the walk's world.js before anything samples the ground; the look test never sets it
 export const HUMMOCK_ON = { on: false };
-// the walk's hummock (G.hummock): a mound of old pressure ice (0 off it). Same maths, same order, in
-// tsl-material.js hummock()
+// the walk's hummock (G.hummock): a pressure hummock (0 off it). Same maths, same order, in tsl-material.js
+// hummock(). (walk 4) A drift mound long on its lee, drift tails, and tilted slabs pushed up through the drift
 const WDX = Math.cos(ICE.windDeg * DEG), WDZ = Math.sin(ICE.windDeg * DEG);
-// (walk 3) one lobe: a rounded peak (no plateau) whose flank falls over W m. wp: the outline's warp, the same
-// for every lobe at a point (taken once)
-function humLobe(M, x, z, cx, cz, H, ws, wp) {
-  const dx = x - cx, dz = z - cz;
-  const ca = Math.cos(M.axis * DEG), sa = Math.sin(M.axis * DEG);
-  const a = dx * ca + dz * sa, b = dz * ca - dx * sa;
-  const r = Math.hypot(a * M.stretch[0], b * M.stretch[1]);
-  const rr = Math.hypot(dx, dz);
-  const ux = dx / Math.max(rr, 1e-3), uz = dz / Math.max(rr, 1e-3);
-  // (the warp ragged the outline but, at full strength at the middle, cut a flat top: it fades in over 4 m)
-  const d = r + wp * sstep(0, 4, r);
-  // the flank's width round it: wider (a drift ramp) on the windward side
-  const wv = -(ux * WDX + uz * WDZ);
-  const W = (M.w[0] + (M.w[1] - M.w[0]) * sstep(0.15, 0.95, wv) + M.wander * vnoise(ux * 1.7 + 3.3, uz * 1.7 - 6.1)) * ws;
-  const Rb = M.top + W;
-  return [H * sstep(Rb, M.top, d), d, W, Rb];
+// a smooth maximum whose rounding fades out where either is near 0 (smax(0, 0) would lift the plain ice by k / 4)
+function humMax(a, b, k) {
+  const q = Math.max(k - Math.abs(a - b), 0) / k;
+  return Math.max(a, b) + q * q * k * 0.25 * sstep(0, k, Math.min(a, b));
 }
-// (walk 3) where a smoothstep reaches y (0..1): its inverse, for the distance at which a lobe's flank is
-// at a share of its height
-export const sstepInv = (y) => 0.5 - Math.sin(Math.asin(1 - 2 * y) / 3);
 export function hummock(x, z) {
-  const M = G.hummock;
-  const ca = Math.cos(M.axis * DEG), sa = Math.sin(M.axis * DEG);
-  const wp = M.warpA * vnoise(x * M.warpF + 4.1, z * M.warpF - 2.7) + M.warpA * 0.35 * vnoise(x * M.warpF * 3.3 - 8.2, z * M.warpF * 3.3 + 1.9);
-  // the highest hump, about (x, z)
-  let [h, , W] = humLobe(M, x, z, M.x, M.z, M.H, 1, wp);
-  // broken faces low on its flank: the mound cut by a plane (its line wandering), a short steep drop below
-  // the brink and a drift apron at its foot; each dies out along its length and is drifted over in places,
-  // so what shows is a few ragged spalls
-  for (let i = 0; i < M.faces.length; i++) {
-    const [bd, at, fh, len] = M.faces[i];
-    const bx = Math.cos(bd * DEG), bz = Math.sin(bd * DEG);
-    const sc = (x - M.x) * bx + (z - M.z) * bz, sl = (z - M.z) * bx - (x - M.x) * bz;
-    const sv = sc + 0.6 * vnoise(sl / 2.6 + i * 7.0, 4.4) + 0.12 * vnoise(sl / 0.9 + i * 3.0, 8.8);
-    const hb = M.H * at, ha = hb * (1 - fh);
-    const Rs = M.top + W * (1 - sstepInv(at));
-    const apron = ha * sstep(Rs + M.cliffW + M.apronW, Rs + M.cliffW, sv);
-    const cliff = ha + (hb - ha) * sstep(Rs + M.cliffW, Rs, sv) + 3 * M.H * sstep(Rs, Rs - 2, sv);
-    const fl = sstep(len, len * 0.45, Math.abs(sl + 0.8 * vnoise(sc / 2.1 + i, 1.3))) * sstep(-0.45, 0.1, vnoise(sl / 1.5 + i * 5.3, 2.7));
-    const b = h + (Math.max(apron, cliff) - h) * fl, k = M.brink;
-    // (the brink's rounding only where the face is: where it fades out it drew grooves over the top)
-    const q = Math.max(k - Math.abs(h - b), 0) / k * sstep(0.3, 0.8, fl);
-    h = Math.min(h, b) - q * q * k * 0.25 * sstep(0, 0.3, h);
+  const M = G.hummock, D = M.drift;
+  const dx = x - M.x, dz = z - M.z;
+  if (dx * dx + dz * dz > M.R * M.R) return 0;
+  // its own frame: a along the wind (+ to the lee), b across
+  const a = dx * WDX + dz * WDZ, b = dz * WDX - dx * WDZ;
+  // the drift: a mound whose crest lies a0 along, short to windward, a long tail to the lee
+  const ad = a - D.a0;
+  const La = ad > 0 ? D.Ll : D.Lw;
+  const dd = Math.hypot(ad / La, b / D.Wb) + D.warpA / D.Wb * vnoise(x * D.warpF + 2.3, z * D.warpF - 5.1);
+  let h = D.H * (1 - sstep(0, 1, dd));
+  // drift tails downwind of the pile
+  for (const [bt, af, len, Ht, hw] of M.tails) {
+    const t = (a - af) / len, c = Math.abs(b - bt) / hw;
+    h = humMax(h, Ht * sstep(-0.1, 0.25, t) * (1 - sstep(0.3, 1, t)) * (1 - sstep(0, 1, c)), M.k);
   }
-  // the lower humps along the crest, joined to it by drift (a smooth maximum): a broken ridge line
-  for (const [al, ac, Hh, ws] of M.humps) {
-    const h2 = humLobe(M, x, z, M.x + al * ca - ac * sa, M.z + al * sa + ac * ca, Hh, ws, wp)[0];
-    const k = 1.2, q = Math.max(k - Math.abs(h - h2), 0) / k; const m = Math.max(h, h2); h = m + q * q * k * 0.25 * sstep(0, 0.6, m);
+  // the slabs: one shared warp of their outlines
+  const eu = M.edge[0] * vnoise(x / M.edge[1] + 7.7, z / M.edge[1] - 3.3);
+  const ev = M.edge[0] * vnoise(x / M.edge[1] - 1.9, z / M.edge[1] + 8.1);
+  for (const [sa, sb, rot, Lu, Lv, h0, su, sv, fs] of M.slabs) {
+    const cr = Math.cos(rot * DEG), sr = Math.sin(rot * DEG);
+    const ra = a - sa, rb = b - sb;
+    const u = ra * cr + rb * sr + eu, v = rb * cr - ra * sr + ev;
+    // (q: m inside its outline, a rectangle with rounded corners, < 0 outside; past it the face falls away at fs,
+    // its brink rounded)
+    const du = Math.abs(u) - Lu + M.corner, dv = Math.abs(v) - Lv + M.corner;
+    const q = M.corner - Math.hypot(Math.max(du, 0), Math.max(dv, 0)) - Math.min(Math.max(du, dv), 0);
+    const sh = h0 + su * u + sv * v - fs * 0.5 * (Math.sqrt(q * q + M.brink * M.brink) - q);
+    h = humMax(h, sh, M.k);
   }
-  // lumps of old ice under the snow
-  h += (M.lump[0] * vnoise(x / M.lump[1] + 1.7, z / M.lump[1] - 9.3) + M.lump[2] * vnoise(x / M.lump[3] - 4.4, z / M.lump[3] + 2.6)) * sstep(0.02, 0.6, h);
+  // lumps in the drift
+  h += M.lump[0] * vnoise(x / M.lump[1] + 1.7, z / M.lump[1] - 9.3) * sstep(0.02, 0.6, h);
   return Math.max(h, 0);
 }
 

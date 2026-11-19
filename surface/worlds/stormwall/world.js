@@ -74,8 +74,9 @@ export const params = {
 //          (160 m out; loose floes and open water beyond, the far berg ahead-right)
 export const STARTS = {
   stand: { x: POSES.stand.x, z: POSES.stand.z, headingDeg: 0 },
-  // (walk 3) on its highest point, the top of its highest hump (work/walk3/hum.mjs: 3.0 m over the ice under it)
-  ledge: { x: P.G.hummock.x + 0.1, z: P.G.hummock.z - 0.6, headingDeg: 0 },
+  // (walk 4) on its summit slab, the highest place one can stand (it slopes 4 degrees; 2.8 m over the ice under
+  // it, 3.11 m above the sea; a slab's raised edge to windward stands 0.07 m higher, at its face)
+  ledge: { x: P.G.hummock.x + 0.8, z: P.G.hummock.z - 0.05, headingDeg: 0 },
   edge: { x: Math.cos(24 * DEG) * 160, z: Math.sin(24 * DEG) * 160, headingDeg: 24 },
 };
 export function starts() {
