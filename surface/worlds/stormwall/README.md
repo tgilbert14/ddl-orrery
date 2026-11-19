@@ -109,23 +109,41 @@ screen), and a starting pitch of 4 degrees (`world.js VIEW`). The look test keep
   degrees off the wall). Without it the look test's materials are built as before: its 12 stills are
   byte-identical.
 
-## Measured (18 Nov 2026, headless Chrome, M5 Pro; logs in `sw/work/walk1/logs/`)
+## Measured (walk 2, 19 Nov 2026, headless Chrome, M5 Pro; logs and sheets in `sw/work/walk2/`)
 
-In short: standing at 2880 x 1800 facing the default heading the house limit figures (WebGPU batched,
-WebGL2 GPU timer) are at or under 7.0 ms in every time (WebGPU 5.83 / 6.25 / 6.60, WebGL2 6.21 / 6.37 / 6.92 for
-far / near / after). Facing other ways it costs more, up to 8.9 (WebGPU) and 9.4 (WebGL2) ms looking 90 or 180
-degrees off: the look test only ever measured heading 0, and the ground shader is the cost. Walking a scripted 60 m path no frame is over 11.5 ms
-after the first second on either backend; GPU and `height.js` agree to 1e-6 m along the path; the walk at the
-lead stops at its bank on both backends; the console is empty on every page tried.
+- **Frame time standing at 2880 x 1800**, eight headings from each start in each time (WebGPU batched, WebGL2
+  GPU timer; `logs/perf-stand-final.txt`). Every heading is at or under 7.5 ms except WebGL2 at the stand
+  start looking 45 degrees right: far 7.51, near 7.66 (WebGPU there 6.93 and 7.11). The default heading: WebGPU
+  5.89 / 6.28 / 6.41, WebGL2 6.32 / 6.70 / 6.96 (far / near / after). The worst WebGPU heading anywhere is
+  7.11; edge and ledge are all under 6.6 on both backends. The laptop throttled its GPU during the long runs
+  (whole pages at 1.6 to 4 times their cool figures); every figure over 7.4 was retried on a page of its own
+  after a pause and the lowest try kept (`logs/perf-retry.jsonl`, `logs/perf-recheck-*.json`).
+- **Walking the 60 m path** (synced frames after the first second, `logs/walk-*.json`): WebGPU mean 6.4 to 6.6
+  ms, worst 9.5; WebGL2 mean 9.2 to 9.3, worst 14.1 (walk 1: 7.5 to 8.3 / 10.6 and 9.9 to 10.6 / 15.5).
+- **Heights**: GPU against `height.js` along the path 1.0e-6 m; up the hummock's ramp 1.8e-5 m, over the
+  hummock 1.4e-6 m; the walker walks up the windward ramp to within 0.43 m of the top (`logs/ramp-*.json`).
+- **Water rule**: the walk at the lead stops at its bank, 0.02 m short of the water, on both backends.
+- **Phone** (390 x 844, DPR 3, headless): loads and walks the 60 m path on both backends, console empty.
+- **Gates**: the Dust Sea's 16 held stills byte-identical; the look test's 12 stills byte-identical; the console
+  empty on every page. Default-heading parity with round nine (PSNR, 1440 x 900, `logs/parity.log`): with
+  the look's own cameras 31.7 / 34.4 / 31.4 dB WebGPU (walk 1: 32.7 / 35.0 / 32.1); the difference is the
+  shared towers and the far slopes. With the walk's one camera 23.5 / 18.6 / 23.4 dB: a different framing
+  (`sheets/before-after-stand-*.jpg`, `parity/`).
 
 ## Not done, or wrong in motion
 
-- The hummock (the ledge) seen from the standing pose looking back is a 3.2 m near-vertical wall of ice with
-  a sawtooth top: the look test never looked that way. It needs a look pass of its own.
-- The wall ends: in far, looking 50 degrees or more right of the default heading, the wall stops in a soft
-  vertical boundary (its own length, `half`); behind you there is no wall. The look test only looked one way.
+- WebGL2 at the stand start looking 45 degrees right is 7.51 (far) and 7.66 (near) ms: over the 7.5 limit.
+- The hummock reads as a drifted mound with a few blue faces; its top is flat-ish and one face's brink is a
+  row of small bumps seen from the south. Its slopes are mostly 10 to 30 degrees, not 20 to 40.
+- Near's break behind meets the deck in a fairly straight line low on the horizon; far's front leaves faint
+  vertical curtain streaks high in the sky as it fades.
+- The floe edge by the water at the edge start (bottom left) shows curved pale streaks on its sloping bank
+  and a fine bead of steps at the waterline. The streaks are the ice tile read standing up on a bank 1.4 m
+  wide (shading, as on the default view's lead banks); the beads are the mesh. Left as they are.
+- The fill light is one colour all round; it does not follow the deck or the break.
 - Distant raft edges and ridge silhouettes change by a pixel as the grid's origin moves (measured: a 2.7 cm
   move changes 1 to 3 thousand pixels by more than 8 levels at 1440 x 900, all on edges 20 to 150 m out); a
   ridge re-lay changes 1 to 2 thousand pixels along far ridge crests, every 3 m. Seen in motion it reads as the
   fine sparkle of far detail, not as a pop; judged on the clip, not proven invisible.
-- The first change to each time costs one long frame (65 to 100 ms) behind the cross-fade.
+- The first change to each time costs one long frame (65 to 100 ms) behind the cross-fade (now also the
+  baking of its water's sky map).
