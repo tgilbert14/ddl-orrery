@@ -221,19 +221,24 @@ function spireInto(out, r, base, H, R0, seamOn) {
   for (let i = 0; i < NP; i++) out.idx.push(last + i, top, last + i + 1);
 }
 // (round eight) a tabular berg on the open sea: an uneven outline (radius R) of cliffs H m tall, a little
-// undercut at the waterline, a flat top that dips toward its edges; all pale ice (rime 1 in aBud)
+// undercut at the waterline, a flat top that dips toward its edges; all pale ice (aBud.z 2 marks a berg).
+// Round nine: more rings, each a little uneven (round eight's few rings shaded as horizontal bands), a
+// top broken in a few low notches and a lower shelf, and a soft waterline (aBud.y in metres x 2 for the foot)
 function bergInto(out, r, base, R, H) {
-  const NP = 72, v0 = out.pos.length / 3, sd = r() * 100;
-  const rings = [[0, 0.93], [0.06, 1.0], [0.75, 1.0], [0.97, 0.985], [1.0, 0.93], [1.02, 0.6], [1.03, 0.0]];
+  const NP = 96, v0 = out.pos.length / 3, sd = r() * 100;
+  const rings = [[0, 0.94], [0.04, 1.0], [0.2, 1.0], [0.4, 0.995], [0.6, 0.99], [0.8, 0.985], [0.93, 0.98], [0.985, 0.965], [1.0, 0.93], [1.012, 0.7], [1.016, 0.0]];
   for (const [t, k] of rings) {
     for (let i = 0; i <= NP; i++) {
       const phi = (i / NP) * Math.PI * 2, cp = Math.cos(phi), sp = Math.sin(phi);
-      const rad = R * (1 + 0.22 * vnoise(cp * 1.3 + sd, sp * 1.3) + 0.08 * vnoise(cp * 4.5, sp * 4.5 + sd)) * (1 + 0.35 * cp * cp);
-      // (its top is not level: it dips toward one end, and a lower broken shelf runs along part of it)
-      const hk = 1 + 0.12 * vnoise(cp * 1.1 + sd, sp * 1.1 - sd) - 0.28 * Math.max(0, Math.cos(phi - sd)) ** 3;
-      const y = H * t * hk * (1 + 0.05 * vnoise(cp * 5 + sd, sp * 5 + t));
+      const rad = R * (1 + 0.22 * vnoise(cp * 1.3 + sd, sp * 1.3) + 0.08 * vnoise(cp * 4.5, sp * 4.5 + sd)) * (1 + 0.35 * cp * cp)
+        * (1 + 0.025 * vnoise(cp * 9 + t * 3, sp * 9 - sd));
+      // (its top is not level: it dips toward one end, a lower broken shelf runs along part of it, and
+      // a few low notches break the line)
+      const hk = 1 + 0.12 * vnoise(cp * 1.1 + sd, sp * 1.1 - sd) - 0.28 * Math.max(0, Math.cos(phi - sd)) ** 3
+        - 0.1 * Math.max(0, vnoise(cp * 3.2 - sd, sp * 3.2 + 1.7)) ** 2;
+      const y = H * t * hk * (1 + 0.04 * vnoise(cp * 6 + sd, sp * 6 + t * 2));
       out.pos.push(base[0] + cp * rad * k, base[1] + y, base[2] + sp * rad * k * 0.8);
-      out.dat.push((i / NP) * 0.12, y * 0.4, 1, 0);
+      out.dat.push((i / NP) * 0.12, y * 2, 2, 0);
     }
   }
   for (let j = 0; j < rings.length - 1; j++) for (let i = 0; i < NP; i++) {
@@ -622,12 +627,14 @@ async function runProbe(THREE, renderer, mats, eye, wl) {
   }
   const rid = ridgeAt ? await probeAt(THREE, renderer, mats, ridgeAt, 0.04, wl) : null;
   // (round eight) and 64 points over the rafted lip's edge, and 64 over a fragment half drifted in
-  const lip = await probeAt(THREE, renderer, mats, [12.6, -8.6], 0.03, wl);
+  // (round nine: on the lip's edge 40 percent along it, wherever FORE.lip puts it)
+  const lipAt = [0, 1].map((k) => FORE.lip.a[k] + 0.4 * (FORE.lip.b[k] - FORE.lip.a[k]) - 0.12);
+  const lip = await probeAt(THREE, renderer, mats, lipAt, 0.03, wl);
   let fragAt = null;
   for (let x = 5; x < 30 && !fragAt; x += 0.2) for (let z = -15; z < 15 && !fragAt; z += 0.2) {
     const P = FORE.lip, L = Math.hypot(P.b[0] - P.a[0], P.b[1] - P.a[1]);
     const dl = ((x - P.a[0]) * (P.b[1] - P.a[1]) - (z - P.a[1]) * (P.b[0] - P.a[0])) / L;
-    if (Math.abs(dl) > 13 && fore(x, z) > 0.07) fragAt = [x - 0.2, z - 0.2];
+    if (Math.abs(dl) > 13 && fore(x, z) > 0.04) fragAt = [x - 0.2, z - 0.2];
   }
   const frg = fragAt ? await probeAt(THREE, renderer, mats, fragAt, 0.008, wl) : null;
   const all = [wide, rid, lip, frg].filter(Boolean);

@@ -1,3 +1,108 @@
+# Stormwall look test: round nine results
+
+Measured 18 Nov 2026, same machine and method as round eight. A corrective pass: the lead judged round eight's
+foreground "more drawn, not less" (a road-like stripe from the eye to the lead, a thin dark line on the left,
+a dark striped band for the plate edge). Stills, sheets and 1:1 crops are in the work folder: `sw/work/sheets9/`
+(sources in `sw/work/final9/`, bench logs in `sw/work/bench9/`). Sheet 3 sets round eight against round nine
+standing; sheet 3b sets round seven against round nine (the net change). Sheet 6 adds a 1:1 crop of near's
+lit seam.
+
+## What changed
+
+1. **Far and after: no seam, no second crack.** The seam strip is built only for near (`GLOWLOOK`); the
+   second refrozen crack (`FORE.crack2`) is gone from every look, code and parameters alike. Nothing in far or
+   after runs from the eye to the lead.
+2. **Near: the light in the ice, not a road** (`FORE.seam`, the strip and light in `tsl-material.js`).
+   - It now lies on a real floe joint: the drifted joint a faded ridge leaves, traced from `height.js edgeAt`
+     (`work/trace9.mjs`). It enters the view from the right edge about 5 m out and runs to the lead's lit
+     shore, with one branch (`FORE.seam.branch`, about 5 m) leaving it near 14 m.
+   - The bare strip is 0 to 0.5 m wide (`half` [0, 0.25]) and open for about half its length, in three
+     stretches, drifted over between (where it pinches to nothing it leaves no line). Its edges are cut by the
+     ice tile's scour and the snow's own relief, the cut now centred (round eight's offset widened it).
+   - The glow is read 0.3 m down along the ray **refracted** into the ice (n 1.31). Round eight's unrefracted
+     ray put the light metres to one side of the strip at a glancing view, so a broad even glow had to fill a
+     wide strip. The glow is now strongest in a few pockets and patchy through cracks and cloudy veils in the
+     ice (the baked fracture and cloud channels); the hairline is bright only in short stretches; under drift
+     a faint bleed through thin snow at the edges.
+   - The clear ice is darker than the snow and deep blue-green, with pale internal cracks and white air.
+   - **The brownish arcs** were two things: the strip mirrored the horizon itself (`Rs.y` cut by 60 percent),
+     so the horizon's bands lay in it as arcs; and the broad river light (`under`, strongest on the joint the
+     strip lies on) tinted the whole strip mauve-brown. The strip now takes the soft, higher sky sheen
+     (fresnel at half) and the river light is kept out of it.
+   - The width and pocket noises are the procedural `vnoise`, with rows chosen in JS so the open stretches and
+     pockets fall where they are seen (the first rows tried happened to be shut along the whole seam).
+3. **The plate edge (lip): kept, much quieter** (`FORE.lip`, `fore()` in both formulas). 14 m long, 5 to 15
+   cm high, off to the left and receding (about 40 degrees off the view, not parallel to the horizon), and over
+   about half its length a ramp of drift up to 1.1 m wide buries its face (`bury`). Its face is pale
+   blue-white with no layers and no tile read standing up (the vertical stripes), and its normal keeps a
+   fifth of its tilt, so it takes the sky as drifted snow does. In far it is at the frame's edge and does not
+   read as a band.
+4. **Fragments:** fewer (p 0.13 -> 0.09), lower (3 to 9 cm), from 6 m, collar 0.75 of the height and twice
+   as wide (mostly buried), faces pale like the lip's. At fit-to-screen I cannot find them; at 1:1 they are
+   small pale lumps in drift.
+5. **Bare-ice patches:** a little more snow (round seven's share), the snow edge feathered by the drift's own
+   grain (no longer crisp to the pixel), the crust step halved (2.2 -> 1.2 cm). Glaze and fine cracks kept.
+6. **The far sea and bergs.**
+   - Beyond about 130 to 220 m, in the open sector, the mesh lies flat at the water's level: its rings drew
+     each small floe's edge as stair steps and horizontal bands. The shading blends water and ice there by
+     coverage: where a pixel spans many floes along the ray, the water's share is the share of floes gone
+     (from `floeLevel`'s rule) and the ice part is a drifted floe. The floating fragments and slush, finer
+     than a pixel there, fade out (they drew pale dashes).
+   - The nearer berg (760 m) is gone: in near it read as a barge. The far one (2.1 km) has eleven uneven
+     rings, a top broken by low notches and a lower shelf, smooth normals (the bumps drew horizontal bands),
+     pale albedo (`aBud.z` 2 marks a berg) and a soft waterline. The water sky is kept.
+   - Far ring spacing is back to `ringK` 4.6e-4 (from 5.3e-4).
+7. **Ridge end at 27 to 34 m:** the plates lean half as much where the ridge fades (round eight leaned them
+   1.6 times) and the drift is up to 1.25 times fuller there, in both formulas: a drifted line with a few
+   edges.
+
+Cost work: `iceGround` took openness through a `select`, which ran it either way; it now runs only when the
+caller has not passed it, and the vertex and pixel pass the one they have (about -0.1 ms).
+
+## Measured
+
+Frame time at 2880x1800 standing, ms per frame, two sessions (`bench9/session1.log`, `session2.log`):
+
+| look  | WebGPU batched | WebGPU synced | WebGL2 GPU timer | WebGL2 synced | limit |
+|-------|----------------|---------------|------------------|---------------|-------|
+| far   | 6.06 / 6.05    | 6.48 / 6.50   | 6.24 / 6.24      | 6.69 / 6.70   | 6.5   |
+| near  | 6.34 / 6.34    | 6.77 / 6.79   | 6.25 / 6.25      | 6.71 / 6.70   | 6.5   |
+| after | 6.85 / 6.85    | 7.30 / 7.30   | 6.97 / 6.97      | 7.43 / 7.43   | 7.0   |
+
+Every limit figure (WebGPU batched, WebGL2 GPU timer) is within its limit; after on WebGL2 has 0.03 ms to
+spare. With `ringK` at 5.3e-4 the same build measured far 5.95 / 6.14, near 6.19 / 6.16, after 6.73 / 6.86
+(`bench9/bench9_try2.log`): the tighter rings cost about 0.1 ms. If 0.03 ms is too thin, 5.3e-4 can go back;
+the far sea no longer depends on it (its mesh is flat there).
+
+- Console: empty on all 24 pages of the final set and on the 12 bench pages.
+- Height check, GPU against height.js, 256 points: max |dh| 1.3e-4 m (the ridge probe, as in rounds seven
+  and eight); the lip 1.1e-7 m (probe placed from `FORE.lip`, h 0.33 to 0.46 m); a fragment 3.2e-7 m. Max
+  |dW| 6.0e-8 m. The same on both backends, every look, standing and from the ledge.
+- Ridge mesh 10.4 to 13.5k vertices, laid in 14 to 16 ms. First frame 620 to 1900 ms after navigation.
+- Both backends agree by eye on the sheets and the 1:1 crops.
+
+## What still reads as drawn (my sheets at fit-to-screen, then 1:1)
+
+- **Near, standing:** the seam's nearest stretch, lower right, is a single dark slit with violet light in
+  it. It reads as a crack, not a road, but it is still a clean stroke; the two short stretches further out
+  (main and branch) read as dashes at fit-to-screen. At 1:1 the glow is pocketed, but the nearest stretch
+  is still a fairly even tube of light, and the hairline barely shows.
+- **Near, from the ledge:** the seam, seen end-on, is a row of short glowing pieces running to the lead;
+  they can read as footprints.
+- **Bergs:** the far berg is pale with a broken top, but at 1:1 in after it still shows faint vertical
+  banding and reads as a flat slab; it is a few pixels tall.
+- **Ridges in the middle distance:** their faceted dark faces still have stair-stepped edges at 1:1 (the
+  ridge mesh's triangle edges, no antialiasing); not fixed this round.
+- Far and after, standing: I find no line drawn from the eye to the lead and no plate band.
+
+## Not measured
+
+- No real phone; seed 1 only; standing pose benched only; nothing moves (whether the seam's pockets, the
+  coverage blend at the far sea's edge or the flattened far mesh shimmer in motion is unchecked; where the
+  flat mesh begins, 130 to 220 m, a floe's freeboard is under a pixel, but the join was not seen moving).
+- No 1:1 crops of the ledge pose.
+- Reversed-edge `smoothstep` calls in older code still not audited.
+
 # Stormwall look test: round eight results
 
 Measured 18 Nov 2026, same machine and method as round seven. Stills, sheets and 1:1 crops are in the work

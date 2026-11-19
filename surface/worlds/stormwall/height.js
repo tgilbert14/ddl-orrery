@@ -237,8 +237,9 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
       // tilt across makes a plate on edge or leaning, a ramp up to a broken crest and a drop to the next.
       // No rounding. The drift (below) buries most of each plate, so only crests and a few faces show
       // (the plates lean less where the pile is low: at its foot and where it ends, a full tilt drew spikes)
-      // (round eight: where the ridge ends by the visitor its plates stand on edge, less drifted)
-      const tk = env / (env + 0.35) * (1 + 0.6 * (1 - cf));
+      // (round nine: where the ridge ends by the visitor its plates lie low and drifted, a few edges
+      // showing; round eight stood them on edge there and they drew tent-like spikes)
+      const tk = env / (env + 0.35) * (1 - 0.5 * (1 - cf));
       const lat = (sc, rot, s0) => {
         const cr = Math.cos(rot), sr = Math.sin(rot);
         const bu0 = (s * cr - d * sr) / (I.block[0] * sc), bv = (s * sr + d * cr) / (I.block[1] * sc);
@@ -278,7 +279,7 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
       const dw = (nx * WIND[0] + ny * WIND[1]) / nl;
       const ue = d * dw < 0 ? u / (wr * (1 + I.ridgeRamp * Math.abs(dw))) : u / wr;
       const envS = H * Math.max(1 - ue * ue, 0);
-      const fill = envS * (I.ridgeFill[0] + I.ridgeFill[1] * (0.6 * Math.sin(s * 0.43 + hq * 11) + 0.4 * Math.sin(s * 1.37 + d * 0.9 + hq * 5))) * (0.55 + 0.45 * cf);
+      const fill = envS * (I.ridgeFill[0] + I.ridgeFill[1] * (0.6 * Math.sin(s * 0.43 + hq * 11) + 0.4 * Math.sin(s * 1.37 + d * 0.9 + hq * 5))) * (1.25 - 0.25 * cf);
       // (far off, where plates would turn over more than about half their size, the pile is drawn as its
       // drift and a little more: single plates drew needles there. Round eight: its crest broken along its
       // length in blocks a couple of metres long, each leaning, so the far skyline is jagged, not a hump)
@@ -351,12 +352,12 @@ function fragAt(x, z, ci, cj) {
   const blk = (H + 0.35 * H * (lu / a) * (h5 * 2 - 1)) * (1 - sstep(0.8, 1.05, e));
   // half drifted in: a collar of snow about it, and a tail in its lee
   const al = lx * WIND[0] + lz * WIND[1], ac = -lx * WIND[1] + lz * WIND[0];
-  const col = H * 0.4 * Math.exp(-Math.max(e - 1, 0) * a / 0.07);
+  const col = H * 0.75 * Math.exp(-Math.max(e - 1, 0) * a / 0.14);   // (round nine: mostly buried)
   const tail = H * 0.55 * Math.exp(-Math.max(al, 0) / (0.45 + 2 * a)) * sstep(-a, 0, al) * Math.exp(-(ac * ac) / (b * b * 1.6));
   return Math.max(blk, col, tail);
 }
-// (round eight) the near ground's own relief, added to the ice (FORE): the rafted lip crossing the view and
-// the fragments. rw: a step's width
+// (round eight) the near ground's own relief, added to the ice (FORE): the rafted lip (round nine: short,
+// low and off to the left) and the fragments. rw: a step's width
 export function fore(x, z, rw = 0.04) {
   const r = Math.hypot(x, z);
   if (r > FORE.r) return 0;
@@ -366,11 +367,13 @@ export function fore(x, z, rw = 0.04) {
   // (d > 0: the far plate, ridden up; its edge wanders and is broken in short straight pieces)
   let d = (x - P.a[0]) * tz - (z - P.a[1]) * tx;
   let h = 0;
-  if (d > -1 && d < 12 && s > -0.6 && s < L + 0.6) {
+  if (d > -1.6 && d < 12 && s > -0.6 && s < L + 0.6) {
     d += P.wander * vnoise(s / 5 + 3.3, 7.7) + 0.06 * blocks1(s / 0.55 + 17, 0.08, 31);
     const env = sstep(-0.5, 2.5, s) * sstep(L + 0.5, L - 3, s);
     const rise = (P.rise[0] + (P.rise[1] - P.rise[0]) * (0.5 + 0.5 * vnoise(s / 4.5 + 1.1, 2.9))) * env;
-    const on = sstep(-rw, rw, d);
+    // (round nine) mostly drifted over: in stretches a ramp of drift up to bury m wide covers the face
+    const bur = sstep(-0.35, 0.35, vnoise(s / 3.3 + 8.1, 4.4));
+    const on = sstep(-rw - P.bury * bur, rw, d);
     const top = rise * (1 - sstep(0, P.back, d));
     const tail = rise * 0.75 * Math.exp(-Math.max(d - 0.4, 0) / P.tail) * (0.65 + 0.35 * vnoise(s / 2.1 + 5.5, d / 1.3)) * sstep(0, 0.5, d) * (1 - sstep(9, 11.5, d));
     h = on * Math.max(top, tail);

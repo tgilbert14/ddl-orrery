@@ -49,28 +49,33 @@ export const ICE = {
   pPool: 0.22, pool: 0.03,  // share of floes with melt pools, and how far below the floe's level they lie
   // the open sea: far off, the floes thin out and go, in a sector about this heading
   // (round eight) wider and nearer: loose pack from about r[0] m, open sea beyond about r[1], a sector
-  // about deg; bergs on it: [azimuth deg, distance m, radius m, height m]
-  open: { deg: 20, cos: [0.80, 0.94], r: [90, 240], bergs: [[7, 760, 34, 9], [27, 2100, 120, 19]] },
+  // about deg; bergs on it: [azimuth deg, distance m, radius m, height m] (round nine: the nearer one,
+  // at 760 m, is gone: in near it read as a barge)
+  open: { deg: 20, cos: [0.80, 0.94], r: [90, 240], bergs: [[27, 2100, 120, 19]] },
   windDeg: -40,            // the wind blows toward this heading (sastrugi, scour, drifts, blowing snow,
                            // rime): from behind the visitor's right, so the rimed faces look back at them
 };
 
 // (round eight) the ground in front of the visitor, a closed form of its own laid over the floe (height.js
 // fore and the shading), out to r m from the standing point:
-//   seam: the lit fracture (a refrozen crack scoured bare, clear glazed ice) from beside the visitor's feet
-//     to the lead; pts its line (x, z), half its bare strip's half width (narrowest, widest, m), wander
-//   crack2: a second refrozen crack, narrower, on the left (no light)
-//   lip: a rafted plate's edge crossing the view: from a to b, the far plate ridden up rise m at its broken
-//     edge (a clean blue face toward the visitor), settling over back m, a drift tail tail m in its lee;
-//     it wanders and its ends taper
-//   frag: small ice fragments half drifted in: one chance p per cell (m) between r[0] and r[1] m, half
+//   seam: the lit fracture (near only; round nine: none in far and after). pts its line (x, z): it lies
+//     on the drifted joint a faded ridge leaves (traced from height.js edgeAt), entering the view from the
+//     right and running to the lead; branch a short fracture off it; half the bare strip's half width
+//     (none, widest, m): it pinches out under drift for long stretches; wander its small-scale wander
+//   lip: (round nine) a short, low rafted step off to the left, mostly drifted over: from a to b, the far
+//     plate ridden up rise m at its broken edge, settling over back m, a drift tail tail m in its lee; in
+//     stretches a ramp of drift up to bury m wide covers its face
+//   frag: small ice fragments, mostly buried: one chance p per cell (m) between r[0] and r[1] m, half
 //     size (m), height (m)
 export const FORE = {
   r: 40,
-  seam: { pts: [[2.2, -0.2], [6.5, 0.9], [11.0, 2.6], [15.5, 4.0], [20.5, 6.3], [26.9, 8.7]], half: [0.2, 0.55], wander: 0.28 },
-  crack2: { pts: [[4.6, -1.7], [7.8, -4.0], [11.5, -5.6]], half: [0.02, 0.07], wander: 0.12 },
-  lip: { a: [15.2, -17], b: [11.2, 1.0], rise: [0.1, 0.3], back: 3.0, tail: 2.2, wander: 0.4 },
-  frag: { cell: 2.3, p: 0.13, r: [5, 30], size: [0.1, 0.32], h: [0.05, 0.18] },
+  seam: {
+    pts: [[4.0, 4.98], [7.0, 5.86], [10.0, 6.52], [13.0, 7.26], [16.0, 7.8], [19.0, 8.31], [22.0, 8.79], [24.5, 9.27], [27.2, 9.92]],
+    branch: [[14.2, 7.42], [15.6, 6.55], [17.1, 6.1], [18.9, 5.3]],
+    half: [0.0, 0.25], wander: 0.05,
+  },
+  lip: { a: [8.5, -6.8], b: [21.5, -12.6], rise: [0.05, 0.15], back: 1.4, tail: 1.6, wander: 0.25, bury: 1.1 },
+  frag: { cell: 2.3, p: 0.09, r: [6, 30], size: [0.1, 0.28], h: [0.03, 0.09] },
 };
 
 export const G = {
@@ -100,7 +105,7 @@ export const GROUNDS = {
   a: { wl: 0, crackW1: 0, crackW2: 0, wet: 0, alb: [0.075, 0.078, 0.084], crackGlow: 1, crackDark: 0, deepW: 0 },
 };
 
-export const GRID = { segments: 1024, r0: 0.2, rMax: 9000, ringK: 5.3e-4 };   // ringK: far ring spacing, dr = ringK r^2
+export const GRID = { segments: 1024, r0: 0.2, rMax: 9000, ringK: 4.6e-4 };   // ringK: far ring spacing, dr = ringK r^2 (round nine: back from 5.3e-4)
 // (round seven) the ridges in the middle distance get their own fine mesh: a polar lattice about the
 // eye whose cells are k r across and kr k r along the ray (a few pixels; seen from standing height a
 // cell along the ray is a sliver, so fewer of them), from r0 to r1 m, laid only in tiles of tile x tile
