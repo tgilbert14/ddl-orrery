@@ -19,7 +19,7 @@ const LOOK_TOUCH = 0.0052;
 const STICK_R = 56;          // CSS px for a full push
 const TAP_MS = 280, TAP_PX = 9, DOUBLE_MS = 300;
 
-export function createInput(el, { onTime, onGesture, onFirstMove, onView } = {}) {
+export function createInput(el, { onTime, onGesture, onFirstMove, onView, times = ['day', 'dusk', 'ember'] } = {}) {
   const keys = new Set();
   let lookX = 0, lookY = 0, turnHeld = 0;
   let tap = null, cancel = false, strikes = 0;
@@ -39,9 +39,9 @@ export function createInput(el, { onTime, onGesture, onFirstMove, onView } = {})
     if (e.target && e.target.closest && e.target.closest('button') && (e.code === 'Space' || e.code === 'Enter')) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     gesture();
-    if (e.code === 'Digit1' || e.code === 'Numpad1') { onTime?.('day'); return; }
-    if (e.code === 'Digit2' || e.code === 'Numpad2') { onTime?.('dusk'); return; }
-    if (e.code === 'Digit3' || e.code === 'Numpad3') { onTime?.('ember'); return; }
+    if (e.code === 'Digit1' || e.code === 'Numpad1') { onTime?.(times[0]); return; }
+    if (e.code === 'Digit2' || e.code === 'Numpad2') { onTime?.(times[1]); return; }
+    if (e.code === 'Digit3' || e.code === 'Numpad3') { onTime?.(times[2]); return; }
     if (e.code === 'KeyV' && !e.repeat) { onView?.(); return; }
     if (e.code === 'KeyF' || e.code === 'Space') { e.preventDefault(); if (!e.repeat) strikes++; return; }
     const isMove = e.code in MOVE;

@@ -18,13 +18,22 @@
 //                       worlds/<slug>/<event>.js; the def and Event contract is the header of
 //                       engine/events.js (a single `event: def` is taken as one named 'storm')
 //   sound()             async: the sound module, or a rejection when the world has none
+// Optional (a world without them is run as the Dust Sea is):
+//   figure              false: no figure yet (first person only; the Pilgrim is not made, V does nothing)
+//   blocked(x, z)       true where the walker may not stand (Stormwall: open water); walker.js stops
+//                       the walker at its edge (sliding along it where it can)
+//   times.DEFAULT_TIME  the time a walk starts in (else 'dusk')
+//   graphics().createScene(ctx)  the world lays its own ground and what follows the walker (no clipmap);
+//                       ctx { THREE, renderer, scene, sky, camera, mats, isGPU, reduced, testMode, url };
+//                       returns { update(dt, camera) (every frame, before the render), info?(), dispose?() }
 export const DEG = Math.PI / 180;
 export let world = null;
-export let height = null, heightD = null, findCrest = null, WIND = null;
+export let height = null, heightD = null, findCrest = null, WIND = null, blocked = null;
 export let G = null, SH = null, CAM = null, GRID = null, SHMAP = null, SKY = null;
 
 export function setWorld(w) {
   world = w;
   ({ height, heightD, findCrest, WIND } = w);
+  blocked = w.blocked || null;
   ({ G, SH, CAM, GRID, SHMAP, SKY } = w.params);
 }

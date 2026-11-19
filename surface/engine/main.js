@@ -42,11 +42,14 @@ export async function start(world) {
   const fixedDpr = /^\d(\.\d+)?$/.test(q.get('dpr') || '') ? Math.min(2, +q.get('dpr')) : null;
   // sun=time,bearing,elev (tuning only): move a time's pale sun
   { const m = /^(day|dusk|ember),(-?[\d.]+),(-?[\d.]+)$/.exec(q.get('sun') || ''); if (m) SUN_OVERRIDE[m[1]] = [+m[2], +m[3]]; }
-  const startName = TIME_NAMES.includes(q.get('time')) ? q.get('time') : 'dusk';
+  // (a world may name its own first time, world.times.DEFAULT_TIME; the Dust Sea's is dusk)
+  const startName = TIME_NAMES.includes(q.get('time')) ? q.get('time') : (world.times.DEFAULT_TIME || 'dusk');
   const FIGURE = /^[abc]$/.test(q.get('figure') || '') ? q.get('figure') : null;
+  // a world without the figure yet (world.figure === false): first person only, no Pilgrim, V does nothing
+  const FIGURELESS = world.figure === false;
   let shotName = ['behind', 'wide', 'side'].includes(q.get('shot')) ? q.get('shot') : 'behind';
   const TIME_FADE = 3.0;
-  const START_VIEW = FIGURE ? 'first' : q.get('view') === 'first' ? 'first' : 'third';
+  const START_VIEW = FIGURE || FIGURELESS ? 'first' : q.get('view') === 'first' ? 'first' : 'third';
   let viewMode = START_VIEW;
 
   const $ = (id) => document.getElementById(id);
@@ -98,9 +101,10 @@ export async function start(world) {
     onGesture,
     onFirstMove: () => { if (!hintGone) { hintGone = true; hintEl.classList.add('gone'); } },
     onView: () => setView(viewMode === 'third' ? 'first' : 'third'),
+    times: TIME_NAMES,
   });
-  if (START_VIEW === 'first' && !FIGURE) hintEl.querySelector('.desk-only').textContent = 'Click to look around. W A S D to walk, Shift to run. Click the sand to walk there.';
-  if (START_VIEW === 'first' && !FIGURE) hintEl.querySelector('.touch-only').textContent = 'Left thumb walks, right thumb looks. Tap the sand to walk there.';
+  if (START_VIEW === 'first' && !FIGURE && !FIGURELESS) hintEl.querySelector('.desk-only').textContent = 'Click to look around. W A S D to walk, Shift to run. Click the sand to walk there.';
+  if (START_VIEW === 'first' && !FIGURE && !FIGURELESS) hintEl.querySelector('.touch-only').textContent = 'Left thumb walks, right thumb looks. Tap the sand to walk there.';
   for (const b of document.querySelectorAll('[data-time]')) b.addEventListener('click', () => { onGesture(); setTime(b.dataset.time); });
   function markTimeButtons(name) { for (const b of document.querySelectorAll('[data-time]')) b.setAttribute('aria-pressed', String(b.dataset.time === name)); }
   markTimeButtons(startName);
@@ -135,7 +139,7 @@ export async function start(world) {
     const figMod = FIGURE ? await import('./figure.js') : null;
     // the world's events: not in the figure look test
     if (!director) director = createDirector({ defs: FIGURE ? [] : eventDefs(WG), seed: SEED, url: q, testMode, reduced, world });
-    const pilMod = FIGURE ? null : await import('./pilgrim.js');
+    const pilMod = FIGURE || FIGURELESS ? null : await import('./pilgrim.js');
     const figShade = figMod ? figMod.createFigureShading() : pilMod ? (await import('./figure.js')).createFigureShading({ fade: true }) : null;
     // view=first keeps the ground's shader as it was: the figure's shadow, contact and lantern pool
     // are only compiled into the ground when the walk starts in third person (V later shows the
@@ -194,12 +198,16 @@ export async function start(world) {
     sky.renderOrder = -1; sky.frustumCulled = false;
     mats.ground.side = THREE.DoubleSide;
     // mesh=polar (evidence only): the look test's camera-centred polar grid, moved with the walker
-    const cm = polar ? buildPolar(THREE, GRID) : clip.buildClipmap(clip.CLIP.n);
-    const ground = new THREE.Mesh(cm.geometry, mats.ground);
-    ground.frustumCulled = false;
-    scene.add(sky, ground);
+    // a world that lays its own ground (graphics().createScene, below) gets no clipmap
+    const cm = WG.createScene ? null : polar ? buildPolar(THREE, GRID) : clip.buildClipmap(clip.CLIP.n);
+    const ground = cm ? new THREE.Mesh(cm.geometry, mats.ground) : null;
+    if (ground) { ground.frustumCulled = false; scene.add(sky, ground); } else scene.add(sky);
 
     const camera = new THREE.PerspectiveCamera(48, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), CAM.near, CAM.far);
+    // the world's own scene (optional, graphics().createScene(ctx) -> { update(dt, camera), info?(),
+    // dispose?() }): its ground and anything else that follows the walker, updated every frame
+    // before the render
+    const worldScene = WG.createScene ? await WG.createScene({ THREE, renderer, scene, sky, camera, mats, isGPU: renderer.backend.isWebGPUBackend === true, reduced, testMode, url: q }) : null;
     const shadows = shMod.createShadows({ renderer, THREE, mats, rtA, rtB, webgl: !isGPU });
     const gl = isGPU ? null : renderer.backend.gl;
     const px = new Uint8Array(4);
@@ -207,7 +215,7 @@ export async function start(world) {
       if (isGPU) await renderer.backend.device.queue.onSubmittedWorkDone();
       else gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
     };
-    const g = { THREE, renderer, isGPU, mats, scene, sky, ground, camera, shadows, trace, pour, uCam, rtA, rtB, cm, drain, clip, traceMod, shMod, eventSky, EG,
+    const g = { THREE, renderer, isGPU, mats, scene, sky, ground, camera, shadows, trace, pour, uCam, rtA, rtB, cm, drain, clip, traceMod, shMod, eventSky, EG, world: worldScene,
       backend: isGPU ? 'WebGPU (WebGPURenderer, TSL)' : 'WebGL2 (WebGPURenderer, TSL)' };
     if (pilMod) {
       const fog = EG.fog;
@@ -637,6 +645,7 @@ export async function start(world) {
     G.traceMod.TRACE.healMul = director ? director.trace().healMul : 1;
     const traceDid = G.trace.update(dt, tc[0], tc[1], !G.fig);
     G.mats.set('uTime', simTime);
+    G.world?.update(dt, G.camera);
     G.eventSky?.render(G.camera);
     G.renderer.render(G.scene, G.camera);
     try {
@@ -724,6 +733,7 @@ export async function start(world) {
     API.lastLoss = { api: info?.api, reason: info?.reason || null };
     const old = G; G = null;
     if (running) { try { old.renderer.setAnimationLoop(null); } catch { /* lost */ } running = false; }
+    try { old.world?.dispose?.(); } catch { /* lost */ }
     try { old.renderer.domElement.remove(); old.renderer.dispose(); } catch { /* lost */ }
     if (API.losses > 2) { rebuilding = false; poster('The graphics device was lost and could not be restarted.', 'device lost three times'); return; }
     try { await startGraphics(); } catch (e) { poster('The graphics device was lost and could not be restarted.', e); }
@@ -744,13 +754,15 @@ export async function start(world) {
     G.shadows.warm();                              // compiles the sliced bake
     G.pour?.warm();                                // compiles the pour (third person)
     G.eventSky?.render(G.camera, true);            // compiles the events' sky passes
+    G.world?.update(0, G.camera);                  // the world's own scene, laid for the start
     G.renderer.render(G.scene, G.camera);
     await G.drain();
     if (G.fig && !testMode) { hintEl.hidden = true; await figureWalk(); }
     posterEl.hidden = true;
     stage.hidden = false;
     API.ready = true;
-    API.clipmap = { n: G.clip.CLIP.n, levels: G.cm.levels, vertices: G.cm.vertices, triangles: G.cm.triangles, reach: G.cm.reach };
+    API.clipmap = G.cm ? { n: G.clip.CLIP.n, levels: G.cm.levels, vertices: G.cm.vertices, triangles: G.cm.triangles, reach: G.cm.reach } : null;
+    if (G.world?.info) API.scene = () => G.world.info();
     syncLoop();
   }
 
@@ -853,7 +865,7 @@ export async function start(world) {
     return out;
   };
   // render the current state again (after a pose or a time change) and wait for the GPU
-  API.render = async () => { placeCamera(); const tc = traceCentre(); G.trace.update(0, tc[0], tc[1], false); G.eventSky?.render(G.camera); G.renderer.render(G.scene, G.camera); await G.drain(); };
+  API.render = async () => { placeCamera(); const tc = traceCentre(); G.trace.update(0, tc[0], tc[1], false); G.world?.update(0, G.camera); G.eventSky?.render(G.camera); G.renderer.render(G.scene, G.camera); await G.drain(); };
   API.loseDevice = () => {
     if (!G) return false;
     if (G.isGPU) { const d = G.renderer.backend.device; onDeviceLost({ api: 'WebGPU', reason: 'test' }); try { d.destroy(); } catch { /* gone */ } }

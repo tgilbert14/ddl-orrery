@@ -13,7 +13,7 @@
 // Units: metres, seconds, radians. Heading is the look test's convention: x toward z, forward is
 // (cos h, sin h), right is (-sin h, cos h).
 
-import { height, heightD, WIND, DEG } from './world.js';
+import { height, heightD, WIND, DEG, blocked } from './world.js';
 
 export const WALK = {
   eye: 1.7,             // eye above the ground under the feet (before sink and bob)
@@ -283,6 +283,13 @@ export function createWalker({ x, z, headingDeg = 0, pitchDeg = 0, reducedMotion
     if (tot > WALK.maxSpeed) { tx *= WALK.maxSpeed / tot; tz *= WALK.maxSpeed / tot; }
     s.x += tx * dt; s.z += tz * dt;
     if (!Number.isFinite(s.x) || !Number.isFinite(s.z)) { s.x = px; s.z = pz; s.vx = s.vz = s.sx = s.sz = 0; }
+    // ground the world will not let you onto (world.blocked; Stormwall's open water): stop at its edge,
+    // keeping the part of the step along it where one axis alone is clear (no swimming, no falling in)
+    if (blocked && !air && blocked(s.x, s.z)) {
+      if (!blocked(s.x, pz)) { s.z = pz; s.vz = 0; s.sz = 0; }
+      else if (!blocked(px, s.z)) { s.x = px; s.vx = 0; s.sx = 0; }
+      else { s.x = px; s.z = pz; s.vx = s.vz = s.sx = s.sz = 0; }
+    }
 
     const walkSpeed = Math.hypot(s.vx, s.vz);
     const slideSpeed = Math.hypot(s.sx, s.sz);
