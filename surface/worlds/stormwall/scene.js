@@ -1,0 +1,412 @@
+// Stormwall walk: the graphics the engine asks a world for (world.js graphics()), and the scene that
+// follows the walker (createScene, the engine's optional hook).
+//
+// The look test drew one still from one eye. Walking needs:
+//  - the ground grid about the eye (the look's polar grid: rings a pixel or so apart far off, 1024
+//    spokes), now a full ring whose origin sits on a fixed world lattice (ORIGIN_STEP): the vertices do
+//    not slide over the ice between steps of the lattice. It is cut into radial bands and 64 sectors of
+//    azimuth, sector after sector in the index buffer, and each band draws only the run of sectors the
+//    camera's frustum reaches (tested every frame on the CPU), so the vertex work is the look's wedge
+//    whichever way, and however fast, the view turns, and nothing is ever missing under the feet;
+//  - the ridges' own fine mesh, re-laid in a worker every RIDGE_RELAY metres walked and swapped in whole
+//    (its own origin, uStripO), so no frame pays for it;
+//  - each time's sparks, lights, towers and berg placed once in world coordinates (placements.js), and
+//    towers further out streamed by kilometre cell, far off in the haze;
+//  - the three times as three sets of the look's own materials (each time is built only for itself,
+//    as the look test built it), changed by a cross-fade of the canvas when the engine's time blend
+//    begins (times.js applyBlend asks for it through set('__look')).
+// No shadow map: the look's ridge shadows are closed forms. The engine's map is fed a tiny stand-in.
+
+import { createTslMaterials } from './tsl-material.js';
+import { lookUniforms, GRID, RIDGE_MESH, LOOKS, POSES, DEG } from './params.js';
+import { placeLook, rng } from './placements.js';
+import { spireInto, growthGeometry } from './growths.js';
+import { ground, hash2 } from './height.js';
+
+export const WALKGRID = {
+  sectors: 64,                       // azimuth sectors (each 16 of the 1024 spokes)
+  bands: [4, 30, 300],               // radial bands' edges (m): [0.2, 4), [4, 30), [30, 300), [300, rMax]
+  bandTop: [6, 6, 8, 24],            // the highest ground in each band above the sea (m), for the frustum test
+  ORIGIN_STEP: 0.05,                 // the grid's origin moves on this lattice (m): about a frame's walk
+  RIDGE_RELAY: 3,                    // the ridge mesh is re-laid when the eye is this far from its origin (m)
+  ridgeR: [RIDGE_MESH.r0, RIDGE_MESH.r1],
+  towerCell: 1000, towerP: 0.2, towerFrom: 2600, towerReach: 7000,   // streamed towers
+};
+
+// the look's polar grid over the full ring, with a centre vertex; returns positions and, per band, the
+// index buffer laid out sector after sector
+function buildRing(THREE) {
+  const S = GRID.segments, ratio = 1 + (2 * Math.PI) / S, radii = [];
+  for (let r = GRID.r0; r < GRID.rMax; r += Math.max(r * (ratio - 1), GRID.ringK * r * r)) radii.push(r);
+  radii.push(GRID.rMax);
+  const NR = radii.length;
+  const pos = new Float32Array((1 + NR * S) * 3);
+  let o = 3;
+  for (const r of radii) for (let j = 0; j < S; j++) { const a = (j / S) * 2 * Math.PI; pos[o++] = r * Math.cos(a); pos[o++] = 0; pos[o++] = r * Math.sin(a); }
+  const vid = (i, j) => 1 + i * S + (j % S);
+  // band edges as ring indices
+  const edges = [0];
+  for (const rb of WALKGRID.bands) { let i = 0; while (i < NR - 1 && radii[i] < rb) i++; edges.push(i); }
+  edges.push(NR - 1);
+  const nSec = WALKGRID.sectors, per = S / nSec;
+  const bands = [];
+  for (let b = 0; b < edges.length - 1; b++) {
+    const i0 = edges[b], i1 = edges[b + 1];
+    const fan = b === 0;
+    const perSec = ((i1 - i0) * 2 + (fan ? 1 : 0)) * per * 3;   // indices in one sector
+    const idx = new Uint32Array(perSec * nSec);
+    let k = 0;
+    for (let s = 0; s < nSec; s++) {
+      for (let jj = 0; jj < per; jj++) {
+        const j = s * per + jj;
+        if (fan) { idx[k++] = 0; idx[k++] = vid(0, j + 1); idx[k++] = vid(0, j); }
+        for (let i = i0; i < i1; i++) {
+          const a = vid(i, j), a1 = vid(i, j + 1), c = vid(i + 1, j), c1 = vid(i + 1, j + 1);
+          // (the look's winding: a, a+1, b / a+1, b+1, b)
+          idx[k++] = a; idx[k++] = a1; idx[k++] = c;
+          idx[k++] = a1; idx[k++] = c1; idx[k++] = c;
+        }
+      }
+    }
+    bands.push({ r0: b === 0 ? 0 : radii[i0], r1: radii[i1], idx, perSec, top: WALKGRID.bandTop[b] });
+  }
+  const posAttr = new THREE.BufferAttribute(pos, 3);
+  for (const B of bands) {
+    const ia = new THREE.BufferAttribute(B.idx, 1);
+    B.geoms = [0, 1].map(() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', posAttr); g.setIndex(ia); return g; });
+  }
+  return { bands, vertices: pos.length / 3, rings: NR, radii };
+}
+
+// the world's graphics (engine contract): materials made per time; the scene below
+export async function makeGraphics() {
+  const THREE = await import('three/webgpu');
+  const { iceTextures } = await import('./ice-bake.js');
+  const { Fn, vec4 } = await import('three/tsl');
+  const ice = await iceTextures(THREE);
+  const looks = {};          // name -> { values, mats, extras, compiled }
+  let active = null;
+  let sceneApi = null;       // set by createScene: asks for a time once the scene exists
+  const bake = new THREE.MeshBasicNodeMaterial({ depthTest: false, depthWrite: false });
+  bake.fragmentNode = Fn(() => vec4(0.0, 0.0, 0.0, 1.0))();
+  const dummy = new THREE.MeshBasicNodeMaterial();
+  const stand = [POSES.stand.x, POSES.stand.z];
+
+  function lookOf(name) {
+    if (!looks[name]) {
+      const values = lookUniforms(name, 'a', 0, stand);
+      looks[name] = { name, values, mats: createTslMaterials(values, ice, { walk: true }), extras: null, compiled: false, fog: false };
+    }
+    return looks[name];
+  }
+  // the names the engine writes that this world's shaders do not have (the shadow map, the time)
+  const IGNORE = new Set(['uTime', 'uGroundY', 'uShMix', 'uShC', 'uShCB', 'uShPA', 'uShPB', 'uBakeC', 'uBakeSun1', 'uBakeSun2', 'uBakeK', 'uFill', 'uFade']);
+  function createMaterials(values) {
+    active = values.name;
+    const L = lookOf(active);
+    return {
+      ground: dummy, sky: L.mats.sky, bake, uniforms: L.mats.uniforms, fns: {},
+      set(name, v) {
+        if (name === '__look') { if (sceneApi) sceneApi.want(v); return; }
+        if (IGNORE.has(name)) return;
+        const M = looks[active].mats;
+        if (name in M.uniforms) M.set(name, v);
+      },
+    };
+  }
+
+  async function createScene(ctx) {
+    const { renderer, scene, sky, camera, reduced } = ctx;
+    const isGPU = renderer.backend.isWebGPUBackend === true;
+    // (?sw=a,b: switch parts off for timing, scripts only: nocull, noridge, nosparks, notowers)
+    const SW = new Set((ctx.url?.get('sw') || '').split(','));
+    // the sky after the ground and the growths, depth-tested (the look's order: the wall's full detail
+    // only where the ice does not cover it)
+    sky.renderOrder = 1;
+    const ring = buildRing(THREE);
+    const meshes = [];
+    for (const B of ring.bands) {
+      B.meshes = B.geoms.map((g) => { const m = new THREE.Mesh(g, lookOf(active).mats.ground); m.frustumCulled = false; scene.add(m); meshes.push(m); return m; });
+    }
+    const ridge = new THREE.Mesh(new THREE.BufferGeometry(), lookOf(active).mats.ridge);
+    ridge.frustumCulled = false; ridge.renderOrder = -1; ridge.visible = false;
+    scene.add(ridge);
+    const towers = { mesh: null, cell: null, count: 0 };
+    let originOverride = null, ridgeHold = false;   // (scripts: the pop checks)
+    let origin = null, stripO = [0, 0], stripR = [0, 0], ridgeJob = null, ridgeInfo = null, ridgeId = 0;
+    const setAll = (name, v) => { for (const L of Object.values(looks)) L.mats.set(name, v); };
+
+    // ---- the ridge mesh, laid in a worker
+    let worker = null;
+    try { worker = new Worker(new URL('./ridge-worker.js', import.meta.url), { type: 'module' }); } catch { worker = null; }
+    let ridgeResolve = null;
+    const takeRidge = (m) => {
+      ridgeJob = null;
+      const g = new THREE.BufferGeometry();
+      if (m.tiles) {
+        g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3));
+        g.setIndex(new THREE.BufferAttribute(m.idx, 1));
+      }
+      const old = ridge.geometry;
+      ridge.geometry = g; old.dispose();
+      ridge.visible = m.tiles > 0 && !SW.has('noridge');
+      ridge.position.set(m.origin[0], 0, m.origin[1]);
+      stripO = m.origin; stripR = m.tiles ? [WALKGRID.ridgeR[0] - 0.01, m.range[1]] : [0, 0];
+      setAll('uStripO', stripO); setAll('uStripR', stripR);
+      ridgeInfo = { tiles: m.tiles, vertices: m.pos.length / 3, ms: m.ms, origin: m.origin.map((v) => +v.toFixed(2)) };
+      if (ridgeResolve) { const r = ridgeResolve; ridgeResolve = null; r(); }
+    };
+    if (worker) worker.onmessage = (e) => { if (e.data.id === ridgeId) takeRidge(e.data); };
+    const askRidge = (o) => {
+      ridgeId++;
+      ridgeJob = { origin: o, id: ridgeId };
+      if (worker) worker.postMessage({ id: ridgeId, origin: o, r0: WALKGRID.ridgeR[0], r1: WALKGRID.ridgeR[1] });
+    };
+
+    // ---- each time's placed things
+    function extrasFor(L) {
+      if (L.extras) return L.extras;
+      const t0 = performance.now();
+      const P = placeLook(L.name, L.values);
+      const grp = new THREE.Group();
+      const M = L.mats;
+      if (P.streaks.A.length) grp.add(M.makeStreaks(P.streaks.A.length / 3, P.streaks.A, P.streaks.B, P.streaks.D, false));
+      if (P.refl.A.length) grp.add(M.makeStreaks(P.refl.A.length / 3, P.refl.A, P.refl.B, P.refl.D, true, true));
+      const lit = [], refl = [];
+      for (let i = 0; i < P.lights.length; i += 7) {
+        const [x, y, z, rad, s, kind, W] = P.lights.slice(i, i + 7);
+        lit.push([x, y, z, rad, s, kind, 0]);
+        if (W > -100) refl.push([x, 2 * W - y, z, rad, s * 0.3, kind, W]);
+      }
+      const spr = (arr, reflections) => {
+        if (!arr.length) return;
+        const pos = new Float32Array(arr.length * 3), dat = new Float32Array(arr.length * 4);
+        arr.forEach((a, i) => { pos.set(a.slice(0, 3), i * 3); dat.set(a.slice(3, 7), i * 4); });
+        grp.add(M.makeLights(arr.length, pos, dat, reflections, reflections));
+      };
+      spr(lit, false); spr(refl, true);
+      if (P.growths.pos.length) { const m = new THREE.Mesh(growthGeometry(THREE, P.growths), M.makeBudMaterial()); m.frustumCulled = false; grp.add(m); }
+      // the streamed towers in this time's material (the geometry is shared)
+      L.towerMat = M.makeBudMaterial();
+      if (SW.has('nosparks')) grp.children.forEach((c) => { if (!c.geometry?.attributes?.aBud) c.visible = false; });
+      L.extras = grp;
+      L.placed = { ...P.counts, ms: Math.round(performance.now() - t0) };
+      return grp;
+    }
+
+    // ---- towers further out, streamed by kilometre cell (none within WALKGRID.towerFrom of the origin,
+    // where each time's own stand), all within towerReach of the eye; rebuilt when the eye's cell changes
+    const towerSeed = (ci, cj) => (hash2(ci * 7 + 11, cj * 13 - 5) * 4294967296) >>> 0;
+    function streamTowers(ex, ez) {
+      const T = WALKGRID, C = T.towerCell;
+      const cell = [Math.floor(ex / C), Math.floor(ez / C)];
+      if (towers.cell && towers.cell[0] === cell[0] && towers.cell[1] === cell[1]) return false;
+      towers.cell = cell;
+      const out = { pos: [], dat: [], idx: [] };
+      const n = Math.ceil(T.towerReach / C) + 1;
+      let count = 0;
+      for (let cj = cell[1] - n; cj <= cell[1] + n; cj++) for (let ci = cell[0] - n; ci <= cell[0] + n; ci++) {
+        if (hash2(ci + 401, cj - 233) > T.towerP) continue;
+        const x = (ci + 0.2 + 0.6 * hash2(ci - 19, cj + 7)) * C, z = (cj + 0.2 + 0.6 * hash2(ci + 3, cj - 77)) * C;
+        if (Math.hypot(x, z) < T.towerFrom || Math.hypot(x - ex, z - ez) > T.towerReach) continue;
+        const g = ground(x, z);
+        if (g[0] < 0.05) continue;   // (not on open water)
+        const r = rng(towerSeed(ci, cj));
+        const H = 30 + 40 * r();
+        spireInto(out, r, [x, Math.max(g[0], 0.2) - 0.06 * H - 0.5, z], H * 1.06, H * (0.15 + 0.07 * r()), false);
+        count++;
+      }
+      if (towers.mesh) { scene.remove(towers.mesh); towers.mesh.geometry.dispose(); towers.mesh = null; }
+      towers.count = count;
+      if (count && !SW.has('notowers')) {
+        towers.mesh = new THREE.Mesh(growthGeometry(THREE, out), looks[active].towerMat);
+        towers.mesh.frustumCulled = false;
+        scene.add(towers.mesh);
+      }
+      return true;
+    }
+
+    // ---- the time on screen, and the change to another
+    let want = active, busy = false;
+    const fade = { el: null, t: 0, dur: reduced ? 0.4 : 2.4 };
+    function show(name) {
+      const L = looks[name];
+      for (const m of meshes) m.material = L.mats.ground;
+      ridge.material = L.mats.ridge;
+      sky.material = L.mats.sky;
+      for (const o of Object.values(looks)) if (o.extras) o.extras.visible = o === L;
+      if (towers.mesh) towers.mesh.material = L.towerMat;
+      active = name;
+    }
+    function prime(L) {
+      if (origin) L.mats.set('uGridOrigin', origin);
+      L.mats.set('uStripO', stripO); L.mats.set('uStripR', stripR);
+      if (!L.fog) { L.mats.bakeFog(renderer); L.fog = true; }
+    }
+    async function build(name) {
+      const L = lookOf(name);
+      if (L.compiled) return L;
+      const grp = extrasFor(L);
+      grp.visible = false;
+      scene.add(grp);
+      prime(L);
+      // compile the time's materials before it is shown (a scene of stand-ins sharing the geometries)
+      const tmp = new THREE.Scene();
+      tmp.add(new THREE.Mesh(ring.bands[1].geoms[0], L.mats.ground), new THREE.Mesh(ring.bands[1].geoms[0], L.mats.ridge), new THREE.Mesh(sky.geometry, L.mats.sky));
+      const g2 = grp.clone(); g2.visible = true; tmp.add(g2);
+      if (towers.mesh) tmp.add(new THREE.Mesh(towers.mesh.geometry, L.towerMat));
+      try { await renderer.compileAsync(tmp, camera); } catch { /* compiled on first use instead */ }
+      L.compiled = true;
+      return L;
+    }
+    async function settle() {
+      if (busy) return;
+      busy = true;
+      while (want !== active) {
+        const name = want;
+        await build(name);
+        if (want !== name) continue;
+        // the cross-fade: the frame as it is, held over the canvas and faded out over the new time
+        const c = renderer.domElement;
+        try {
+          renderer.render(scene, camera);
+          if (!fade.el) {
+            fade.el = document.createElement('canvas');
+            fade.el.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+            c.parentNode.append(fade.el);
+          }
+          fade.el.width = c.width; fade.el.height = c.height;
+          fade.el.getContext('2d').drawImage(c, 0, 0);
+          fade.t = fade.dur; fade.el.style.opacity = '1'; fade.el.style.display = '';
+        } catch { fade.t = 0; }
+        show(name);
+      }
+      busy = false;
+    }
+    sceneApi = { want(name) { if (!LOOKS[name]) return; want = name; settle(); } };
+
+    // ---- per frame
+    const frustum = new THREE.Frustum(), pv = new THREE.Matrix4();
+    const nSec = WALKGRID.sectors, dA = (2 * Math.PI) / nSec;
+    const pt = new THREE.Vector3();
+    const draws = ring.bands.map(() => ({ start: 0, count: 0 }));
+    let cullKey = '';
+    function cull() {
+      camera.updateMatrixWorld();
+      pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      // (only when the view or the grid has moved)
+      const key = pv.elements.join(',') + origin.join(',');
+      if (key === cullKey) return;
+      cullKey = key;
+      frustum.setFromProjectionMatrix(pv, camera.coordinateSystem);
+      const P = frustum.planes;
+      ring.bands.forEach((B, bi) => {
+        const vis = new Uint8Array(nSec);
+        // (the band about the feet: from the first ring, and no higher than a little over the eye; the
+        // sectors behind are then out of the near plane)
+        const rs = [Math.max(B.r0, GRID.r0), B.r1 * 1.002];
+        const top = bi === 0 ? Math.min(B.top, camera.position.y + 1.5) : B.top;
+        const marg = B.r1 * (1 - Math.cos(dA / 4)) + 0.05;
+        for (let s = 0; s < nSec; s++) {
+          let inside = true;
+          for (const pl of P) {
+            let out = true;
+            for (const r of rs) {
+              for (const a of [s * dA, (s + 0.5) * dA, (s + 1) * dA]) {
+                for (const y of [-1, top]) {
+                  pt.set(origin[0] + r * Math.cos(a), y, origin[1] + r * Math.sin(a));
+                  if (pl.distanceToPoint(pt) > -marg) { out = false; break; }
+                }
+                if (!out) break;
+              }
+              if (!out) break;
+            }
+            if (out) { inside = false; break; }
+          }
+          vis[s] = inside ? 1 : 0;
+        }
+        // the shortest run of sectors (round the ring) that holds every visible one: the complement of
+        // the longest run of hidden ones
+        let nVis = 0; for (const v of vis) nVis += v;
+        let start = 0, count = nSec;
+        if (SW.has('nocull')) nVis = nSec;
+        if (nVis === 0) count = 0;
+        else if (nVis < nSec) {
+          let best = 0, bestEnd = 0, run = 0;
+          for (let k = 0; k < 2 * nSec; k++) { if (!vis[k % nSec]) { run++; if (run > best) { best = Math.min(run, nSec); bestEnd = k; } } else run = 0; }
+          start = (bestEnd + 1) % nSec; count = nSec - best;
+        }
+        const D = draws[bi]; D.start = start; D.count = count;
+        const a = Math.min(count, nSec - start), b = count - a;
+        B.geoms[0].setDrawRange(start * B.perSec, a * B.perSec); B.meshes[0].visible = a > 0;
+        B.geoms[1].setDrawRange(0, b * B.perSec); B.meshes[1].visible = b > 0;
+      });
+    }
+
+    function update(dt, cam) {
+      const ex = cam.position.x, ez = cam.position.z, st = WALKGRID.ORIGIN_STEP;
+      const o = originOverride || [Math.round(ex / st) * st, Math.round(ez / st) * st];
+      if (!origin || o[0] !== origin[0] || o[1] !== origin[1]) {
+        origin = o;
+        setAll('uGridOrigin', origin);
+        for (const m of meshes) m.position.set(origin[0], 0, origin[1]);
+      }
+      const L = looks[active];
+      L.mats.set('uPxA', (2 * Math.tan((cam.fov * DEG) / 2)) / Math.max(1, renderer.domElement.height));
+      cull();
+      if (!ridgeHold && !ridgeJob && (!ridgeInfo || Math.hypot(ex - stripO[0], ez - stripO[1]) > WALKGRID.RIDGE_RELAY)) askRidge([Math.round(ex / st) * st, Math.round(ez / st) * st]);
+      streamTowers(ex, ez);
+      if (fade.t > 0) { fade.t = Math.max(0, fade.t - dt); fade.el.style.opacity = String(fade.t / fade.dur); if (fade.t === 0) fade.el.style.display = 'none'; }
+    }
+
+    // ---- the start: the first time's materials, its placed things, the ridge mesh laid before the
+    // first frame
+    {
+      const L = lookOf(active);
+      const grp = extrasFor(L);
+      scene.add(grp);
+      camera.updateMatrixWorld();
+      update(0, camera);
+      prime(L);
+      L.compiled = true;
+      show(active);
+      if (worker) await new Promise((res) => { ridgeResolve = res; });
+    }
+
+    // (scripts, ?test=1) the GPU formula against height.js at 64 points about org, sc apart (the look
+    // test's probe pattern)
+    async function probe(org, sc) {
+      const M = looks[active].mats;
+      M.set('uProbeO', org); M.set('uProbeS', sc);
+      const sc2 = new THREE.Scene();
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), M.probe);
+      quad.frustumCulled = false; sc2.add(quad);
+      const rt = new THREE.RenderTarget(8, 8, { type: THREE.FloatType, depthBuffer: false });
+      renderer.setRenderTarget(rt); renderer.render(sc2, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)); renderer.setRenderTarget(null);
+      const data = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, 8, 8);
+      rt.dispose(); quad.geometry.dispose();
+      const stride = data.length > 256 ? (data.length - 32) / 7 : 32;
+      let maxDiff = 0;
+      for (let i = 0; i < 64; i++) {
+        const o = Math.floor(i / 8) * stride + (i % 8) * 4;
+        const ix = Math.round(data[o + 2]), iy = Math.round(data[o + 3]);
+        const x = org[0] + (ix * 13.7 - iy * 5.1) * sc, z = org[1] + (iy * 11.3 + ix * 2.9) * sc;
+        maxDiff = Math.max(maxDiff, Math.abs(data[o] - ground(x, z)[0]));
+      }
+      return maxDiff;
+    }
+    // (scripts) hold the grid's origin, or lay the ridge mesh about a given point and hold it there
+    const relay = (o) => new Promise((res) => { ridgeHold = true; ridgeResolve = res; askRidge(o); });
+    if (ctx.testMode) window.__stormwall = { probe, forceOrigin: (o) => { originOverride = o; }, relay, releaseRidge: () => { ridgeHold = false; } };
+
+    return {
+      update,
+      info: () => ({ active, ring: { vertices: ring.vertices, rings: ring.rings, bands: ring.bands.length, draws: draws.map((d) => [d.start, d.count]) },
+        origin, ridge: ridgeInfo, towers: towers.count, placed: Object.fromEntries(Object.entries(looks).filter(([, L]) => L.placed).map(([n, L]) => [n, L.placed])),
+        backend: isGPU ? 'webgpu' : 'webgl2' }),
+      dispose() { try { worker?.terminate(); } catch { /* gone */ } fade.el?.remove(); },
+    };
+  }
+
+  return { createMaterials, createScene };
+}

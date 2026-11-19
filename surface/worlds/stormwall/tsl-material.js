@@ -154,7 +154,12 @@ function bakeNoise(N) {
   return tex;
 }
 
-export function createTslMaterials(values, tex) {
+// opts.walk (the walking build, surface/worlds/stormwall/scene.js): the ridge mesh has its own origin
+// (uStripO), laid every few metres while the ground grid's origin moves on its own lattice, and the
+// reflections of the lights are placed in the water from the eye on the GPU (makeLights, makeStreaks
+// with mirror). Without it the look test's materials are built exactly as they were.
+export function createTslMaterials(values, tex, opts = {}) {
+  const WALK = !!opts.walk;
   // ---------------------------------------------------------------- uniforms
   const GLOWLOOK = values.uRiverB[1] > 0.3;   // (round eight) near: the lit fracture is built
   const U = {};
@@ -166,6 +171,7 @@ export function createTslMaterials(values, tex) {
   const uProbeO = uniform(new THREE.Vector2());
   const uProbeS = uniform(1.0);   // (round six) the probe pattern's scale: 1 the wide pattern, small to sample one ridge closely
   const uStripR = uniform(new THREE.Vector2(0, 0));   // (round seven) the radii the ridge mesh covers (none: 0, 0)
+  const uStripO = uniform(new THREE.Vector2());       // (walk) the ridge mesh's own origin
   const domes = bakeDomes();
   const ntex = bakeNoise(TN.N), ntexH = bakeNoise(TNH.N);
   // (texel centres sit at lattice points and half-cells, so offset by half a texel)
@@ -891,7 +897,9 @@ export function createTslMaterials(values, tex) {
     const out = mix(col, sky, hz).add(inner.mul(float(1.0).sub(hz.mul(0.6)))).toVar();
     out.assign(mix(out, mix(U.uWallHigh, sky, 0.35), smoothstep(U.uWallTop.x, U.uWallTop.y, Yw).mul(mF)));
     const half = U.uWallGeo.w;
-    const a = smoothstep(half, half.mul(0.72), abs(Sw)).mul(w.w).mul(step(1e-3, dnRaw)).toVar();
+    // (walk: seen from the side, where the face turns edge-on to the eye, it thins out over its last 7
+    // degrees instead of ending on a line; the look test never looked that way)
+    const a = smoothstep(half, half.mul(0.72), abs(Sw)).mul(w.w).mul(WALK ? smoothstep(0.0, 0.12, dnRaw) : step(1e-3, dnRaw)).toVar();
     // (after) the face has a top: billowed, it gives way to the open sky
     If(U.uFace2.z.greaterThan(0.0), () => {
       a.mulAssign(float(1.0).sub(smoothstep(U.uWallTop.x, U.uWallTop.y, Yw.sub(B.x.sub(0.55).add(turb.mul(0.45)).mul(U.uFace2.z))).mul(mF)));
@@ -997,8 +1005,10 @@ export function createTslMaterials(values, tex) {
   const twStrip = (r0) => max(r0.mul(RIDGE_MESH.k * RIDGE_MESH.tw), 0.02);
   const makeGround = (strip) => {
   const groundMat = new THREE.MeshBasicNodeMaterial();
+  // (walk: the ridge mesh is laid about its own origin)
+  const org = strip && WALK ? uStripO : uGridOrigin;
   const meshV = Fn(() => {
-    const gxz = positionLocal.xz.add(uGridOrigin).toVar();
+    const gxz = positionLocal.xz.add(org).toVar();
     const r0 = length(positionLocal.xz).toVar();
     // (the mesh's steps are wider than the shading's (RISER_MESH), so a step spans several of the
     // mesh's cells whichever way it runs and the triangles never cut it into a saw; the shading draws
@@ -1012,7 +1022,10 @@ export function createTslMaterials(values, tex) {
     const cs = max(r0.mul((2 * Math.PI) / GRID.segments), r0.mul(r0).mul(GRID.ringK)).toVar();
     const rvW = max(float(0.04), r0.mul(RISER_MESH)).toVar();
     // (round seven) where the ridge mesh lies, the grid carries only a ridge's drift, under it
-    const nbV = strip ? float(1.0) : float(1.0).sub(step(uStripR.x, r0).mul(step(r0, uStripR.y))).toVar();
+    let nbV;
+    if (strip) nbV = float(1.0);
+    else if (WALK) { const rS = length(gxz.sub(uStripO)).toVar(); nbV = float(1.0).sub(step(uStripR.x, rS).mul(step(rS, uStripR.y))).toVar(); }
+    else nbV = float(1.0).sub(step(uStripR.x, r0).mul(step(r0, uStripR.y))).toVar();
     const oV = openness(gxz).toVar();
     const G1 = groundAt(gxz, rvW, tw0, nbV, oV);
     if (strip) return vec4(gxz, max(G1.g.x, G1.g.y), 0.0);
@@ -1061,13 +1074,13 @@ export function createTslMaterials(values, tex) {
     const flat = smoothstep(130.0, 220.0, r0).mul(smoothstep(0.3, 0.7, oV));
     return vec4(moved, mix(max(g0.x, g0.y), float(0.04), flat), 0.0);
   })().toVar();
-  groundMat.positionNode = vec3(meshV.x.sub(uGridOrigin.x), meshV.z, meshV.y.sub(uGridOrigin.y));
+  groundMat.positionNode = vec3(meshV.x.sub(org.x), meshV.z, meshV.y.sub(org.y));
   const vXZ = varying(meshV.xy, 'vXZ');
   groundMat.fragmentNode = Fn(() => {
     const ro = cameraPosition;
     const xz = vXZ.toVar();
     const fw = length(fwidth(xz)).toVar();
-    const r0 = length(xz.sub(uGridOrigin)).toVar();
+    const r0 = length(xz.sub(org)).toVar();
     const rw = max(max(float(0.04), fw.mul(1.2)), r0.mul(RISER_R)).toVar();
     const tw = (strip ? twStrip(r0) : twOf(r0)).toVar();
     const oW = openness(xz).toVar();
@@ -1561,18 +1574,28 @@ export function createTslMaterials(values, tex) {
   // One instanced Sprite. pos: the light (or, for a reflection, the point on the water where it is
   // seen); dat: [radius (m), strength, kind (0 spark, 1 bud), unused]. A light smaller than a pixel
   // is drawn a pixel and a half wide, dimmed so it keeps its total light.
-  const makeLights = (count, posArr, datArr, reflections) => {
-    const P = instancedBufferAttribute(new THREE.InstancedBufferAttribute(posArr, 3), 'vec3');
+  // (walk, mirror: a reflection's pos is the light's mirror image under the water, dat.w the water's
+  // level; it is drawn where the eye sees it, on the water (the image pulled along the eye's ray onto
+  // the water's plane, a hair nearer), so it is depth-tested like the water itself)
+  const onWater = (img, wl) => {
+    const t = cameraPosition.y.sub(wl).div(max(cameraPosition.y.sub(img.y), 1e-3)).mul(1.0 - 3e-4).toVar();
+    return { Q: cameraPosition.add(img.sub(cameraPosition).mul(t)), t };
+  };
+  const makeLights = (count, posArr, datArr, reflections, mirror = false) => {
+    const P0 = instancedBufferAttribute(new THREE.InstancedBufferAttribute(posArr, 3), 'vec3');
     const D = instancedBufferAttribute(new THREE.InstancedBufferAttribute(datArr, 4), 'vec4');
-    const mat = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, depthTest: !reflections, blending: THREE.AdditiveBlending });
+    const mat = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, depthTest: !reflections || mirror, blending: THREE.AdditiveBlending });
+    const W = mirror ? onWater(P0, D.w) : null;
+    const P = mirror ? W.Q : P0;
     mat.positionNode = P;
     const dist = length(P.sub(cameraPosition));
-    const size = max(D.x.mul(2.0), dist.mul(U.uPxA).mul(1.6)).toVar();
+    const Dx = mirror ? D.x.mul(W.t) : D.x;
+    const size = max(Dx.mul(2.0), dist.mul(U.uPxA).mul(1.6)).toVar();
     mat.scaleNode = vec2(size.mul(4.0), size.mul(4.0));
     mat.colorNode = Fn(() => {
       const q = uv().sub(0.5).mul(4.0).toVar();       // in units of the light's own size
       const r2 = dot(q, q);
-      const k = D.x.mul(2.0).div(size);
+      const k = Dx.mul(2.0).div(size);
       const core = exp(r2.mul(-2.2)).mul(k.mul(k)).toVar();
       const halo = exp(r2.mul(-0.6)).mul(0.03).mul(k).mul(float(1.0).sub(smoothstep(1.2, 1.95, sqrt(r2))));
       const c = mix(U.uSparkCol, U.uBudCol, D.z);
@@ -1592,7 +1615,7 @@ export function createTslMaterials(values, tex) {
   // as a quad turned about its own axis to face the eye (four vertices per streak, one draw).
   // aD: [half width (m), strength, unused, unused]. A streak thinner than a pixel is drawn about a
   // pixel and a half wide, dimmed so it keeps its total light. Bright at the head, fading to the tail.
-  const makeStreaks = (count, A, Bp, Dd, reflections) => {
+  const makeStreaks = (count, A, Bp, Dd, reflections, mirror = false) => {
     const g = new THREE.BufferGeometry();
     const n4 = count * 4;
     const pa = new Float32Array(n4 * 3), pb = new Float32Array(n4 * 3), pc = new Float32Array(n4 * 2), pd = new Float32Array(n4 * 4);
@@ -1611,7 +1634,7 @@ export function createTslMaterials(values, tex) {
     g.setAttribute('aC', new THREE.BufferAttribute(pc, 2));
     g.setAttribute('aD', new THREE.BufferAttribute(pd, 4));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
-    const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: !reflections, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    const mat = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, depthTest: !reflections || mirror, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
     const a0 = attribute('position', 'vec3'), b0 = attribute('aB', 'vec3'), c0 = attribute('aC', 'vec2'), d0 = attribute('aD', 'vec4');
     const ax = b0.sub(a0);
     const len = max(length(ax), 1e-4);
@@ -1621,7 +1644,8 @@ export function createTslMaterials(values, tex) {
     const dist = length(toC);
     const side = normalize(cross(dirW, toC.div(dist)).add(vec3(0.0, 1e-5, 0.0)));
     const hw = max(d0.x, dist.mul(U.uPxA).mul(0.75));
-    mat.positionNode = mid.add(side.mul(c0.y.mul(hw).mul(3.0))).add(dirW.mul(c0.x.mul(2.0).sub(1.0)).mul(hw).mul(1.5));
+    const vCorner = mid.add(side.mul(c0.y.mul(hw).mul(3.0))).add(dirW.mul(c0.x.mul(2.0).sub(1.0)).mul(hw).mul(1.5));
+    mat.positionNode = mirror ? onWater(vCorner, d0.z).Q : vCorner;
     const vAcross = varying(c0.y.mul(3.0), 'vAcross');
     const vAlong = varying(c0.x, 'vAlong');
     const vK = varying(d0.x.div(hw), 'vK');
@@ -1718,7 +1742,7 @@ export function createTslMaterials(values, tex) {
       renderer.setRenderTarget(null);
     },
     set(name, v) {
-      const u = name === 'uGridOrigin' ? uGridOrigin : name === 'uProbeO' ? uProbeO : name === 'uProbeS' ? uProbeS : name === 'uStripR' ? uStripR : U[name];
+      const u = name === 'uGridOrigin' ? uGridOrigin : name === 'uProbeO' ? uProbeO : name === 'uProbeS' ? uProbeS : name === 'uStripR' ? uStripR : name === 'uStripO' ? uStripO : U[name];
       if (typeof u.value === 'number') u.value = v; else u.value.fromArray(v);
     },
   };
