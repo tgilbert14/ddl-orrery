@@ -1415,14 +1415,14 @@ export function createTslMaterials(values, tex, opts = {}) {
     if (brQ) {
       brQ.assign(select(interior, float(0.0), select(onHum, float(1.0), gFar ? select(e.greaterThan(0.05), float(2.0), float(3.0)) : float(3.0))));
       // (a lane learns whether its quad parts from the differences of a flag: for a 0/1 flag they are 0 only
-      // where all four agree. A quad that parts only between the closed form and the far quad's slope takes the
-      // closed form, the edge's shape there being under a pixel; one that touches the hummock or the near
-      // differences takes differences at the pixel)
+      // where all four agree. A quad that touches the hummock takes differences at the pixel; any other that
+      // parts takes the closed form: it lies on the outer edge of an edge's zone, where the edge's shape has
+      // died away, or where the far quad's slope begins, where that shape is under a pixel)
       const mixed = (v) => { const vy = dFdy(v).toVar(); return abs(dFdx(v)).add(abs(vy)).add(abs(dFdx(vy))).greaterThan(0.01); };
-      const fD = select(or(brQ.greaterThan(2.5), and(brQ.greaterThan(0.5), brQ.lessThan(1.5))), float(1.0), float(0.0)).toVar();
-      const anyD = or(fD.greaterThan(0.5), mixed(fD)).toVar();
+      const fH = select(and(brQ.greaterThan(0.5), brQ.lessThan(1.5)), float(1.0), float(0.0)).toVar();
+      const anyH = or(fH.greaterThan(0.5), mixed(fH)).toVar();
       const partQ = mixed(brQ).toVar();
-      brQ.assign(select(partQ, select(anyD, float(3.0), float(0.0)), brQ));
+      brQ.assign(select(partQ, select(anyH, float(3.0), float(0.0)), brQ));
     }
     const IFc = If(brQ ? brQ.lessThan(0.5) : interior, () => {
       const ax = int(A.x).toVar(), ay = int(A.y).toVar();
@@ -1536,6 +1536,9 @@ export function createTslMaterials(values, tex, opts = {}) {
       snowA.assign(mix(snowA, cover.sub(0.5).mul(1.6).add(0.5).add(nF.mul(0.95)), humK));
     });
     const snowW = max(fwidth(snowA).mul(0.75), 0.06).toVar();
+    // (walk 4: on the hummock a fixed width: across the silhouette of one of its crests over its own far flank
+    // a pixel quad spans two surfaces, and the snow's differences there drew a dotted line along every crest)
+    if (WALK) snowW.assign(mix(snowW, float(0.1), smoothstep(0.0, 0.05, humK)));
     const snowM = smoothstep(float(0.5).sub(snowW), float(0.5).add(snowW), snowA).toVar();
     const rv0 = river(xz).toVar();
     // (round eight) the seam: the lit fracture, a strip of clear glazed ice scoured bare. Round nine: near
@@ -1595,7 +1598,8 @@ export function createTslMaterials(values, tex, opts = {}) {
     // round the hummock's foot. Only where a pixel spans more than a few centimetres: near, the crust stays crisp)
     const kW = snowW.mul(smoothstep(0.02, 0.06, fw).mul(2.0).add(1.0));
     const snowMc = WALK ? smoothstep(float(0.5).sub(kW), float(0.5).add(kW), snowA).mul(float(1.0).sub(inSC.mul(0.97))) : snowM;
-    gD.addAssign(clamp(slopeOf(snowMc.mul(0.012)), vec2(-1.5), vec2(1.5)).mul(float(1.0).sub(steep)));
+    // (and not on the hummock, for the same reason: its snow's edges are its spalls, broken by their own noise)
+    gD.addAssign(clamp(slopeOf(snowMc.mul(0.012)), vec2(-1.5), vec2(1.5)).mul(float(1.0).sub(steep)).mul(WALK ? float(1.0).sub(smoothstep(0.0, 0.05, humK)) : float(1.0)));
     const grad = grad0.add(gD).add(gR.mul(bareW.mul(0.65).add(0.35))).toVar();
     // (round nine: the lip's low face is mostly drifted over: a fifth of its tilt, so it takes the sky as snow does)
     const n = normalize(vec3(grad.x.negate(), 1.0, grad.y.negate()).mul(vec3(float(1.0).sub(foreK.mul(0.8)), 1.0, float(1.0).sub(foreK.mul(0.8))))).toVar();
