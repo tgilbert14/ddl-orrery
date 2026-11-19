@@ -1135,7 +1135,8 @@ export function createTslMaterials(values, tex, opts = {}) {
       return vec4(skyColor(vec3(az.cos().mul(el.cos()), el.sin(), az.sin().mul(el.cos())), 1), 1.0);
     })();
   }
-  const reflMapped = (R) => texture(reflRT.texture, vec2(atan(R.z, R.x).div(2 * Math.PI).add(0.5), sqrt(atan(R.y, length(R.xz)).div(Math.PI / 2)))).level(0).xyz;
+  // (a render target is read with v from its top: the bake's uv().y = 1 row comes back at v = 0, on both backends)
+  const reflMapped = (R) => texture(reflRT.texture, vec2(atan(R.z, R.x).div(2 * Math.PI).add(0.5), float(1.0).sub(sqrt(atan(R.y, length(R.xz)).div(Math.PI / 2))))).level(0).xyz;
   // (how far outside the cone about the default view a direction lies, 0..1: the deck's own cone)
   const outCone = (rd) => float(1.0).sub(smoothstep(Math.cos(WS.clear[1] * DEG), Math.cos(WS.clear[0] * DEG), dot(rd, vec3(...V0))));
   // (round four) the air: distance haze that also takes the colour out (aerial perspective), and a
@@ -1799,6 +1800,7 @@ export function createTslMaterials(values, tex, opts = {}) {
   const skyMat = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: true });
   skyMat.fragmentNode = Fn(() => {
     const rd = normalize(positionWorld.sub(cameraPosition)).toVar();
+    if (WS && PROF.has('skymap')) return vec4(finish(reflMapped(rd)), 1.0);
     return vec4(finish(skyColor(rd, 2)), 1.0);
   })();
 

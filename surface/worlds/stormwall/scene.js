@@ -23,7 +23,7 @@ import { placeLook } from './placements.js';
 import { growthGeometry } from './growths.js';
 import { ground } from './height.js';
 
-// (?prof=a,b: shading terms switched off for timing, scripts only: nodeck, norefl, nowall1, nowater, nounder, nofore, noopen, interior, reflexact)
+// (?prof=a,b: shading terms switched off for timing, scripts only: nodeck, norefl, nowall1, nowater, nounder, nofore, noopen, interior, nofar, reflexact, skymap, showdiff)
 const PROF = new Set((typeof location !== 'undefined' ? new URLSearchParams(location.search).get('prof') || '' : '').split(','));
 
 export const WALKGRID = {
