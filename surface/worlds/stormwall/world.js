@@ -8,18 +8,20 @@
 //
 // URL switches of this world's own (the engine's are in engine/main.js):
 //   start=stand|ledge|edge  where the walk starts (default stand): see starts() below
-//   fov=N                   the vertical field of view (default: the starting time's look test value)
+//   fov=N                   the vertical field of view (default 48, the Dust Sea's first person; 66 portrait)
 
 import * as P from './params.js';
-import { ground } from './height.js';
+import { ground, HUMMOCK_ON } from './height.js';
+// (walk 2) the walk's ground carries the hummock of old pressure ice (params.js G.hummock), not the look
+// test's ledge: set before anything samples the ground
+HUMMOCK_ON.on = true;
 import * as times from './times.js';
-import { WALK } from '../../engine/walker.js';
 
 export const name = 'Stormwall';
 export const slug = 'stormwall';
 export const figure = false;
 export { times };
-const { ICE, LOOKS, POSES, DEG } = P;
+const { ICE, POSES, DEG } = P;
 
 // the ground the walker stands on: the look test's verified height (ground()[0], the same formula the
 // GPU draws, checked against it in the look test and again by the walk's gates)
@@ -41,21 +43,25 @@ export function blocked(x, z) {
 export const findCrest = () => ({ x: POSES.stand.x, z: POSES.stand.z });
 export const WIND = [Math.cos(ICE.windDeg * DEG), Math.sin(ICE.windDeg * DEG)];
 
-// On ice a slope is not a slip face: no slide below 34 degrees (the walker's slide was tuned for sand at
-// 22); nothing steeper than 38 can be walked up (a ridge's steepest plates, a tall raft's face)
-Object.assign(WALK, { slideLoDeg: 34, slideHiDeg: 44, noClimbDeg: 38, sinkSlip: 0 });   // (the feet sink 2 cm into snow, never into a slip face: walker.js reads sinkSlip from 22 to 31 degrees)
+// The walker on ice (engine: world.walker, laid over walker.js WALK at start): a slope is not a slip face,
+// so no slide below 34 degrees (the walker's slide was tuned for sand at 22); nothing steeper than 38 can
+// be walked up (a ridge's steepest plates, a broken face of the hummock); the feet sink 2 cm into snow,
+// never into a slip face (walker.js reads sinkSlip from 22 to 31 degrees)
+export const walker = { slideLoDeg: 34, slideHiDeg: 44, noClimbDeg: 38, sinkSlip: 0 };
 
 const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
-const startTime = times.TIME_NAMES.includes(q.get('time')) ? q.get('time') : times.DEFAULT_TIME;
-const LK = LOOKS[startTime];
-const fov = /^\d{2,3}(\.\d+)?$/.test(q.get('fov') || '') ? Math.min(100, Math.max(20, +q.get('fov'))) : LK.vfov;
+// (walk 2) one camera for every time: the Dust Sea's first-person field of view (48 degrees, 66 on a
+// portrait screen) and one starting pitch, a little up toward the wall. The look test keeps its own
+// per-look cameras (LOOKS[...].vfov, pitchDeg); the walk no longer reads them
+export const VIEW = { vfov: 48, vfovPortrait: 66, pitchDeg: 4 };
+const fov = /^\d{2,3}(\.\d+)?$/.test(q.get('fov') || '') ? Math.min(100, Math.max(20, +q.get('fov'))) : VIEW.vfov;
 
 export const params = {
   G: { windDeg: ICE.windDeg },
   SH: {},
   SHMAP: { w: 4, h: 64 },            // the engine's shadow map: a stand-in (no sun here casts one)
   SKY: { rSky: 40000 },
-  CAM: { eye: 1.7, headingDeg: 0, pitchDeg: LK.pitchDeg, vfov: fov, vfovPortrait: Math.max(fov, LK.vfovPortrait), near: 0.1, far: 60000 },
+  CAM: { eye: 1.7, headingDeg: 0, pitchDeg: VIEW.pitchDeg, vfov: fov, vfovPortrait: Math.max(fov, VIEW.vfovPortrait), near: 0.1, far: 60000 },
   GRID: { rMax: P.GRID.rMax },       // (the engine writes rMax; scene.js keeps its own grid)
   DEG,
 };
@@ -63,17 +69,17 @@ export const params = {
 // Where a walk starts (?start=):
 //   stand  the look test's standing pose, heading 0: the wall ahead, the lead in the middle distance, a
 //          tower; pitched as the starting time's look
-//   ledge  the look test's ledge pose: on the hummock of old ice behind
+//   ledge  on the top of the hummock of old ice behind (G.hummock), a little toward its front: the raised view
 //   edge   at the ice edge, facing the open sea: the last floe on bearing 24, 5 m back from the water
 //          (160 m out; loose floes and open water beyond, the far berg ahead-right)
 export const STARTS = {
   stand: { x: POSES.stand.x, z: POSES.stand.z, headingDeg: 0 },
-  ledge: { x: POSES.ledge.x, z: POSES.ledge.z, headingDeg: 0 },
+  ledge: { x: P.G.hummock.x + 1.2, z: P.G.hummock.z - 0.4, headingDeg: 0 },
   edge: { x: Math.cos(24 * DEG) * 160, z: Math.sin(24 * DEG) * 160, headingDeg: 24 },
 };
 export function starts() {
   const s = STARTS[q.get('start')] || STARTS.stand;
-  const pose = { x: s.x, z: s.z, headingDeg: s.headingDeg, pitchDeg: LK.pitchDeg };
+  const pose = { x: s.x, z: s.z, headingDeg: s.headingDeg, pitchDeg: VIEW.pitchDeg };
   return { top: findCrest(), first: pose, third: pose, figure: { headingDeg: 0, end: { x: s.x, z: s.z }, trail: 0 } };
 }
 

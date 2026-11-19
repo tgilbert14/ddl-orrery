@@ -18,10 +18,13 @@
 // No shadow map: the look's ridge shadows are closed forms. The engine's map is fed a tiny stand-in.
 
 import { createTslMaterials } from './tsl-material.js';
-import { lookUniforms, GRID, RIDGE_MESH, LOOKS, POSES, DEG } from './params.js';
+import { lookUniforms, GRID, RIDGE_MESH, LOOKS, POSES, DEG, WALK_SKY } from './params.js';
 import { placeLook } from './placements.js';
 import { growthGeometry } from './growths.js';
 import { ground } from './height.js';
+
+// (?prof=a,b: shading terms switched off for timing, scripts only: nodeck, norefl, nowall1)
+const PROF = new Set((typeof location !== 'undefined' ? new URLSearchParams(location.search).get('prof') || '' : '').split(','));
 
 export const WALKGRID = {
   sectors: 64,                       // azimuth sectors (each 16 of the 1024 spokes)
@@ -95,7 +98,7 @@ export async function makeGraphics() {
   function lookOf(name) {
     if (!looks[name]) {
       const values = lookUniforms(name, 'a', 0, stand);
-      looks[name] = { name, values, mats: createTslMaterials(values, ice, { walk: true }), extras: null, compiled: false, fog: false };
+      looks[name] = { name, values, mats: createTslMaterials(values, ice, { walk: true, sky: WALK_SKY[name], prof: PROF }), extras: null, compiled: false, fog: false };
     }
     return looks[name];
   }
@@ -118,11 +121,12 @@ export async function makeGraphics() {
   async function createScene(ctx) {
     const { renderer, scene, sky, camera, reduced } = ctx;
     const isGPU = renderer.backend.isWebGPUBackend === true;
-    // (?sw=a,b: switch parts off for timing, scripts only: nocull, noridge, nosparks, notowers)
+    // (?sw=a,b: switch parts off for timing, scripts only: nocull, noridge, nosparks, notowers, nosky, noground)
     const SW = new Set((ctx.url?.get('sw') || '').split(','));
     // the sky after the ground and the growths, depth-tested (the look's order: the wall's full detail
     // only where the ice does not cover it)
     sky.renderOrder = 1;
+    if (SW.has('nosky')) sky.visible = false;
     const ring = buildRing(THREE);
     const meshes = [];
     for (const B of ring.bands) {
@@ -336,6 +340,7 @@ export async function makeGraphics() {
           for (let k = 0; k < 2 * nSec; k++) { if (!vis[k % nSec]) { run++; if (run > best) { best = Math.min(run, nSec); bestEnd = k; } } else run = 0; }
           start = (bestEnd + 1) % nSec; count = nSec - best;
         }
+        if (SW.has('noground')) count = 0;
         const D = draws[bi]; D.start = start; D.count = count;
         const a = Math.min(count, nSec - start), b = count - a;
         B.geoms[0].setDrawRange(start * B.perSec, a * B.perSec); B.meshes[0].visible = a > 0;

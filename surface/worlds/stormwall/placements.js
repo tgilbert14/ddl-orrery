@@ -15,7 +15,7 @@
 
 import * as THREE from 'three/webgpu';
 import { LOOKS, ICE, DEG, POSES, riverOf } from './params.js';
-import { ground, surface, edgeAt, openness } from './height.js';
+import { ground, surface, edgeAt, openness, hummock, HUMMOCK_ON } from './height.js';
 import { spireInto, bergInto } from './growths.js';
 
 // the look test's random stream (stormwall-look/main.js rng)
@@ -24,6 +24,10 @@ export function rng(seed) {
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 export const LOOK_FRAME = [1440, 900];   // the look test's stills (the frame its views were placed in)
+// (walk 2) the towers every time shares: [azimuth from the standing point (deg, 0 the default heading),
+// distance (m), height (m), a seam of light]. Chosen so the default view in each time (heading 0, the
+// walk's one field of view) has one far and hazed: the nearest is 600 m out
+export const SHARED_TOWERS = [[14, 600, 36, false], [-20, 1000, 56, true], [3, 1750, 70, false], [33, 1400, 62, true]];
 
 // values: lookUniforms(look, 'a', 0, stand). Returns { streaks: { A, B, D }, refl: { A, B, D } (D.z: the
 // water's level), lights: [x, y, z, radius, strength, kind, waterLevel] * n (waterLevel -1e4: none),
@@ -75,6 +79,8 @@ export function placeLook(look, values, seed = 1) {
     const dist = Math.hypot(x - eye[0], z - eye[2]);
     const s = (1.2 + 4 * Math.pow(r(), 2)) * (0.25 + 0.75 * Math.exp(-dist / 260)) * (L.river.dim ?? 1);
     const hw = 0.0012 + 0.0016 * r();
+    // (walk 2: none on the hummock, whose old ice covers the floes' joints; its numbers are drawn all the same)
+    if (HUMMOCK_ON.on && (hummock(x, z) > 0.005 || hummock(tx, tz) > 0.005)) return;
     SA.push(...tail); SB.push(...head); SD.push(hw, s, 0, 0);
     const W = waterUnder(head);
     if (W > -100) { RA.push(tail[0], 2 * W - tail[1], tail[2]); RB.push(head[0], 2 * W - head[1], head[2]); RD.push(hw, s * 0.35, W, 0); }
@@ -101,33 +107,45 @@ export function placeLook(look, values, seed = 1) {
     sparks++;
   }
 
-  // ---- growths: the look's forms, where it stood them (by azimuth from the standing eye)
+  // ---- growths. (walk 2) One world, one set of towers: the same forms at the same world positions in
+  // every time (SHARED_TOWERS, built from their own stream), lit and hazed by the time. The look's own
+  // per-time forms are still drawn from its stream and thrown away, so every number after them (the
+  // rows of lights, the berg) is the one the look drew
   const B = L.buds;
   const gOut = { pos: [], dat: [], idx: [] };
   let budCount = 0, seams = 0;
   const halfH = (hfov / 2) / DEG;
+  const nul = { pos: [], dat: [], idx: [] };
   for (let fi = 0; fi < B.forms.length; fi++) {
-    const [azF, rF, hF] = B.forms[fi];
-    const az = (headingDeg + azF * halfH + (rnd() - 0.5) * 4) * DEG;
-    const r = rF * (0.9 + 0.2 * rnd());
-    const cx = eye[0] + Math.cos(az) * r, cz = eye[2] + Math.sin(az) * r;
+    const [, rF, hF] = B.forms[fi];
+    rnd(); rnd();   // (its azimuth and distance)
     const n = 1 + Math.floor(rnd() * 3);
     for (let k = 0; k <= n; k++) {
       const main = k === 0;
-      const rr = main ? 0 : hF * (0.35 + 0.6 * rnd()), aa = rnd() * Math.PI * 2;
-      const x = cx + Math.cos(aa) * rr, z = cz + Math.sin(aa) * rr;
-      const d = Math.hypot(x - eye[0], z - eye[2]);
-      if (d < B.near) continue;
-      const g = ground(x, z);
+      if (!main) { rnd(); }
+      rnd();          // (a piece's offset and bearing; every piece of the look's forms is over 60 m out, so none was skipped)
       const H = main ? hF * (0.85 + 0.3 * rnd()) : hF * (0.12 + 0.3 * rnd());
       const seamOn = main && rnd() < B.open * 0.6;
-      spireInto(gOut, rnd, [x, Math.max(g[0], 0.2) - 0.06 * H - 0.5, z], H * 1.06, H * (0.15 + 0.07 * rnd()), seamOn);
+      nul.pos.length = nul.dat.length = nul.idx.length = 0;
+      spireInto(nul, rnd, [0, 0, 0], H * 1.06, H * (0.15 + 0.07 * rnd()), seamOn);
+      if (seamOn && rF > 150) rnd();
+    }
+  }
+  const tr = rng(4049);
+  for (const [azT, rT, hT, seamT] of SHARED_TOWERS) {
+    const az = azT * DEG;
+    const cx = ps.x + Math.cos(az) * rT, cz = ps.z + Math.sin(az) * rT;
+    const n = 1 + Math.floor(tr() * 3);
+    for (let k = 0; k <= n; k++) {
+      const main = k === 0;
+      const rr = main ? 0 : hT * (0.35 + 0.6 * tr()), aa = tr() * Math.PI * 2;
+      const x = cx + Math.cos(aa) * rr, z = cz + Math.sin(aa) * rr;
+      const g = ground(x, z);
+      const H = main ? hT * (0.85 + 0.3 * tr()) : hT * (0.12 + 0.3 * tr());
+      const seamOn = main && seamT;
+      spireInto(gOut, tr, [x, Math.max(g[0], 0.2) - 0.06 * H - 0.5, z], H * 1.06, H * (0.15 + 0.07 * tr()), seamOn);
       budCount++;
-      if (seamOn) {
-        seams++;
-        // (as the look: a point of the seam's light only for a form more than 150 m from the standing eye)
-        if (d > 150) addLight([x, g[0] + 0.35 * H, z], 0.03, 0.3 + 0.2 * rnd(), 1);
-      }
+      if (seamOn) { seams++; addLight([x, g[0] + 0.35 * H, z], 0.03, 0.4, 1); }
     }
   }
   // far rows of lights out across the ice toward the wall (the look's; the ones out of its view kept)

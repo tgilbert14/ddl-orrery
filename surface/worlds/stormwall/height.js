@@ -65,6 +65,55 @@ export function ledge(x, z) {
   return L.h * t * t * (3 - 2 * t);
 }
 
+// (walk 2) which of the two the ground carries: the look test's ledge (default) or the walk's hummock.
+// Set by the walk's world.js before anything samples the ground; the look test never sets it
+export const HUMMOCK_ON = { on: false };
+// the walk's hummock (G.hummock): a mound of old pressure ice (0 off it). Same maths, same order, in
+// tsl-material.js hummock()
+const WDX = Math.cos(ICE.windDeg * DEG), WDZ = Math.sin(ICE.windDeg * DEG);
+function humLobe(M, x, z, cx, cz, H, ws) {
+  const dx = x - cx, dz = z - cz;
+  const ca = Math.cos(M.axis * DEG), sa = Math.sin(M.axis * DEG);
+  const a = dx * ca + dz * sa, b = dz * ca - dx * sa;
+  const r = Math.hypot(a * M.stretch[0], b * M.stretch[1]);
+  const rr = Math.hypot(dx, dz);
+  const ux = dx / Math.max(rr, 1e-3), uz = dz / Math.max(rr, 1e-3);
+  const d = r + M.warpA * vnoise(x * M.warpF + 4.1, z * M.warpF - 2.7) + M.warpA * 0.35 * vnoise(x * M.warpF * 3.3 - 8.2, z * M.warpF * 3.3 + 1.9);
+  // the flank's width round it: wider (a drift ramp) on the windward side
+  const wv = -(ux * WDX + uz * WDZ);
+  const W = (M.w[0] + (M.w[1] - M.w[0]) * sstep(0.15, 0.95, wv) + M.wander * vnoise(ux * 1.7 + 3.3, uz * 1.7 - 6.1)) * ws;
+  const Rb = M.top + W;
+  return [H * sstep(Rb, M.top, d), d, W, Rb, ux, uz];
+}
+export function hummock(x, z) {
+  const M = G.hummock;
+  const ca = Math.cos(M.axis * DEG), sa = Math.sin(M.axis * DEG);
+  let [h, d, W, Rb, ux, uz] = humLobe(M, x, z, M.x, M.z, M.H, 1);
+  // broken faces: the mound cut by a plane across one flank (its line wandering), a steep drop below the
+  // brink and a drift apron at its foot; a face dies out along its length where the flank is low
+  for (let i = 0; i < M.faces.length; i++) {
+    const [bd, at, fh, len] = M.faces[i];
+    const bx = Math.cos(bd * DEG), bz = Math.sin(bd * DEG);
+    const sc = (x - M.x) * bx + (z - M.z) * bz, sl = (z - M.z) * bx - (x - M.x) * bz;
+    const sv = sc + 0.7 * vnoise(sl / 3.2 + i * 7.0, 4.4) + 0.25 * vnoise(sl / 1.1 + i * 3.0, 8.8);
+    const hb = M.H * at, ha = hb * (1 - fh);
+    const Rs = M.top + W * (1 - at) * 0.55;
+    const apron = ha * sstep(Rs + M.cliffW + M.apronW, Rs + M.cliffW, sv);
+    const cliff = ha + (hb - ha) * sstep(Rs + M.cliffW, Rs, sv) + 3 * M.H * sstep(Rs, Rs - 2, sv);
+    const fl = sstep(len, len * 0.45, Math.abs(sl + 0.8 * vnoise(sc / 2.1 + i, 1.3)));
+    const b = h + (Math.max(apron, cliff) - h) * fl, k = M.brink;
+    const q = Math.max(k - Math.abs(h - b), 0) / k;
+    h = Math.min(h, b) - q * q * k * 0.25 * sstep(0, 0.3, h);
+  }
+  // a lower lobe behind, joined by drift (a smooth maximum)
+  const L = M.lobe;
+  const h2 = humLobe(M, x, z, M.x + L[0] * ca - L[1] * sa, M.z + L[0] * sa + L[1] * ca, L[2], L[3])[0];
+  { const k = 1.2, q = Math.max(k - Math.abs(h - h2), 0) / k; const m = Math.max(h, h2); h = m + q * q * k * 0.25 * sstep(0, 0.6, m); }
+  // lumps of old ice under the snow
+  h += (M.lump[0] * vnoise(x / M.lump[1] + 1.7, z / M.lump[1] - 9.3) + M.lump[2] * vnoise(x / M.lump[3] - 4.4, z / M.lump[3] + 2.6)) * sstep(0.02, 0.6, h);
+  return Math.max(h, 0);
+}
+
 // a far tabular iceberg (0 off it); rw widens its edge far off like a riser's
 export function mesa(x, z, rw = 0.04) {
   const M = G.mesa;
@@ -303,6 +352,10 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
     h = LU + (Math.max(top, LU + 0.05) - LU) * on;
     if (LO < 0 || LU < 0) h = Ls;           // no rafting against open water
   }
+  // (walk 2) under the hummock the floes' own relief (their steps, a lead's trench) is buried: the ice
+  // under it is one level within its first 15 cm (before the floe's hummocks and drifts, which lie on it)
+  const hm = HUMMOCK_ON.on ? hummock(x, z) : ledge(x, z);
+  if (HUMMOCK_ON.on) h += (0.3 - h) * sstep(0, 0.15, hm);
   // hummocks and drifts on a floe (not on new or refrozen ice, not on the sea)
   const mr = I.microA[0] * vnoise(x * I.microF[0] - 3.7, z * I.microF[0] + 5.1) + I.microA[1] * vnoise(x * I.microF[1] + 7.7, z * I.microF[1] - 1.3);
   h += mr * sstep(0.08, 0.15, h);
@@ -311,7 +364,7 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
   const Lown = d < 0 ? LA : LB;
   let W = 0;
   if (hash2(own[0] - 77, own[1] + 33) < I.pPool && Lown > 0.12 && kind !== 3 && u > 2.5) W = Lown - I.pool;
-  const lg = ledge(x, z) + mesa(x, z, rw);
+  const lg = hm + mesa(x, z, rw);
   h += lg;
   if (lg > 0.02) W = -1e4;
   // (under water, the third value is how far into the water the point lies from the ice's edge)

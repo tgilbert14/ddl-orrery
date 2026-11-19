@@ -31,6 +31,7 @@ import { G, ICE, GRID, DEG, POSES, RIDGE_MESH, FORE, UNIFORM_TYPES } from './par
 import { ICE_T, SNOW_T, FROST_T, DEC } from './ice-bake.js';
 
 const CX = Math.cos(ICE.windDeg * DEG), CZ = Math.sin(ICE.windDeg * DEG);
+const WDX0 = CX, WDZ0 = CZ;   // (walk 2: the wind, for the hummock's windward ramp)
 // a riser is at least this share of its distance from the eye wide (about four grid cells), in the
 // mesh and in the shading alike, so a far riser never draws a sawtooth across the polar grid
 const RISER_R = 0.006;
@@ -160,6 +161,7 @@ function bakeNoise(N) {
 // with mirror). Without it the look test's materials are built exactly as they were.
 export function createTslMaterials(values, tex, opts = {}) {
   const WALK = !!opts.walk;
+  const PROF = opts.prof || new Set();   // (walk: shading terms switched off for timing, scenes' ?prof=)
   // ---------------------------------------------------------------- uniforms
   const GLOWLOOK = values.uRiverB[1] > 0.3;   // (round eight) near: the lit fracture is built
   const U = {};
@@ -238,6 +240,50 @@ export function createTslMaterials(values, tex, opts = {}) {
     const t = clamp(float(LG.r + LG.edge).sub(d).div(2 * LG.edge), 0.0, 1.0).toVar();
     return t.mul(t).mul(float(3.0).sub(t.mul(2.0))).mul(LG.h);
   }).setLayout({ name: 'swLedge', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] });
+
+  // (walk 2) the walk's hummock (height.js hummock, the same maths in the same order)
+  const HM = G.hummock;
+  const sstJ = (a, b, x) => { const t = clamp(x.sub(a).div(b.sub ? b.sub(a) : float(b).sub(a)), 0.0, 1.0).toVar(); return t.mul(t).mul(float(3.0).sub(t.mul(2.0))); };
+  const humLobe = (p, cx, cz, H, ws) => {
+    const dxz = p.sub(vec2(cx, cz)).toVar();
+    const ca = Math.cos(HM.axis * DEG), sa = Math.sin(HM.axis * DEG);
+    const a = dxz.x.mul(ca).add(dxz.y.mul(sa)), b = dxz.y.mul(ca).sub(dxz.x.mul(sa));
+    const r = length(vec2(a.mul(HM.stretch[0]), b.mul(HM.stretch[1])));
+    const u = dxz.div(max(length(dxz), 1e-3)).toVar();
+    const d = r.add(vnoise(p.mul(HM.warpF).add(vec2(4.1, -2.7))).mul(HM.warpA)).add(vnoise(p.mul(HM.warpF * 3.3).add(vec2(-8.2, 1.9))).mul(HM.warpA * 0.35)).toVar();
+    const wv = dot(u, vec2(WDX0, WDZ0)).negate();
+    const W = sstJ(float(0.15), float(0.95), wv).mul(HM.w[1] - HM.w[0]).add(HM.w[0]).add(vnoise(u.mul(1.7).add(vec2(3.3, -6.1))).mul(HM.wander)).mul(ws).toVar();
+    const Rb = W.add(HM.top).toVar();
+    return { h: sstJ(Rb, float(HM.top), d).mul(H), d, W, Rb, u };
+  };
+  const hummock = Fn(([p]) => {
+    const ca = Math.cos(HM.axis * DEG), sa = Math.sin(HM.axis * DEG);
+    const L0 = humLobe(p, HM.x, HM.z, HM.H, 1.0);
+    const h = L0.h.toVar(), d = L0.d, W = L0.W, Rb = L0.Rb, u = L0.u;
+    HM.faces.forEach(([bd, at, fh, len], i) => {
+      const bx = Math.cos(bd * DEG), bz = Math.sin(bd * DEG);
+      const rel = p.sub(vec2(HM.x, HM.z));
+      const sc = rel.x.mul(bx).add(rel.y.mul(bz)), sl = rel.y.mul(bx).sub(rel.x.mul(bz)).toVar();
+      const sv = sc.add(vnoise(vec2(sl.div(3.2).add(i * 7.0), 4.4)).mul(0.7)).add(vnoise(vec2(sl.div(1.1).add(i * 3.0), 8.8)).mul(0.25)).toVar();
+      const hb = HM.H * at, ha = hb * (1 - fh);
+      const Rs = W.mul((1 - at) * 0.55).add(HM.top).toVar();
+      const apron = sstJ(Rs.add(HM.cliffW + HM.apronW), Rs.add(HM.cliffW), sv).mul(ha);
+      const cliff = sstJ(Rs.add(HM.cliffW), Rs, sv).mul(hb - ha).add(ha).add(sstJ(Rs, Rs.sub(2.0), sv).mul(3 * HM.H));
+      const fl = sstJ(float(len), float(len * 0.45), abs(sl.add(vnoise(vec2(sc.div(2.1).add(i), 1.3)).mul(0.8))));
+      const b = h.add(max(apron, cliff).sub(h).mul(fl)).toVar();
+      const q = max(float(HM.brink).sub(abs(h.sub(b))), 0.0).div(HM.brink);
+      h.assign(min(h, b).sub(q.mul(q).mul(HM.brink * 0.25).mul(sstJ(float(0.0), float(0.3), h))));
+    });
+    const L = HM.lobe;
+    const h2 = humLobe(p, HM.x + L[0] * ca - L[1] * sa, HM.z + L[0] * sa + L[1] * ca, L[2], L[3]).h.toVar();
+    const q2 = max(float(1.2).sub(abs(h.sub(h2))), 0.0).div(1.2);
+    const m2 = max(h, h2).toVar();
+    h.assign(m2.add(q2.mul(q2).mul(1.2 * 0.25).mul(sstJ(float(0.0), float(0.6), m2))));
+    h.addAssign(vnoise(vec2(p.x.div(HM.lump[1]).add(1.7), p.y.div(HM.lump[1]).sub(9.3))).mul(HM.lump[0])
+      .add(vnoise(vec2(p.x.div(HM.lump[3]).sub(4.4), p.y.div(HM.lump[3]).add(2.6))).mul(HM.lump[2])).mul(sstJ(float(0.02), float(0.6), h)));
+    return max(h, 0.0);
+  }).setLayout({ name: 'swHummock', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] });
+  const HM_R = (HM.top + HM.w[1] + HM.wander) / HM.stretch[0] + HM.warpA * 1.35 + Math.hypot(HM.lobe[0], HM.lobe[1]) * 0.6 + 1.0;
 
   const MS = G.mesa;
   const mesa = Fn(([p, rw]) => {
@@ -459,6 +505,11 @@ export function createTslMaterials(values, tex, opts = {}) {
       h.assign(mix(LU, max(top, LU.add(0.05)), on));
       h.assign(select(or(LO.lessThan(0.0), LU.lessThan(0.0)), Ls, h));
     });
+    const lg = float(0.0).toVar();
+    if (WALK) If(length(p.sub(vec2(HM.x, HM.z))).lessThan(HM_R), () => { lg.assign(hummock(p)); });
+    else If(length(p.sub(vec2(LG.x, LG.z))).lessThan(LG.r + LG.edge + LG.warpA * 1.35 + 0.5), () => { lg.assign(ledge(p)); });
+    // (walk 2: under the hummock the floes' own relief is buried, height.js iceGround)
+    if (WALK) h.assign(h.add(float(0.3).sub(h).mul(sstJ(float(0.0), float(0.15), lg))));
     const mr = vnoise(p.mul(ICE.microF[0]).add(vec2(-3.7, 5.1))).mul(ICE.microA[0])
       .add(vnoise(p.mul(ICE.microF[1]).add(vec2(7.7, -1.3))).mul(ICE.microA[1]));
     h.addAssign(mr.mul(sst(0.08, 0.15, h)).mul(mk));
@@ -468,8 +519,6 @@ export function createTslMaterials(values, tex, opts = {}) {
     If(and(and(hash2(int(own.x).sub(int(77)), int(own.y).add(int(33))).lessThan(ICE.pPool), Lown.greaterThan(0.12)), and(abs(kind.sub(3.0)).greaterThan(0.5), u.greaterThan(2.5))), () => {
       W.assign(Lown.sub(ICE.pool));
     });
-    const lg = float(0.0).toVar();
-    If(length(p.sub(vec2(LG.x, LG.z))).lessThan(LG.r + LG.edge + LG.warpA * 1.35 + 0.5), () => { lg.assign(ledge(p)); });
     lg.addAssign(mesa(p, rw));
     h.addAssign(lg);
     W.assign(select(lg.greaterThan(0.02), float(-1e4), W));
@@ -569,7 +618,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     const E = edgeInfo(A, B, q, tw, vec2(-1.0, 0.0)).toVar();
     const g = iceGround(p, q, A, B, E, rw, tw, o, float(1.0), nb).toVar();
     // (round eight) the near ground's own relief, on the floe only
-    const f = fore(p, rw).mul(sst(0.08, 0.15, g.x)).mul(step(-100.0, g.y)).toVar();
+    const f = (PROF.has('nofore') ? float(0.0) : fore(p, rw).mul(sst(0.08, 0.15, g.x)).mul(step(-100.0, g.y))).toVar();
     g.x.addAssign(f);
     return { q, A, B, E, g, f };
   };
@@ -624,11 +673,12 @@ export function createTslMaterials(values, tex, opts = {}) {
     return out;
   };
 
-  // the face: vec4(distance, s along the wall, height up it, 1 when the ray meets it)
-  const wallHit = (rd) => {
+  // the face: vec4(distance, s along the wall, height up it, 1 when the ray meets it). (walk 2: D, the
+  // face's distance, is the look's or, toward the front's ends, further: endG)
+  const wallHit = (rd, D = U.uWallGeo.x) => {
     const den = dot(rd.xz, U.uWallN).add(rd.y.mul(U.uWallGeo.y)).toVar();
     const ok = step(1e-4, den);
-    const t = U.uWallGeo.x.div(max(den, 1e-4)).toVar();
+    const t = D.div(max(den, 1e-4)).toVar();
     return vec4(t, t.mul(dot(rd.xz, U.uWallT)), t.mul(rd.y), ok);
   };
 
@@ -677,6 +727,20 @@ export function createTslMaterials(values, tex, opts = {}) {
     return g;
   };
 
+  // (walk 2) the front's ends. phi: the bearing of a ray from the wall's centre line (+ to the right);
+  // E: that side's [fade from, fade to, curve from, distance at the end] (radians, times D); g: how much
+  // further off the front lies there (1 within the look's view, growing as the line curves away)
+  const WS = opts.sky || null;
+  const FAR_E = PROF.has('farE') ? 0.05 : 0;
+  const endOf = (rdxz) => {
+    const phi = atan(dot(rdxz, U.uWallT), dot(rdxz, U.uWallN)).toVar();
+    const eL = WS.ends.L, eR = WS.ends.R;
+    const E = select(phi.greaterThan(0.0), vec4(eR[0] * DEG, eR[1] * DEG, eR[2] * DEG, eR[3]), vec4(eL[0] * DEG, eL[1] * DEG, eL[2] * DEG, eL[3])).toVar();
+    const cg = smoothstep(E.z, E.y, abs(phi));
+    const g = cg.mul(cg).mul(E.w.sub(1.0)).add(1.0).toVar();
+    return { phi, E, g };
+  };
+
   // The wall: colour and cover for a view direction. sky is the open sky behind it in that direction
   // (its haze is the sky's own colour). detail false: no billows and none of the noises that only
   // break up outlines (the haze over the ground).
@@ -689,13 +753,19 @@ export function createTslMaterials(values, tex, opts = {}) {
     const nz = (f, c) => (detail >= 1 ? f() : float(c));
     const n2 = (f, c) => (detail >= 2 ? f() : float(c));
     const dnRaw = dot(rd.xz, U.uWallN).toVar();
-    const dn = max(dnRaw, 1e-4).toVar();
+    // (walk 2: never under 0.05, so a ray at right angles to the wall or behind it, which the look never
+    // cast, finds the shelf far off but in numbers the noises can still read; it is then all face)
+    const dn = max(dnRaw, WS ? 0.05 : 1e-4).toVar();
     const dt = dot(rd.xz, U.uWallT).toVar();
-    const w = wallHit(rd).toVar();
+    const EN = WS ? endOf(rd.xz) : null;
+    // (walk 2) toward the front's ends, where it is thinning into haze, its finest work fades sooner (as
+    // if further off): its small billows and turbulence are not fetched there at all
+    const endF = WS ? smoothstep(EN.E.x, EN.E.x.add(20 * DEG), abs(EN.phi)).mul(6.0).add(1.0).toVar() : null;
+    const w = (WS ? wallHit(rd, U.uWallGeo.x.mul(EN.g)) : wallHit(rd)).toVar();
     const tW = w.x.toVar(), Sw = w.y.toVar(), Yw = w.z.toVar();
     // the shelf's leading edge: a vertical plane Df off, nearer or further along its length in slow
     // scallops (one step: the scallop is read where the unscalloped plane is met)
-    const tf0 = U.uShelf.z.div(dn);
+    const tf0 = (WS ? U.uShelf.z.mul(EN.g) : U.uShelf.z).div(dn);
     const dF = nz(() => tnoise(vec2(tf0.mul(dt).div(3100.0), 2.7)).mul(0.7), 0.0).add(n2(() => tnoise(vec2(tf0.mul(dt).div(1100.0), 6.1)).mul(0.3), 0.0));
     const tf = tf0.mul(dF.mul(U.uShelf2.x.mul(0.12)).add(1.0)).toVar();
     const Sf = tf.mul(dt).toVar(), Yf = tf.mul(rd.y).toVar();
@@ -775,7 +845,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       const tk = U.uBillow.w.mul(2.6);
       const tq = vec2(Sw, Yw.mul(U.uFace3.y)).mul(tk).toVar();
       // (each octave fades on its own once its cells are under a few pixels)
-      const mk = tW.mul(U.uPxA).mul(tk).toVar();
+      const mk = (WS ? tW.mul(U.uPxA).mul(tk).mul(endF) : tW.mul(U.uPxA).mul(tk)).toVar();
       const fa1 = float(1.0).sub(smoothstep(0.04, 0.12, mk)).toVar();
       If(fa1.greaterThan(0.0), () => {
         const fa2 = float(1.0).sub(smoothstep(0.04, 0.12, mk.mul(2.3)));
@@ -801,7 +871,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (the roll reads the face's own billows, so nothing changes where the roll gives way to the face)
     const bc = select(isR, cFace, select(isU, cUnder, vec2(Sw, Yw)));
     const B = vec4(0.6, 0.0, 0.0, 0.0).toVar();
-    if (detail >= 1) If(dnRaw.greaterThan(1e-3), () => { B.assign(billows(bc, wSm, select(isR, tW, select(isU, ts.mul(1.7), tW)).mul(U.uPxA))); });
+    if (detail >= 1) If(dnRaw.greaterThan(1e-3), () => { B.assign(billows(bc, wSm, select(isR, tW, select(isU, ts.mul(1.7), tW)).mul(U.uPxA).mul(WS ? endF : float(1.0)))); });
 
     // (the light on the cloud, in the face's frame; uFace4.x lifts it so the billows' tops are lit and
     // the face reads stacked rather than streaked by a light from the side)
@@ -895,11 +965,31 @@ export function createTslMaterials(values, tex, opts = {}) {
     const hzL = exp(max(Y, 0.0).negate().div(U.uWallHaze.z)).mul(U.uWallHaze.y);
     const hz = float(1.0).sub(float(1.0).sub(hzD).mul(float(1.0).sub(hzL))).toVar();
     const out = mix(col, sky, hz).add(inner.mul(float(1.0).sub(hz.mul(0.6)))).toVar();
-    out.assign(mix(out, mix(U.uWallHigh, sky, 0.35), smoothstep(U.uWallTop.x, U.uWallTop.y, Yw).mul(mF)));
+    // (walk 2: not toward the front's ends, where a face seen nearly edge-on reaches that height along
+    // a wedge to the horizon; there it goes into the haze instead)
+    out.assign(mix(out, mix(U.uWallHigh, sky, 0.35), smoothstep(U.uWallTop.x, U.uWallTop.y, Yw).mul(mF)
+      .mul(WS ? float(1.0).sub(smoothstep(EN.E.x.sub(6 * DEG), EN.E.x.add(8 * DEG), abs(EN.phi))) : float(1.0))));
     const half = U.uWallGeo.w;
-    // (walk: seen from the side, where the face turns edge-on to the eye, it thins out over its last 7
-    // degrees instead of ending on a line; the look test never looked that way)
-    const a = smoothstep(half, half.mul(0.72), abs(Sw)).mul(w.w).mul(WALK ? smoothstep(0.0, 0.12, dnRaw) : step(1e-3, dnRaw)).toVar();
+    let a;
+    if (WS) {
+      // (walk 2) the front thins out toward its ends over tens of degrees, its upper parts first and its
+      // outline broken by its own billows and a slow noise, while it lies further off and sinks into the
+      // haze; a face leaning over the eye goes on overhead as the anvil. The look's own end is kept on a
+      // side whose end is in the default view (after's right)
+      const el = atan(rd.y, length(rd.xz)).toVar();
+      const rag = B.x.sub(0.6).mul(2.2).add(tnoise(vec2(EN.phi.mul(7.0), el.mul(9.0).add(3.3))).mul(0.7)).mul(WS.ends.rag * DEG);
+      // (the rise and the ragged outline come in only past the fade's start, so nothing changes in the view the look had)
+      const past = smoothstep(EN.E.x.sub(4 * DEG), EN.E.x.add(14 * DEG), abs(EN.phi));
+      const fe = smoothstep(EN.E.x, EN.E.y, abs(EN.phi).add(max(el, 0.0).mul(WS.ends.rise).add(rag).mul(past))).toVar();
+      if (WS.ends.anvil) fe.mulAssign(float(1.0).sub(smoothstep(WS.ends.anvil[0] * DEG, WS.ends.anvil[1] * DEG, el.add(rag.mul(0.5)))));
+      const lookA = smoothstep(half, half.mul(0.72), abs(Sw));
+      const keep = WS.ends.keepLook === 'R' ? select(EN.phi.greaterThan(0.0), lookA, float(1.0)) : WS.ends.keepLook === 'L' ? select(EN.phi.greaterThan(0.0), float(1.0), lookA) : float(1.0);
+      a = keep.mul(w.w).mul(float(1.0).sub(fe)).toVar();
+    } else {
+      // (walk: seen from the side, where the face turns edge-on to the eye, it thins out over its last 7
+      // degrees instead of ending on a line; the look test never looked that way)
+      a = smoothstep(half, half.mul(0.72), abs(Sw)).mul(w.w).mul(WALK ? smoothstep(0.0, 0.12, dnRaw) : step(1e-3, dnRaw)).toVar();
+    }
     // (after) the face has a top: billowed, it gives way to the open sky
     If(U.uFace2.z.greaterThan(0.0), () => {
       a.mulAssign(float(1.0).sub(smoothstep(U.uWallTop.x, U.uWallTop.y, Yw.sub(B.x.sub(0.55).add(turb.mul(0.45)).mul(U.uFace2.z))).mul(mF)));
@@ -907,7 +997,80 @@ export function createTslMaterials(values, tex, opts = {}) {
     return vec4(out, a);
   };
 
-  const skyColor = (rd, detail) => {
+  // (walk 2) the cloud over the rest of the sky (WS.deck, WS.brk): a layer of cells h m up, broken by a
+  // break toward a bearing, sinking into the horizon's colour with distance; none within a cone about
+  // the default view, where the look's own sky is kept. vec4(colour, cover)
+  const V0 = [Math.cos(4 * DEG), Math.sin(4 * DEG), 0];
+  const breakOf = (rd) => {
+    const K = WS.brk, hz = rd.xz.div(max(length(rd.xz), 1e-4)).toVar();
+    const el = atan(rd.y, length(rd.xz)).toVar();
+    const az = atan(rd.z, rd.x);
+    const h = smoothstep(Math.cos(K.w[1] * DEG), Math.cos(K.w[0] * DEG), dot(hz, vec2(Math.cos(K.az * DEG), Math.sin(K.az * DEG)))).toVar();
+    const ragT = tnoise(vec2(az.mul(6.0), 13.7)).mul(0.6).add(tnoise(vec2(az.mul(19.0), 2.1)).mul(0.25)).mul(K.top[1] * 0.5 * DEG);
+    return { h, el, ragT, v: float(1.0).sub(smoothstep(K.top[0] * DEG, K.top[1] * DEG, el.add(ragT))) };
+  };
+  const deckOf = (rd, sky, detail, br) => {
+    const K = WS.deck;
+    const out = vec4(sky, 0.0).toVar();
+    const m = float(1.0).sub(smoothstep(Math.cos(WS.clear[1] * DEG), Math.cos(WS.clear[0] * DEG), dot(rd, vec3(...V0)))).toVar();
+    if (PROF.has('nodeck')) m.assign(0.0);
+    If(m.greaterThan(0.0), () => {
+      const y = max(rd.y, 0.012);
+      const dist = float(K.h).div(y).toVar();
+      const p = rd.xz.mul(dist).div(K.scale).toVar();
+      const wq = vec2(tnoise(p.div(2.7).add(vec2(3.1, 7.7))), tnoise(p.div(2.7).add(vec2(-5.3, 1.9)))).toVar();
+      const q = p.add(wq.mul(0.9)).toVar();
+      const d1 = texture(domes, q.div(DOME.cells)).level(0).xyz.toVar();
+      const nn = d1.x.sub(0.32).div(0.68).mul(0.65).toVar();
+      const sl = d1.yz.toVar();
+      if (detail >= 1) {
+        const c2 = Math.cos(1.1), s2 = Math.sin(1.1);
+        const q2 = vec2(q.x.mul(c2).sub(q.y.mul(s2)), q.x.mul(s2).add(q.y.mul(c2))).mul(2.6).add(vec2(4.4, 1.3));
+        const d2 = texture(domes, q2.div(DOME.cells)).level(0).xyz;
+        nn.addAssign(d2.x.sub(0.32).div(0.68).mul(0.35));
+        sl.addAssign(vec2(d2.y.mul(c2).add(d2.z.mul(s2)), d2.z.mul(c2).sub(d2.y.mul(s2))).mul(0.5));
+      } else nn.addAssign(0.15);
+      const broad = tnoise(p.div(6.0).add(vec2(11.0, 4.0))).mul(K.patch).toVar();
+      const nv = nn.add(broad).toVar();
+      // (its cover: a soft edge, broken; in a break it opens from below, its edge cut by the cells)
+      const brk = br.h.mul(float(1.0).sub(smoothstep(WS.brk.top[0] * DEG, WS.brk.top[1] * DEG, br.el.add(br.ragT).sub(nv.sub(0.5).mul(WS.brk.top[1] * 0.6 * DEG)))));
+      const cov = smoothstep(K.thr - K.soft, K.thr + K.soft, nv).mul(float(1.0).sub(brk)).toVar();
+      // (light: the cells' sides toward the light's bearing, and more of it looking that way)
+      const Lh = vec2(Math.cos(K.lit[3] * DEG), Math.sin(K.lit[3] * DEG));
+      const hz = rd.xz.div(max(length(rd.xz), 1e-4));
+      const toward = pow(max(dot(hz, Lh), 0.0), 2.0).mul(0.7).add(0.3);
+      const side = clamp(dot(sl, Lh).mul(K.relief).add(0.5), 0.0, 1.5);
+      const thick = smoothstep(K.thr, K.thr + 0.6, nv);
+      const col = vec3(...K.col).mul(mix(float(1.0), float(K.dark), thick)).mul(nn.sub(0.45).mul(0.5).add(1.0))
+        .add(vec3(K.lit[0], K.lit[1], K.lit[2]).mul(side).mul(toward).mul(float(1.0).sub(thick.mul(0.6)))).toVar();
+      // (with distance it sinks into the horizon's own colour)
+      col.assign(mix(col, sky, float(1.0).sub(exp(dist.mul(-K.fade)))));
+      out.assign(vec4(col, cov.mul(m)));
+    });
+    return out;
+  };
+
+  const skyColor = WS ? (rd, detail) => {
+    const sky0 = skyBase(rd).toVar();
+    const br = breakOf(rd);
+    // (low in the break the sky beyond the deck shows: paler, colder)
+    const sky = mix(sky0, vec3(...WS.brk.tint), br.h.mul(float(1.0).sub(smoothstep(0.0, WS.brk.top[1] * DEG, br.el))).mul(WS.brk.k)).toVar();
+    const dk = deckOf(rd, sky, detail, br);
+    const skyD = mix(sky, dk.xyz, dk.w).toVar();
+    // (the wall's function only where it can be seen: not where the ray never meets its face, nor past
+    // the end of its fade allowing for the most its outline can reach, unless it goes on overhead)
+    const wl = vec4(0.0).toVar();
+    const EN = endOf(rd.xz);
+    const den = dot(rd.xz, U.uWallN).add(rd.y.mul(U.uWallGeo.y));
+    let seen = and(den.greaterThan(0.0), abs(EN.phi).sub(17 * DEG).lessThan(EN.E.y));
+    if (WS.ends.anvil) seen = or(seen, and(den.greaterThan(0.0), atan(rd.y, length(rd.xz)).greaterThan((WS.ends.anvil[0] - 10) * DEG)));
+    if (!(PROF.has('nowall1') && detail === 1)) If(seen, () => { wl.assign(wall(rd, skyD, detail)); });
+    const c = mix(detail >= 2 ? skyD.add(streaks(rd).mul(float(1.0).sub(dk.w))) : skyD, wl.xyz, wl.w).toVar();
+    const hz = rd.xz.div(max(length(rd.xz), 1e-4));
+    const ws = smoothstep(ICE.open.cos[0] + 0.04, ICE.open.cos[1] + 0.03, dot(hz, U.uOpen.yz))
+      .mul(float(1.0).sub(smoothstep(0.035, 0.13, rd.y))).mul(smoothstep(-0.004, 0.012, rd.y).mul(0.6).add(0.4)).mul(U.uOpen.x);
+    return c.mul(float(1.0).sub(ws));
+  } : (rd, detail) => {
     const sky = skyBase(rd).toVar();
     const wl = wall(rd, sky, detail).toVar();
     const c = mix(detail >= 2 ? sky.add(streaks(rd)) : sky, wl.xyz, wl.w).toVar();
@@ -924,7 +1087,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     const hz = rd.xz.div(max(length(rd.xz), 1e-4)).toVar();
     const side = smoothstep(0.2, 0.95, dot(hz, U.uWallN));
     const f = float(1.0).sub(exp(dist.mul(U.uFog.x.add(U.uFog.y.mul(side))).negate())).toVar();
-    const foot = U.uWallGeo.x.div(max(dot(hz, U.uWallN), 1e-3));
+    const foot = (WS ? U.uWallGeo.x.mul(endOf(hz).g) : U.uWallGeo.x).div(max(dot(hz, U.uWallN), 1e-3));
     return max(f, smoothstep(foot.mul(0.55), foot.mul(0.92), dist));
   };
   // (round five) the colour of the haze toward the horizon depends only on the azimuth: it is baked once
@@ -942,6 +1105,28 @@ export function createTslMaterials(values, tex, opts = {}) {
     return vec4(skyColor(normalize(vec3(az.cos(), 0.004, az.sin())), 0), 1.0);
   })();
   const fogColor = (rd) => texture(fogRT.texture, vec2(atan(rd.z, rd.x).div(2 * Math.PI).add(0.5), 0.5)).level(0).xyz;
+  // (walk 2) the sky the water mirrors, baked once per time into a map of the upper hemisphere (azimuth
+  // across, the square root of elevation up, so the horizon has the most texels; the sky does not change
+  // with the eye's place or with time). The water reads it for rays outside the cone about the default
+  // view; within it (all the look ever showed) it runs the sky's own function as before
+  const REFL = [2048, 512];
+  const reflRT = WS ? new THREE.RenderTarget(REFL[0], REFL[1], { type: THREE.HalfFloatType, depthBuffer: false }) : null;
+  let reflBake = null;
+  if (WS) {
+    reflRT.texture.minFilter = reflRT.texture.magFilter = THREE.LinearFilter;
+    reflRT.texture.wrapS = THREE.RepeatWrapping;
+    reflRT.texture.generateMipmaps = false;
+    reflBake = new THREE.MeshBasicNodeMaterial({ depthTest: false, depthWrite: false });
+    reflBake.vertexNode = vec4(positionLocal.xy, 0.0, 1.0);
+    reflBake.fragmentNode = Fn(() => {
+      const az = uv().x.sub(0.5).mul(2 * Math.PI);
+      const el = uv().y.mul(uv().y).mul(Math.PI / 2);
+      return vec4(skyColor(vec3(az.cos().mul(el.cos()), el.sin(), az.sin().mul(el.cos())), 1), 1.0);
+    })();
+  }
+  const reflMapped = (R) => texture(reflRT.texture, vec2(atan(R.z, R.x).div(2 * Math.PI).add(0.5), sqrt(atan(R.y, length(R.xz)).div(Math.PI / 2)))).level(0).xyz;
+  // (how far outside the cone about the default view a direction lies, 0..1: the deck's own cone)
+  const outCone = (rd) => float(1.0).sub(smoothstep(Math.cos(WS.clear[1] * DEG), Math.cos(WS.clear[0] * DEG), dot(rd, vec3(...V0))));
   // (round four) the air: distance haze that also takes the colour out (aerial perspective), and a
   // thin mist lying low in drifting patches (uMist: density per metre, top height, patch size, lift)
   const airOver = (col, fc, fog, P, rd, dist) => {
@@ -1083,7 +1268,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     const r0 = length(xz.sub(org)).toVar();
     const rw = max(max(float(0.04), fw.mul(1.2)), r0.mul(RISER_R)).toVar();
     const tw = (strip ? twStrip(r0) : twOf(r0)).toVar();
-    const oW = openness(xz).toVar();
+    const oW = (PROF.has('noopen') ? float(0.0) : openness(xz)).toVar();
     const G0 = groundAt(xz, rw, tw, float(1.0), oW);
     const g = G0.g.toVar();
     const A = G0.A, B = G0.B, E = G0.E;
@@ -1106,8 +1291,13 @@ export function createTslMaterials(values, tex, opts = {}) {
     // overlap and rise)
     const wMax = select(kind.lessThan(1.5), hq.mul(hq).mul(ICE.lead[1] - ICE.lead[0]).add(ICE.lead[0] + ICE.rim), hq.mul(hq).mul(ICE.ref[1] - ICE.ref[0]).add(ICE.ref[0]));
     const zone = select(kind.lessThan(0.5), max(rw, float(ICE.joint)).add(0.3), select(kind.lessThan(2.5), wMax.add(0.4),
-      select(kind.lessThan(3.5), hq.mul(ICE.ridgeH[1] - ICE.ridgeH[0]).add(ICE.ridgeH[0]).mul(ridgeGrow(xz)).mul(ICE.ridgeW).add(0.9), float(ICE.raft[1] + 4.8))));
-    const interior = and(u.greaterThan(zone.add(e).add(rw)), g.y.greaterThan(-100.0)).toVar();
+      select(kind.lessThan(3.5), WALK
+        // (walk 2) a ridge cleared where the visitor stands (ridgeClear) reaches only as far as it stands, or
+        // as its drifted joint: past that the ice is a plain floe, whose slope has the closed form. The
+        // look took the differences there too (three times the ground per pixel) for the same slope
+        ? max(hq.mul(ICE.ridgeH[1] - ICE.ridgeH[0]).add(ICE.ridgeH[0]).mul(ridgeGrow(xz)).mul(ridgeClear(xz)).mul(ICE.ridgeW).add(0.9), float(1.0).sub(ridgeClear(xz)).mul(ICE.joint).add(0.3).add(rw))
+        : hq.mul(ICE.ridgeH[1] - ICE.ridgeH[0]).add(ICE.ridgeH[0]).mul(ridgeGrow(xz)).mul(ICE.ridgeW).add(0.9), float(ICE.raft[1] + 4.8))));
+    const interior = (PROF.has('interior') ? and(u.greaterThan(-1.0), g.y.greaterThan(-100.0)) : and(u.greaterThan(zone.add(e).add(rw)), g.y.greaterThan(-100.0))).toVar();
     const grad0 = vec2(0.0).toVar();
     // the hummocks' slope in closed form (the differences below leave them out)
     const thick = smoothstep(0.08, 0.15, g.x);
@@ -1128,11 +1318,22 @@ export function createTslMaterials(values, tex, opts = {}) {
       const hq0 = g.x.sub(m0.x.mul(ICE.microA[0]).add(m1.x.mul(ICE.microA[1])).mul(thick)).toVar();
       gq.assign(slopeOf(hq0));
     }
-    If(interior, () => {
+    // (walk 2) on the hummock the floes' relief is buried: its slope is the height's own differences across
+    // the pixel quad (as on the ridge mesh), not two more evaluations of the ground with the hummock in them
+    const onHum = (WALK && !strip) ? and(g.y.lessThan(-100.0), length(xz.sub(vec2(HM.x, HM.z))).lessThan(HM_R)).toVar() : null;
+    const gHum = (WALK && !strip) ? slopeOf(g.x.sub(m0.x.mul(ICE.microA[0]).add(m1.x.mul(ICE.microA[1])).mul(thick))).toVar() : null;
+    const IFc = If(interior, () => {
       const ax = int(A.x).toVar(), ay = int(A.y).toVar();
       const tilt = vec2(hash2(ax.add(int(7)), ay.add(int(19))), hash2(ax.sub(int(3)), ay.sub(int(41)))).mul(2.0).sub(1.0).mul(ICE.tilt).mul(step(0.12, g.x));
       grad0.assign(tilt.add(gMicro));
-    }).Else(strip ? () => { grad0.assign(gq.add(gMicro)); } : () => {
+    });
+    // (walk 2) far off, where a pixel spans more than FAR_E m of ground, the same: the differences there
+    // were taken a pixel apart anyway
+    const gFar = (WALK && !strip && FAR_E > 0) ? slopeOf(g.x.sub(G0.f).sub(m0.x.mul(ICE.microA[0]).add(m1.x.mul(ICE.microA[1])).mul(thick))).toVar() : null;
+    let IFw = IFc;
+    if (WALK && !strip) IFw = IFw.ElseIf(onHum, () => { grad0.assign(gHum.add(gMicro)); });
+    if (WALK && !strip && FAR_E > 0) IFw = IFw.ElseIf(e.greaterThan(FAR_E), () => { grad0.assign(gFar.add(gMicro)); });
+    IFw.Else(strip ? () => { grad0.assign(gq.add(gMicro)); } : () => {
       const oC = oW;
       const h0 = g.x.sub(G0.f).sub(m0.x.mul(ICE.microA[0]).add(m1.x.mul(ICE.microA[1])).mul(thick));
       const qx = G0.q.add(vec2(e.div(ICE.floe.cell), 0.0)).toVar(), qz = G0.q.add(vec2(0.0, e.div(ICE.floe.cell))).toVar();
@@ -1146,6 +1347,10 @@ export function createTslMaterials(values, tex, opts = {}) {
     if (!strip) grad0.addAssign(slopeOf(G0.f));
     const slope = length(grad0).toVar();
     const steep = smoothstep(0.35, 1.3, slope).toVar();
+    // (walk 2) on the hummock: 0 off it, 1 on its mass. Its drifted flanks take snow, its broken faces
+    // are bare; the floes' joints and the light under them do not show through three metres of old ice
+    // (from the height itself: on the hummock the ice under it lies at 0.3 m)
+    const humK = (WALK && !strip) ? smoothstep(0.32, 0.6, g.x).mul(select(onHum, float(1.0), float(0.0))).toVar() : float(0.0);
     const nC = normalize(select(less, B, A).zw.sub(select(less, A, B).zw)).toVar();   // across the edge
     const ridge = g.z.mul(step(0.0, g.x)).toVar(), thin = g.w.toVar();
     const isK = (k) => float(1.0).sub(step(0.5, abs(kind.sub(k))));
@@ -1209,6 +1414,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (round eight) the snow's edge is crisp (a crust, not cotton). Round nine: a little more snow (round
     // seven's share), its edge feathered by the drift's own grain so the islands are not pasted on
     const snowA = snow0.add(smoothstep(0.004, 0.03, hS).mul(0.3)).sub(ridge.mul(smoothstep(0.55, 0.9, slope)).mul(0.6)).add(0.05).add(tS.w.sub(0.5).mul(0.16)).toVar();
+    if (WALK) snowA.addAssign(humK.mul(float(0.45).sub(smoothstep(0.95, 1.5, slope).mul(1.3))));
     const snowW = max(fwidth(snowA).mul(0.75), 0.06).toVar();
     const snowM = smoothstep(float(0.5).sub(snowW), float(0.5).add(snowW), snowA).toVar();
     const rv0 = river(xz).toVar();
@@ -1259,7 +1465,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     // snow, frost grain
     // (round nine: not on the lip's or a fragment's face, where the tile read standing up drew stripes)
     const foreK = smoothstep(0.004, 0.02, G0.f).toVar();
-    const gFace = tan.mul(sl(tZ).x.mul(0.3)).mul(float(1.0).sub(foreK));
+    const gFace = tan.mul(sl(tZ).x.mul(0.3)).mul(float(1.0).sub(foreK)).mul(float(1.0).sub(humK.mul(0.8)));
     const bareW = float(1.0).sub(snowM).toVar();
     const gD = gI.mul(0.9).add(gF.mul(0.35)).mul(bareW.mul(bareW)).add(gS.mul(U.uIce.z).add(gF.mul(0.3)).mul(snowM)).mul(float(1.0).sub(steep.mul(0.6))).add(gFace.mul(steep)).toVar();
     // (round eight) the snow lies on the bare ice as a crust a couple of centimetres thick: its edge is a
@@ -1293,7 +1499,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (round six: the snow band on a face is read from the mesh's height, which is true only on the
     // rafted edges, whose mesh is snapped to the face; a ridge's faces take a dusting in patches instead,
     // and a few of their broken faces are clean blue-green ice)
-    faceCol.assign(mix(faceCol, albSnow0, smoothstep(-0.16, -0.05, faceY.add(tnoise(vec2(dot(xz, tan).div(0.8), 9.0)).mul(0.06))).mul(float(1.0).sub(isK(3.0)))));
+    faceCol.assign(mix(faceCol, albSnow0, smoothstep(-0.16, -0.05, faceY.add(tnoise(vec2(dot(xz, tan).div(0.8), 9.0)).mul(0.06))).mul(float(1.0).sub(isK(3.0))).mul(float(1.0).sub(humK))));
     If(and(isK(3.0).greaterThan(0.5), steep.greaterThan(0.0)), () => {
       const dust = smoothstep(-0.15, 0.45, tnoise(xz.div(0.45).add(vec2(3.0, 8.0))).mul(0.6).add(tnoise(xz.div(0.13)).mul(0.3))).toVar();
       const clean = smoothstep(0.42, 0.7, tnoise(xz.div(1.4).add(vec2(11.0, 2.0)))).toVar();
@@ -1388,7 +1594,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       // as an even mauve band)
       under.mulAssign(float(1.0).sub(inSC.mul(0.9)));
     });
-    col.addAssign(under);
+    if (!PROF.has('nounder')) col.addAssign(WALK ? under.mul(float(1.0).sub(humK)) : under);
     // (round seven) the light comes up through the floe's own fractures: the joints between floes (and
     // the seam a faded ridge leaves near the visitor) and the fine cracks in the ice. Most of it is a
     // broad, soft, low glow inside the ice about the fracture (decimetres to a metre); a hairline shows
@@ -1471,6 +1677,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     col.assign(mix(col, lightOnS(albSnow.mul(0.97), vec3(0.0, 1.0, 0.0), 1.0).mul(0.96), kAA.mul(wAmt)));
     wAmt.assign(mix(wAmt, clamp(oW.mul(1.1).sub(0.04), 0.0, 1.0), kAA));
     const outc = col.toVar();
+    if (PROF.has('nowater')) wAmt.assign(0.0);
     If(wAmt.greaterThan(0.0), () => {
       const slopeW = vec2(0.0).toVar();
       const wind = smoothstep(0.35, 0.9, tnoise(vec2(ab.x.div(26.0), ab.y.div(7.0)).add(vec2(3.3, 1.1))).mul(0.75).add(tnoise(xz.div(6.3)).mul(0.35))).toVar();
@@ -1490,7 +1697,14 @@ export function createTslMaterials(values, tex, opts = {}) {
       const nw = normalize(vec3(slopeW.x.negate(), 1.0, slopeW.y.negate())).toVar();
       const R = reflect(rd, nw).toVar();
       R.y.assign(max(R.y.add(sub.mul(wind).mul(U.uRipple).mul(2.5)).add(sea.mul(0.2)), 0.002));
-      const refl = skyColor(normalize(R), 1).toVar();
+      const refl = vec3(0.0).toVar();
+      if (PROF.has('norefl')) refl.assign(skyBase(normalize(R)));
+      else if (WS && !PROF.has('reflexact')) {
+        const Rn = normalize(R).toVar();
+        const kc = outCone(Rn).toVar();
+        If(kc.greaterThan(0.999), () => { refl.assign(reflMapped(Rn)); })
+          .Else(() => { refl.assign(mix(skyColor(Rn, 1), reflMapped(Rn), kc)); });
+      } else refl.assign(skyColor(normalize(R), 1));
       // a lead mirrors its banks: along the reflected ray, the bank it heads for (this side's rim, or
       // the far one across the lead) stands a few tens of centimetres up; below that angle the water
       // shows the bank's snow and ice instead of the sky
@@ -1740,6 +1954,12 @@ export function createTslMaterials(values, tex, opts = {}) {
       renderer.setRenderTarget(fogRT);
       renderer.render(sc, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
       renderer.setRenderTarget(null);
+      if (reflRT) {
+        quad.material = reflBake;
+        renderer.setRenderTarget(reflRT);
+        renderer.render(sc, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
+        renderer.setRenderTarget(null);
+      }
     },
     set(name, v) {
       const u = name === 'uGridOrigin' ? uGridOrigin : name === 'uProbeO' ? uProbeO : name === 'uProbeS' ? uProbeS : name === 'uStripR' ? uStripR : name === 'uStripO' ? uStripO : U[name];

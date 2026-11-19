@@ -90,6 +90,19 @@ export const G = {
   edge: { f1: 1 / 1.1, a1: 0.006, c1: 1.1, a2: 0.0035, f3: 1 / 3.3, a3: 0.009 },
   microF: [1 / 7.5, 1 / 2.1], microA: [0.07, 0.022], // relief on a tread; pools lie in its low places
   ledge: { x: -18, z: 0, r: 11, h: 3.2, edge: 0.35, warpF: 1 / 6, warpA: 2.4 },
+  // (walk 2) the walk's hummock in place of the ledge (the look test keeps the ledge): a grounded mass of
+  // old pressure ice. About (x, z), H m high: its height falls from a rounded top (radius top) over a
+  // flank w m wide (w[0] on the lee, up to w[1] on the windward side, where the drift ramps it; wander:
+  // how much the width wanders round it), so the flanks are mostly 20 to 40 degrees. Its outline is
+  // warped (warpF, warpA) and its surface lumpy (lump [m, cell m, m, cell m]; brink: how
+  // rounded a face's brink is, m). faces: broken faces of blue ice cut
+  // into the flank [bearing from its centre (deg) of the plane that cuts it, the brink's height (share of
+  // H), the drop (share of the brink's height), its half length (m)]: a steep drop cliffW m across,
+  // a drift apron (apronW m) below it. It is long along axis (deg; stretch: the scale along and across),
+  // with a lower second lobe behind [along m, across m, height m, width share] joined by drift
+  hummock: { x: -18, z: 0, H: 3.1, top: 1.5, w: [6.4, 12], wander: 1.1, warpF: 1 / 7, warpA: 1.6, lump: [0.07, 2.6, 0.3, 5.5], brink: 0.6,
+    axis: 20, stretch: [0.82, 1.12], lobe: [-7.5, -1.5, 1.9, 0.72],
+    faces: [[-38, 0.6, 0.5, 3.6], [-125, 0.55, 0.55, 4.6]], cliffW: 1.1, apronW: 4 },
   crackDeg: 64,         // the bedding: cracks run along this heading
   crack1: { along: 22, across: 6.5, seed: 0.37, warp: 4, warpL: 9, bend: 9, bendL: 41 },   // long major cracks (bend: a slow meander, m over m)
   crack2: { along: 6.0, across: 2.3, seed: 11.3, warp: 0.8, warpL: 4, bend: 2.2, bendL: 13 },  // short minor ones
@@ -208,8 +221,49 @@ export const LOOKS = {
   },
 };
 
+// ---------------------------------------------------------------- (walk 2) the sky all round
+// The look test only ever looked one way. Walking, the wall is a weather front, a long line that curves
+// away and thins toward both ends, and the rest of the sky is a sky. Read only by the walk's materials
+// (tsl-material.js opts.sky); the look test never reads these.
+//   ends: per side of the wall (L: left of its centre line as seen from the eye, R: right), in degrees
+//     from the wall's centre bearing: [fade from, fade to, curve from, distance at the end (times D)].
+//     Past `curve from` the front lies further off (the face, the shelf and the foot alike, so it sinks
+//     toward the horizon and into haze); between `fade from` and `fade to` it thins out, its outline
+//     broken by its own billows and a slow noise, its upper parts first (rise: degrees earlier per
+//     degree of elevation). keepLook: the look's own end on that side stays (after's right end is in its
+//     default view). anvil [from, to] (degrees of elevation): a wall leaning over the eye (near) is not
+//     faded above this, so its face goes on overhead as the anvil.
+//   deck: the cloud over the rest of the sky, a layer h m up: cells scale m, cover threshold thr (lower:
+//     more cloud), soft its edge, patch: broad thin and thick stretches; col, dark (its thick parts),
+//     lit (light on the side of the cells toward light, a bearing in degrees and how much); relief;
+//     fade: haze per metre along the ray (so it sinks into the horizon's own colour). It is absent
+//     within a cone about the default view (clear [inner, outer] degrees about heading 0, pitch 4), where
+//     the look's own sky is kept exactly.
+//   brk: a break in the deck: bearing (deg), half width [inner, outer] (deg), top [inner, outer] (deg of
+//     elevation), and the colour the sky takes low in it (tint, mixed by k)
+export const WALK_SKY = {
+  far: {
+    ends: { L: [52, 112, 48, 3.2], R: [52, 112, 48, 3.2], rise: 1.4, rag: 9, anvil: null },
+    deck: { h: 2600, scale: 2400, thr: 0.18, soft: 0.22, patch: 0.35, col: [0.15, 0.172, 0.222], dark: 0.62, lit: [0.07, 0.075, 0.09, 115], relief: 0.9, fade: 1 / 26000 },
+    brk: { az: 115, w: [28, 70], top: [3, 12], tint: [0.50, 0.55, 0.63], k: 0.35 },
+    clear: [50, 78],
+  },
+  near: {
+    ends: { L: [62, 128, 50, 3.6], R: [62, 128, 50, 3.6], rise: 0.9, rag: 10, anvil: [16, 46] },
+    deck: { h: 1700, scale: 900, thr: 0.05, soft: 0.25, patch: 0.3, col: [0.020, 0.021, 0.027], dark: 0.45, lit: [0.030, 0.032, 0.042, 176], relief: 1.6, fade: 1 / 16000 },
+    brk: { az: 176, w: [30, 78], top: [1.5, 12], tint: [0.072, 0.082, 0.104], k: 1.0 },
+    clear: [50, 76],
+  },
+  after: {
+    ends: { L: [42, 104, 38, 3.0], R: [200, 210, 200, 1], rise: 1.2, rag: 9, anvil: null, keepLook: 'R' },
+    deck: { h: 5200, scale: 1900, thr: 0.58, soft: 0.16, patch: 0.45, col: [0.105, 0.098, 0.15], dark: 0.75, lit: [0.42, 0.24, 0.16, 34], relief: 0.8, fade: 1 / 60000 },
+    brk: { az: 34, w: [55, 100], top: [25, 60], tint: [0, 0, 0], k: 0 },
+    clear: [52, 80],
+  },
+};
+
 // ---------------------------------------------------------------- uniforms
-const dir = (azDeg, elevDeg) => {
+const dir =(azDeg, elevDeg) => {
   const a = azDeg * DEG, e = elevDeg * DEG;
   return [Math.cos(e) * Math.cos(a), Math.sin(e), Math.cos(e) * Math.sin(a)];
 };
