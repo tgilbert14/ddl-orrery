@@ -267,6 +267,11 @@ export function createTslMaterials(values, tex, opts = {}) {
       const eu = vnoise(p.div(HM.edge[1]).add(vec2(7.7, -3.3))).mul(HM.edge[0]).toVar();
       const ev = vnoise(p.div(HM.edge[1]).add(vec2(-1.9, 8.1))).mul(HM.edge[0]).toVar();
       HM.slabs.forEach(([sa, sb, rot, Lu, Lv, h0, su, sv, fs]) => {
+        // (beyond this distance from its middle the slab is at or under 0, where the smooth maximum returns the
+        // drift unchanged (its rounding is exactly 0 there): skipped, the result is the same as height.js's)
+        const R0 = Math.hypot(Lu, Lv) + HM.edge[0] * Math.SQRT2;
+        const Rskip = (h0 + fs * R0) / (fs - Math.abs(su) - Math.abs(sv));
+        If(length(vec2(a.sub(sa), b.sub(sb))).lessThan(Rskip), () => {
         const cr = Math.cos(rot * DEG), sr = Math.sin(rot * DEG);
         const ra = a.sub(sa), rb = b.sub(sb);
         const u = ra.mul(cr).add(rb.mul(sr)).add(eu).toVar(), v = rb.mul(cr).sub(ra.mul(sr)).add(ev).toVar();
@@ -274,6 +279,7 @@ export function createTslMaterials(values, tex, opts = {}) {
         const q = float(HM.corner).sub(length(vec2(max(du, 0.0), max(dv, 0.0)))).sub(min(max(du, dv), 0.0)).toVar();
         const sh = u.mul(su).add(v.mul(sv)).add(h0).sub(sqrt(q.mul(q).add(HM.brink * HM.brink)).sub(q).mul(fs * 0.5));
         h.assign(humMax(h, sh, HM.k));
+        });
       });
       h.addAssign(vnoise(vec2(p.x.div(HM.lump[1]).add(1.7), p.y.div(HM.lump[1]).sub(9.3))).mul(HM.lump[0]).mul(sstJ(float(0.02), float(0.6), h)));
       out.assign(max(h, 0.0));
@@ -1511,11 +1517,11 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (walk 4: on the hummock the snow is decided by how steep it is, broken by a noise laid in the face's own
     // plane (along it and up it), so the bare ice shows as ragged spalls on the steepest faces; the drift's
     // textures, read flat, drew vertical teeth down a face, and whole faces bare read as dark windows)
-    if (WALK) {
+    if (WALK) If(humK.greaterThan(0.0), () => {
       const nF = tnoise(vec2(dot(xz, tan).div(0.9), P.y.div(0.55)).add(vec2(5.0, 1.0))).mul(0.55).add(tnoise(vec2(dot(xz, tan).div(0.35), P.y.div(0.25)).add(vec2(2.0, 7.0))).mul(0.45));
       const cover = float(1.0).sub(smoothstep(1.0, 1.9, slope));
       snowA.assign(mix(snowA, cover.sub(0.5).mul(1.6).add(0.5).add(nF.mul(0.95)), humK));
-    }
+    });
     const snowW = max(fwidth(snowA).mul(0.75), 0.06).toVar();
     const snowM = smoothstep(float(0.5).sub(snowW), float(0.5).add(snowW), snowA).toVar();
     const rv0 = river(xz).toVar();
