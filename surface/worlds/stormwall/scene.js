@@ -19,9 +19,9 @@
 
 import { createTslMaterials } from './tsl-material.js';
 import { lookUniforms, GRID, RIDGE_MESH, LOOKS, POSES, DEG } from './params.js';
-import { placeLook, rng } from './placements.js';
-import { spireInto, growthGeometry } from './growths.js';
-import { ground, hash2 } from './height.js';
+import { placeLook } from './placements.js';
+import { growthGeometry } from './growths.js';
+import { ground } from './height.js';
 
 export const WALKGRID = {
   sectors: 64,                       // azimuth sectors (each 16 of the 1024 spokes)
@@ -30,7 +30,7 @@ export const WALKGRID = {
   ORIGIN_STEP: 0.05,                 // the grid's origin moves on this lattice (m): about a frame's walk
   RIDGE_RELAY: 3,                    // the ridge mesh is re-laid when the eye is this far from its origin (m)
   ridgeR: [RIDGE_MESH.r0, RIDGE_MESH.r1],
-  towerCell: 1000, towerP: 0.2, towerFrom: 2600, towerReach: 7000,   // streamed towers
+  towerCell: 1000, towerP: 0.2, towerFrom: 2600, towerReach: 7000, towerMove: 400,   // streamed towers
 };
 
 // the look's polar grid over the full ring, with a centre vertex; returns positions and, per band, the
@@ -194,36 +194,33 @@ export async function makeGraphics() {
       return grp;
     }
 
-    // ---- towers further out, streamed by kilometre cell (none within WALKGRID.towerFrom of the origin,
-    // where each time's own stand), all within towerReach of the eye; rebuilt when the eye's cell changes
-    const towerSeed = (ci, cj) => (hash2(ci * 7 + 11, cj * 13 - 5) * 4294967296) >>> 0;
-    function streamTowers(ex, ez) {
-      const T = WALKGRID, C = T.towerCell;
-      const cell = [Math.floor(ex / C), Math.floor(ez / C)];
-      if (towers.cell && towers.cell[0] === cell[0] && towers.cell[1] === cell[1]) return false;
-      towers.cell = cell;
-      const out = { pos: [], dat: [], idx: [] };
-      const n = Math.ceil(T.towerReach / C) + 1;
-      let count = 0;
-      for (let cj = cell[1] - n; cj <= cell[1] + n; cj++) for (let ci = cell[0] - n; ci <= cell[0] + n; ci++) {
-        if (hash2(ci + 401, cj - 233) > T.towerP) continue;
-        const x = (ci + 0.2 + 0.6 * hash2(ci - 19, cj + 7)) * C, z = (cj + 0.2 + 0.6 * hash2(ci + 3, cj - 77)) * C;
-        if (Math.hypot(x, z) < T.towerFrom || Math.hypot(x - ex, z - ez) > T.towerReach) continue;
-        const g = ground(x, z);
-        if (g[0] < 0.05) continue;   // (not on open water)
-        const r = rng(towerSeed(ci, cj));
-        const H = 30 + 40 * r();
-        spireInto(out, r, [x, Math.max(g[0], 0.2) - 0.06 * H - 0.5, z], H * 1.06, H * (0.15 + 0.07 * r()), false);
-        count++;
-      }
+    // ---- towers further out, streamed by kilometre cell (tower-worker.js): built off the main thread
+    // when the eye has gone towerMove m from where the last set was built, and swapped in whole
+    let tworker = null, towerId = 0, towerAsked = null;
+    try { tworker = new Worker(new URL('./tower-worker.js', import.meta.url), { type: 'module' }); } catch { tworker = null; }
+    let towerResolve = null;
+    if (tworker) tworker.onmessage = (e) => {
+      const m = e.data;
+      if (m.id !== towerId) return;
       if (towers.mesh) { scene.remove(towers.mesh); towers.mesh.geometry.dispose(); towers.mesh = null; }
-      towers.count = count;
-      if (count && !SW.has('notowers')) {
-        towers.mesh = new THREE.Mesh(growthGeometry(THREE, out), looks[active].towerMat);
+      towers.count = m.count; towers.centre = m.eye;
+      if (m.count && !SW.has('notowers')) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3));
+        g.setAttribute('normal', new THREE.BufferAttribute(m.normal, 3));
+        g.setAttribute('aBud', new THREE.BufferAttribute(m.dat, 4));
+        g.setIndex(new THREE.BufferAttribute(m.idx, 1));
+        towers.mesh = new THREE.Mesh(g, looks[active].towerMat);
         towers.mesh.frustumCulled = false;
         scene.add(towers.mesh);
       }
-      return true;
+      if (towerResolve) { const r = towerResolve; towerResolve = null; r(); }
+    };
+    function streamTowers(ex, ez) {
+      const T = WALKGRID;
+      if (!tworker || (towerAsked && Math.hypot(ex - towerAsked[0], ez - towerAsked[1]) < T.towerMove)) return;
+      towerAsked = [ex, ez];
+      tworker.postMessage({ id: ++towerId, eye: [ex, ez], cell: T.towerCell, p: T.towerP, from: T.towerFrom, reach: T.towerReach });
     }
 
     // ---- the time on screen, and the change to another
@@ -255,7 +252,8 @@ export async function makeGraphics() {
       tmp.add(new THREE.Mesh(ring.bands[1].geoms[0], L.mats.ground), new THREE.Mesh(ring.bands[1].geoms[0], L.mats.ridge), new THREE.Mesh(sky.geometry, L.mats.sky));
       const g2 = grp.clone(); g2.visible = true; tmp.add(g2);
       if (towers.mesh) tmp.add(new THREE.Mesh(towers.mesh.geometry, L.towerMat));
-      try { await renderer.compileAsync(tmp, camera); } catch { /* compiled on first use instead */ }
+      // (on WebGL2 compileAsync did not settle here: at most 1.5 s, then the first draw compiles what is left)
+      try { await Promise.race([renderer.compileAsync(tmp, camera), new Promise((res) => setTimeout(res, 1500))]); } catch { /* compiled on first use instead */ }
       L.compiled = true;
       return L;
     }
@@ -305,7 +303,9 @@ export async function makeGraphics() {
         // (the band about the feet: from the first ring, and no higher than a little over the eye; the
         // sectors behind are then out of the near plane)
         const rs = [Math.max(B.r0, GRID.r0), B.r1 * 1.002];
-        const top = bi === 0 ? Math.min(B.top, camera.position.y + 1.5) : B.top;
+        // (within 4 m of the eye nothing stands more than a little over it, a ridge's plate or the hummock's
+        // brink; within 30 m nothing more than 4 m over it)
+        const top = bi === 0 ? Math.min(B.top, camera.position.y + 0.8) : bi === 1 ? Math.min(B.top, camera.position.y + 4) : B.top;
         const marg = B.r1 * (1 - Math.cos(dA / 4)) + 0.05;
         for (let s = 0; s < nSec; s++) {
           let inside = true;
@@ -370,7 +370,15 @@ export async function makeGraphics() {
       prime(L);
       L.compiled = true;
       show(active);
-      if (worker) await new Promise((res) => { ridgeResolve = res; });
+      // (both workers were asked in update above; wait for whichever has not answered yet)
+      if (worker && !ridgeInfo) await new Promise((res) => { ridgeResolve = res; });
+      if (tworker && towers.centre === undefined) await new Promise((res) => { towerResolve = res; });
+      // every band's second draw (the run of sectors that wraps past north) is made ready now: the first
+      // time one was drawn mid-walk it cost a 45 ms frame
+      for (const m of meshes) m.visible = true;
+      try { await Promise.race([renderer.compileAsync(scene, camera), new Promise((res) => setTimeout(res, 1500))]); } catch { /* compiled on first use instead */ }
+      cullKey = '';
+      cull();
     }
 
     // (scripts, ?test=1) the GPU formula against height.js at 64 points about org, sc apart (the look
@@ -404,7 +412,7 @@ export async function makeGraphics() {
       info: () => ({ active, ring: { vertices: ring.vertices, rings: ring.rings, bands: ring.bands.length, draws: draws.map((d) => [d.start, d.count]) },
         origin, ridge: ridgeInfo, towers: towers.count, placed: Object.fromEntries(Object.entries(looks).filter(([, L]) => L.placed).map(([n, L]) => [n, L.placed])),
         backend: isGPU ? 'webgpu' : 'webgl2' }),
-      dispose() { try { worker?.terminate(); } catch { /* gone */ } fade.el?.remove(); },
+      dispose() { try { worker?.terminate(); tworker?.terminate(); } catch { /* gone */ } fade.el?.remove(); },
     };
   }
 

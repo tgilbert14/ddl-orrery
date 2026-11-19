@@ -43,7 +43,7 @@ export const WIND = [Math.cos(ICE.windDeg * DEG), Math.sin(ICE.windDeg * DEG)];
 
 // On ice a slope is not a slip face: no slide below 34 degrees (the walker's slide was tuned for sand at
 // 22); nothing steeper than 38 can be walked up (a ridge's steepest plates, a tall raft's face)
-Object.assign(WALK, { slideLoDeg: 34, slideHiDeg: 44, noClimbDeg: 38 });
+Object.assign(WALK, { slideLoDeg: 34, slideHiDeg: 44, noClimbDeg: 38, sinkSlip: 0 });   // (the feet sink 2 cm into snow, never into a slip face: walker.js reads sinkSlip from 22 to 31 degrees)
 
 const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 const startTime = times.TIME_NAMES.includes(q.get('time')) ? q.get('time') : times.DEFAULT_TIME;
