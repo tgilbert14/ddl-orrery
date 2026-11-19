@@ -244,6 +244,8 @@ export function createTslMaterials(values, tex, opts = {}) {
 
   // (walk 2) the walk's hummock (height.js hummock, the same maths in the same order)
   const HM = G.hummock;
+  // (walk 4) a pixel quad whose distance changes by more than this share of itself spans two surfaces
+  const DISC_T = 0.12;
   const sstJ = (a, b, x) => { const t = clamp(x.sub(a).div(b.sub ? b.sub(a) : float(b).sub(a)), 0.0, 1.0).toVar(); return t.mul(t).mul(float(3.0).sub(t.mul(2.0))); };
   const humLobe = (p, cx, cz, H, ws, wp) => {
     const dxz = p.sub(vec2(cx, cz)).toVar();
@@ -534,7 +536,9 @@ export function createTslMaterials(values, tex, opts = {}) {
     });
     lg.addAssign(mesa(p, rw));
     h.addAssign(lg);
-    W.assign(select(lg.greaterThan(0.02), float(-1e4), W));
+    // (walk 4: the walk carries the hummock's own height out in the water's place, -200 less it: still far under
+    // anything, and the shading needs it for the hummock's own slope)
+    W.assign(select(lg.greaterThan(0.02), WALK ? float(-200.0).sub(lg) : float(-1e4), W));
     // (under water, z is how far into the water the point lies from the ice's edge)
     ridge.assign(select(and(h.lessThan(0.0), abs(kind.sub(1.0)).greaterThan(0.5)), u, ridge));
     const thin = select(h.lessThan(ICE.newIce + 0.006), float(1.0), select(h.lessThan(ICE.refrozen + 0.01), float(0.8), select(h.lessThan(ICE.thin + 0.03), float(0.6), float(0.0))));
@@ -1352,7 +1356,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     // the ice's own slope. Near an edge: by differences over about a pixel (steps and blocks stay crisp
     // near, soften far). Inside a floe, beyond the reach of its nearest edge's shape (zone, by kind),
     // the height is the floe's tilted level plus its hummocks, whose slope has a closed form
-    const e = max(fw.mul(0.6), 0.012).toVar();
+    const e = max(fw.mul(0.6), 0.012).toVar(), e0 = e;
     // (the reach of the edge's shape, from its own number: a lead's width, a ridge's height, a raft's
     // overlap and rise)
     const wMax = select(kind.lessThan(1.5), hq.mul(hq).mul(ICE.lead[1] - ICE.lead[0]).add(ICE.lead[0] + ICE.rim), hq.mul(hq).mul(ICE.ref[1] - ICE.ref[0]).add(ICE.ref[0]));
@@ -1391,21 +1395,55 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (walk 2) on the hummock the floes' relief is buried: its slope is the height's own differences across
     // the pixel quad (as on the ridge mesh), not two more evaluations of the ground with the hummock in them
     const onHum = (WALK && !strip) ? and(g.y.lessThan(-100.0), length(xz.sub(vec2(HM.x, HM.z))).lessThan(HM_R)).toVar() : null;
-    const gHum = (WALK && !strip) ? slopeOf(g.x.sub(m0.x.mul(ICE.microA[0]).add(m1.x.mul(ICE.microA[1])).mul(thick))).toVar() : null;
-    const IFc = If(interior, () => {
+    // (walk 4) assigned here, not declared lazily: TSL emits a node at its first use, and both were first used
+    // inside the branches below, so their pixel-quad differences were taken in divergent control flow and
+    // drew dashed lines wherever a quad straddled a branch (the zone of an edge's shape, the hummock's foot)
+    // (walk 4: the hummock's own height, carried out of the ground in its water slot)
+    const lgH = (WALK && !strip) ? select(onHum, float(-200.0).sub(g.y), float(0.0)).toVar() : null;
+    // (walk 4) a pixel quad that spans two surfaces (a silhouette: the hummock against the ice behind it,
+    // one of its lobes against another) has no slope: its differences drew a dotted line along every such
+    // outline. There (the distance jumps across the quad by more than a share of itself) the slope is taken
+    // by differences at the pixel itself, as the look took it, over a step that does not grow with the jump
+    const discQ = (WALK && !strip) ? float(0.0).toVar() : null;
+    if (discQ) discQ.assign(abs(dFdx(dist)).add(abs(dFdy(dist))).div(dist));
+    const smooth = discQ ? discQ.lessThan(DISC_T).toVar() : null;
+    // (walk 2) far off, where a pixel spans more than 5 cm of ground, the slope from the pixel quad too: the
+    // differences there were taken most of a pixel apart anyway. (walk 4: assigned here, before the branches
+    // that read it; TSL lays statements in the order they are made)
+    const gFar = (WALK && !strip && !PROF.has('nofar')) ? vec2(0.0).toVar() : null;
+    if (gFar) gFar.assign(slopeOf(g.x.sub(G0.f).sub(m0.x.mul(ICE.microA[0]).add(m1.x.mul(ICE.microA[1])).mul(thick))));
+    // (walk 4) which way each pixel takes its slope (0 the closed form, 1 the hummock's, 2 the pixel quad's far
+    // off, 3 differences at the pixel), the same for the whole pixel quad: where its four pixels would part,
+    // all four take differences at the pixel. A quad whose pixels ran different branches drew its edge pixels
+    // dark, a dotted line along every boundary between two ways (an edge's zone, the hummock's foot)
+    const brQ = (WALK && !strip) ? float(3.0).toVar() : null;
+    if (brQ) {
+      brQ.assign(select(interior, float(0.0), select(onHum, float(1.0), gFar ? select(and(e.greaterThan(0.05), smooth), float(2.0), float(3.0)) : float(3.0))));
+      const qy = dFdy(brQ).toVar();
+      const qm = abs(dFdx(brQ)).add(abs(qy)).add(abs(dFdx(qy))).toVar();
+      brQ.assign(select(qm.greaterThan(0.01), float(3.0), brQ));
+    }
+    const IFc = If(brQ ? brQ.lessThan(0.5) : interior, () => {
       const ax = int(A.x).toVar(), ay = int(A.y).toVar();
       const tilt = vec2(hash2(ax.add(int(7)), ay.add(int(19))), hash2(ax.sub(int(3)), ay.sub(int(41)))).mul(2.0).sub(1.0).mul(ICE.tilt).mul(step(0.12, g.x));
       grad0.assign(tilt.add(gMicro));
     });
     let IFw = IFc;
-    if (WALK && !strip) IFw = IFw.ElseIf(onHum, () => { grad0.assign(gHum.add(gMicro)); });
-    // (walk 2) far off, where a pixel spans more than 5 cm of ground, the slope from the pixel quad too: the
-    // differences there were taken most of a pixel apart anyway
-    const gFar = (WALK && !strip && !PROF.has('nofar')) ? slopeOf(g.x.sub(G0.f).sub(m0.x.mul(ICE.microA[0]).add(m1.x.mul(ICE.microA[1])).mul(thick))).toVar() : null;
-    if (gFar) IFw = IFw.ElseIf(e.greaterThan(0.05), () => { grad0.assign(gFar.add(gMicro)); });
+    // (walk 4) on the hummock its slope by differences of the hummock alone at the pixel (two more of it, not
+    // two more grounds), over the floe's tilt where it is thin at its foot: no pixel quad, so no dotted
+    // outline where one lobe stands over another and no checker on its broken faces
+    if (WALK && !strip) IFw = IFw.ElseIf(brQ.lessThan(1.5), () => {
+      const eh = max(min(e, dist.mul(0.004)), 0.01).toVar();
+      const hx = hummock(xz.add(vec2(eh, 0.0))), hz = hummock(xz.add(vec2(0.0, eh)));
+      const ax = int(A.x).toVar(), ay = int(A.y).toVar();
+      const tilt = vec2(hash2(ax.add(int(7)), ay.add(int(19))), hash2(ax.sub(int(3)), ay.sub(int(41)))).mul(2.0).sub(1.0).mul(ICE.tilt);
+      grad0.assign(vec2(hx.sub(lgH), hz.sub(lgH)).div(eh).add(tilt.mul(float(1.0).sub(sstJ(float(0.0), float(0.15), lgH)))).add(gMicro));
+    });
+    if (gFar) IFw = IFw.ElseIf(brQ.lessThan(2.5), () => { grad0.assign(gFar.add(gMicro)); });
     IFw.Else(strip ? () => { grad0.assign(gq.add(gMicro)); } : () => {
       const oC = oW;
       const h0 = g.x.sub(G0.f).sub(m0.x.mul(ICE.microA[0]).add(m1.x.mul(ICE.microA[1])).mul(thick));
+      const e = smooth ? select(smooth, e0, min(e0, max(dist.mul(0.003), 0.012))) : e0;
       const qx = G0.q.add(vec2(e.div(ICE.floe.cell), 0.0)).toVar(), qz = G0.q.add(vec2(0.0, e.div(ICE.floe.cell))).toVar();
       const hx = iceGround(xz.add(vec2(e, 0.0)), qx, A, B, edgeInfo(A, B, qx, tw, E.zw), rw, tw, oC, float(0.0), float(1.0)).x;
       const hz = iceGround(xz.add(vec2(0.0, e)), qz, A, B, edgeInfo(A, B, qz, tw, E.zw), rw, tw, oC, float(0.0), float(1.0)).x;
@@ -1420,7 +1458,9 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (walk 2) on the hummock: 0 off it, 1 on its mass. Its drifted flanks take snow, its broken faces
     // are bare; the floes' joints and the light under them do not show through three metres of old ice
     // (from the height itself: on the hummock the ice under it lies at 0.3 m)
-    const humK = (WALK && !strip) ? smoothstep(0.32, 0.6, g.x).mul(select(onHum, float(1.0), float(0.0))).toVar() : float(0.0);
+    // (walk 4: it fades in with the hummock's own height from its outline, where it had jumped from a share to 0:
+    // the snow's crust drew that step as a dashed line round its foot)
+    const humK = (WALK && !strip) ? smoothstep(0.32, 0.6, g.x).mul(smoothstep(0.02, 0.2, lgH)).toVar() : float(0.0);
     const nC = normalize(select(less, B, A).zw.sub(select(less, A, B).zw)).toVar();   // across the edge
     const ridge = g.z.mul(step(0.0, g.x)).toVar(), thin = g.w.toVar();
     const isK = (k) => float(1.0).sub(step(0.5, abs(kind.sub(k))));
@@ -1541,7 +1581,12 @@ export function createTslMaterials(values, tex, opts = {}) {
     const gD = gI.mul(0.9).add(gF.mul(0.35)).mul(bareW.mul(bareW)).add(gS.mul(U.uIce.z).add(gF.mul(0.3)).mul(snowM)).mul(float(1.0).sub(steep.mul(0.6))).add(gFace.mul(steep)).toVar();
     // (round eight) the snow lies on the bare ice as a crust a couple of centimetres thick: its edge is a
     // small step, lit on one side and shaded on the other (its slope from the pixel quad's differences)
-    gD.addAssign(clamp(slopeOf(snowM.mul(0.012)), vec2(-1.5), vec2(1.5)).mul(float(1.0).sub(steep)));
+    // (walk 4: its slope from the snow's edge spread over a few pixels: an edge a pixel or two wide fell
+    // between pixel quads or inside one by turns, and drew a dashed line along a snow edge seen side-on,
+    // round the hummock's foot. Only where a pixel spans more than a few centimetres: near, the crust stays crisp)
+    const kW = snowW.mul(smoothstep(0.02, 0.06, fw).mul(2.0).add(1.0));
+    const snowMc = WALK ? smoothstep(float(0.5).sub(kW), float(0.5).add(kW), snowA).mul(float(1.0).sub(inSC.mul(0.97))) : snowM;
+    gD.addAssign(clamp(slopeOf(snowMc.mul(0.012)), vec2(-1.5), vec2(1.5)).mul(float(1.0).sub(steep)));
     const grad = grad0.add(gD).add(gR.mul(bareW.mul(0.65).add(0.35))).toVar();
     // (round nine: the lip's low face is mostly drifted over: a fifth of its tilt, so it takes the sky as snow does)
     const n = normalize(vec3(grad.x.negate(), 1.0, grad.y.negate()).mul(vec3(float(1.0).sub(foreK.mul(0.8)), 1.0, float(1.0).sub(foreK.mul(0.8))))).toVar();
@@ -1845,6 +1890,7 @@ export function createTslMaterials(values, tex, opts = {}) {
 
     const fog = fogAmount(rd, dist).toVar();
     outc.assign(airOver(outc, fc, fog, P, rd, dist));
+    if (PROF.has('showdisc') && discQ) return vec4(select(smooth, float(0.0), float(1.0)), discQ.mul(4.0), select(onHum, float(0.5), float(0.0)), 1.0);
     if (PROF.has('showdiff')) return vec4(select(interior, float(0.0), float(1.0)), select(onHum ?? interior, float(0.6), float(0.0)), kind.div(4.0), 1.0);
     return vec4(finish(outc), 1.0);
   })();
