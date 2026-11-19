@@ -1,6 +1,7 @@
 # Stormwall: the walk (playbook step 2, the first walkable slice)
 
-Written 18 Nov 2026. The page is `surface/stormwall/` (a copy of the Dust Sea's `surface/walk/` page and its
+Written 18 Nov 2026; walk 3 (19 Nov 2026) re-placed the towers, reshaped the hummock and broke up near's sky
+behind (see "Walk 3" below). The page is `surface/stormwall/` (a copy of the Dust Sea's `surface/walk/` page and its
 three-line `main.js`, booting the shared engine on `worlds/stormwall/world.js`). The look it walks in is the
 look test's round nine (`surface/stormwall-look/RESULTS.md`), unchanged. First person only: no figure, no trace,
 no events, no sound yet, no link from the planet.
@@ -18,8 +19,9 @@ On the local server (`/cur/` is the repo):
 Add `&r=webgl2` for the WebGL2 backend, `&reduced=1` for reduced motion, `&fps=1` for the readout. The Far,
 Near and After buttons (and keys 1, 2, 3) change the time on the page.
 
-- **stand**: the look test's standing pose, heading 0: the wall ahead, the lead about 25 m out, the towers.
-- **ledge**: on the top of the hummock of old ice behind (18 m back), a little toward its front: the raised view.
+- **stand**: the look test's standing pose, heading 0: the wall ahead, the lead about 25 m out, one tower off to the left.
+- **ledge**: on the highest point of the hummock of old ice behind (18 m back; walk 3: the top of its highest
+  hump, 3.0 m over the ice under it, at (-17.9, -0.6)): the raised view.
 - **edge**: at the ice edge facing the open sea: the last floe on bearing 24, 160 m out, 5 m from the water
   (found by marching `height.js` along the bearings into the open sector; `work/walk1/edge.mjs`).
 
@@ -52,7 +54,7 @@ screen), and a starting pitch of 4 degrees (`world.js VIEW`). The look test keep
 - **The ridges' fine mesh**: laid in `ridge-worker.js` (the look's `buildRidgeMesh` over the full ring) about
   the eye, again whenever the eye is 3 m from where it was laid, and swapped in whole with its own origin
   (`uStripO` in `tsl-material.js`). No frame lays it.
-- **The hummock** (walk 2; `height.js hummock`, the same maths in `tsl-material.js`, `params.js G.hummock`):
+- **The hummock** (walk 2, reshaped in walk 3: see below; `height.js hummock`, the same maths in `tsl-material.js`, `params.js G.hummock`):
   in the walk the look test's ledge (a 3.2 m slab) is replaced by a grounded mass of old pressure ice about
   (-18, 0), 3.1 m high: drifted flanks whose width wanders round it (6.4 m on the lee, up to 12 m on the
   windward side, a ramp), stretched along a 20-degree axis, a lower second lobe behind joined by drift, lumps
@@ -86,11 +88,11 @@ screen), and a starting pitch of 4 degrees (`world.js VIEW`). The look test keep
   dropped only for being out of that view is kept too (numbers from a second stream), so the river of sparks
   runs on all round. Reflections are mirror images with the water's level; the GPU draws each where the eye
   sees it on the water, depth-tested (`makeStreaks` / `makeLights` with `mirror`). Walk 2: one world, one set
-  of towers: `SHARED_TOWERS`, four forms at fixed bearings and distances from the standing point (600 m to 1.75
-  km), the same shapes in every time (their own random stream); the look's per-time forms are still drawn from
+  of towers: `SHARED_TOWERS` at fixed bearings and distances from the standing point (walk 3: five, see below),
+  the same shapes in every time (their own random stream); the look's per-time forms are still drawn from
   its stream and thrown away, so the rows of lights and the berg are the look's. Towers further out are
-  streamed by kilometre cell in `tower-worker.js` (none within 2.6 km of the origin, all within 7 km of the
-  eye, rebuilt when you have gone 400 m).
+  streamed by kilometre cell in `tower-worker.js` (walk 3: one cell in 17, none within 3.6 km of the origin,
+  all within 7 km of the eye, rebuilt when you have gone 400 m).
 - **The sky after the ground**, depth-tested, as in the look (the engine draws its sky first; the scene moves it).
 - **Engine changes** (all optional, inert for the Dust Sea; its 16 held stills are byte-identical):
   `graphics().createScene(ctx)` (a world lays its own ground and per-frame scene; no clipmap is built),
@@ -108,6 +110,62 @@ screen), and a starting pitch of 4 degrees (`world.js VIEW`). The look test keep
   wall's face thinning out over its last 7 degrees where it turns edge-on (seen only when you look 80 or more
   degrees off the wall). Without it the look test's materials are built as before: its 12 stills are
   byte-identical.
+
+## Walk 3 (19 Nov 2026): the towers, the hummock, near's sky behind
+
+Sheets and logs in `sw/work/walk3/` (`sheets/around-stand-webgpu.jpg`, `sheets/hummock.jpg`,
+`sheets/before-after-default-{far,near,after}.jpg`, `sheets/map.png`).
+
+- **The towers** (`placements.js SHARED_TOWERS`, now [bearing, distance, height, seam, lost]): not a row of
+  posts. Five, at uneven bearings round the whole circle and of very different sizes: 44 m at 820 m on bearing
+  -21 (the default view's one tower, left of centre, 48 degrees from the berg at 27); 58 m at 1.5 km on 94
+  (with its seam of light); 400 m at 1.9 km on 158 (behind the hummock's left shoulder, in near's break); 30 m
+  at 1.1 km on 243; 90 m at 4.2 km on 300 (barely there). In a 48-degree window turned through all 360
+  headings, 125 hold none, 225 one, 10 two (the default one and the 4.2 km one; `logs/coverage48.log`). The
+  largest is marked lost: in `tsl-material.js makeBudMaterial` (walk only, aBud.z + 4 as the flag) above an
+  elevation per time (`WALK_SKY[time].lost`, far 4.5 to 10 degrees, near 4 to 9.5, after 5 to 11) it goes
+  into the time's baked sky map along a ragged edge torn by bands of scud, so its top is lost in the cloud;
+  the broken pieces at its foot are kept small. The streamed towers are rarer and further (`scene.js`: one
+  cell in 17, from 3.6 km), so they stay in the haze. The round-eight form is unchanged.
+- **The hummock** (`params.js G.hummock`, `height.js hummock`, the same maths in `tsl-material.js`): no
+  plateau and no flat top. Its highest hump is a rounded peak (the outline's warp, which had cut a flat top
+  wherever it was strongly negative, fades out over the middle 4 m); the crest runs on along the 20-degree
+  axis as a broken ridge of three unequal humps: 1.85 m, 3.0 m and 2.3 m (with saddles of 1.3 and 2.0 m;
+  `work/walk3/hum.mjs`). One short broken face of blue ice, low on the north-east flank (a third of the way
+  up), drifted over along its length so it shows as a few ragged spalls; its brink no longer rounds where the
+  face fades out (that drew grooves over the top). The south face and its row of bumps are gone. Its flanks are
+  drifted over except where steeper than about 48 degrees (bare patches on the gentler flanks read as dark
+  windows), and the spalls are pale glacier blue, not grey. Total height 3.0 m over the ice under it (3.32 m
+  above the sea's level); the `ledge` start is on its highest point, (-17.9, -0.6). Slopes over its area: under
+  10 degrees 15 percent, 10 to 20 35, 20 to 30 27, 30 to 40 18, over 40 5. The GPU skips a face where it fades
+  to nothing along its length and a hump where it cannot reach (the result is the same): cheaper than walk 2.
+- **Near's sky behind** (`params.js WALK_SKY.near.brk.vary`, `tsl-material.js breakOf`/`skyColor`): the break
+  varies along the horizon: open and brightest about bearing 146 (26 degrees wide, a slow noise on it),
+  nearly closed toward 200 to 250, its height and brightness both following. Under the deck's lower edge in
+  the break hang ragged scud (torn cells, denser toward the deck) and grey shafts of snow hanging to different
+  depths, some to the horizon; a shaft is darker than the open break and paler than the deck where it is
+  closed. The far ice's haze takes the same sky (the haze strip is baked from it), so it is paler under the
+  open sector and darker where the break is closed. None of it reaches the default view's cone, and far and
+  after are unchanged.
+
+### Gates (walk 3)
+
+- The look test's 12 stills byte-identical (`logs/look-gate.log`); the Dust Sea's 16 held stills
+  byte-identical (no engine or shared file changed; `logs/ds-gate-summary.log`).
+- Frame time standing at 2880 x 1800 (`logs/perf-final.txt`; a figure worse than walk 2's was retried on a page
+  of its own after a pause and the lowest try kept, `logs/perf-retry.jsonl`; the laptop throttled to 1.5 to 5
+  times on long runs). Stand, near, eight headings: WebGPU 6.06 6.54 6.11 5.50 5.42 5.47 5.69 5.82 (walk 2:
+  6.28 7.11 6.60 6.00 5.69 5.57 6.09 6.06); WebGL2 6.37 6.92 6.40 5.90 6.00 5.75 5.93 6.05 (walk 2: 6.70 7.66
+  7.05 6.57 6.38 5.94 6.28 6.41). Ledge, near (its new place): WebGPU 5.35 5.46 5.06 4.53 4.41 4.02 4.74 5.13;
+  WebGL2 5.98 6.10 5.64 5.11 5.04 4.53 5.34 5.75 (each under walk 2's at its old place). The default heading:
+  WebGPU 5.56 / 6.06 / 6.07, WebGL2 5.93 / 6.37 / 6.58 (far / near / after). Every figure at or under walk 2's;
+  the two WebGL2 figures over 7.5 (stand, 45 right) are now 6.92 (near) and not measured in far. These were
+  taken with two broken faces on the hummock; it now has one (less work), rechecked at stand 135 / 180 / 225
+  and ledge 0 / 45 on both backends: within 0.1 ms of the table, lower or equal (`logs/` and the pass's report).
+- Height agreement over the hummock: 5632 probe points over it, GPU against `height.js`, max |dh| 3.8e-5 m on
+  both backends (`logs/hummock-dh.log`); along the 60 m path 1.0e-6 m. The walker goes up the windward ramp
+  to 0.6 m from the summit, 2.4 cm below it, on both backends (`logs/ramp-*.json`).
+- Console empty on every page this pass opened.
 
 ## Measured (walk 2, 19 Nov 2026, headless Chrome, M5 Pro; logs and sheets in `sw/work/walk2/`)
 
@@ -132,11 +190,15 @@ screen), and a starting pitch of 4 degrees (`world.js VIEW`). The look test keep
 
 ## Not done, or wrong in motion
 
+- (walk 3) The largest tower's top goes into the sky behind it: in near and far that reads as cloud, in after
+  (clear toward it) as haze. Its own broken top shows as a short level edge inside the fade in near, and the
+  scud bands across it are fine horizontal stripes when looked at closely.
+- (walk 3) From the south the hummock's one face shows as a single dark-blue streak low on its flank; from
+  the north its steepest drifts show some bare blue ice in patches.
+- (walk 3) Near's shafts of snow are faint at 1440 x 900; the closed part of the break (bearings 200 to 250) is
+  still a darker smooth gradient between the deck and the horizon, broken only by them.
 - WebGL2 at the stand start looking 45 degrees right is 7.51 (far) and 7.66 (near) ms: over the 7.5 limit.
-- The hummock reads as a drifted mound with a few blue faces; its top is flat-ish and one face's brink is a
-  row of small bumps seen from the south. Its slopes are mostly 10 to 30 degrees, not 20 to 40.
-- Near's break behind meets the deck in a fairly straight line low on the horizon; far's front leaves faint
-  vertical curtain streaks high in the sky as it fades.
+- Far's front leaves faint vertical curtain streaks high in the sky as it fades.
 - The floe edge by the water at the edge start (bottom left) shows curved pale streaks on its sloping bank
   and a fine bead of steps at the waterline. The streaks are the ice tile read standing up on a bank 1.4 m
   wide (shading, as on the default view's lead banks); the beads are the mesh. Left as they are.
