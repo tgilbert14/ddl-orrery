@@ -22,7 +22,7 @@
 // below changes.
 
 import { setWorld, DEG } from './world.js';
-import { createWalker, raycastGround } from './walker.js';
+import { createWalker, raycastGround, WALK } from './walker.js';
 import { createInput } from './input.js';
 import { createDirector, createEventGraphics, eventDefs } from './events.js';
 
@@ -64,6 +64,8 @@ export async function start(world) {
   // where the world starts a walk (world.starts()): first person and the figure look test share one
   // standing point, third person has its own
   const STARTS = world.starts();
+  // (a world may set its own walker limits, world.walker: laid over walker.js WALK once, before the walker is made)
+  if (world.walker) Object.assign(WALK, world.walker);
   const startPose = START_VIEW === 'third' ? STARTS.third : STARTS.first;
   const walker = createWalker({ ...startPose, reducedMotion: reduced });
   const ws = walker.state;

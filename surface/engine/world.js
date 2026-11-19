@@ -23,6 +23,8 @@
 //   blocked(x, z)       true where the walker may not stand (Stormwall: open water); walker.js stops
 //                       the walker at its edge (sliding along it where it can)
 //   times.DEFAULT_TIME  the time a walk starts in (else 'dusk')
+//   walker              { ...some of walker.js WALK }: this world's walker limits (Stormwall: ice, not
+//                       sand), laid over WALK by main.js before the walker is made
 //   graphics().createScene(ctx)  the world lays its own ground and what follows the walker (no clipmap);
 //                       ctx { THREE, renderer, scene, sky, camera, mats, isGPU, reduced, testMode, url };
 //                       returns { update(dt, camera) (every frame, before the render), info?(), dispose?() }
