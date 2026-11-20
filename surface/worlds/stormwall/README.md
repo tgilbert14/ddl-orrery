@@ -1,11 +1,11 @@
-# Stormwall: the walk (playbook step 2, the first walkable slice)
+# Stormwall: the walk (playbook steps 2 and 3: the first walkable slice, the figure)
 
 Written 18 Nov 2026; walk 3 (19 Nov 2026) re-placed the towers, reshaped the hummock and broke up near's sky
 behind (see "Walk 3" below); walk 4 (19 Nov 2026) took the dashed lines off the ice, rebuilt the hummock as a
 pressure hummock and gave near's sky behind shafts of snow (see "Walk 4"). The page is `surface/stormwall/` (a copy of the Dust Sea's `surface/walk/` page and its
 three-line `main.js`, booting the shared engine on `worlds/stormwall/world.js`). The look it walks in is the
-look test's round nine (`surface/stormwall-look/RESULTS.md`), unchanged. First person only: no figure, no trace,
-no events, no sound yet, no link from the planet.
+look test's round nine (`surface/stormwall-look/RESULTS.md`), unchanged. Since fig1 the Pilgrim in third person is the
+default (see "The figure"); no trace, no events, no sound yet, no link from the planet.
 
 ## Open it
 
@@ -241,6 +241,91 @@ Sheets, logs and scripts in `sw/work/walk4/` (`sheets/around-stand-{webgpu,webgl
 - Keys 1, 2, 3 change the time at the stand on both backends; `&reduced=1` loads with reduced motion on; the
   canvas is byte-identical 3 s apart standing (with and without reduced motion) (`logs/keys.jsonl`). Console
   empty on every page this pass opened.
+
+## The figure (fig1, 19 Nov 2026: playbook step 3)
+
+Third person is now the default on Stormwall, as on the Dust Sea: the engine's Pilgrim (pilgrim.js) followed by
+its camera (follow.js), unchanged in shape and motion. `?view=first` and V give first person, built exactly as
+before (its six stills at the stand are byte-identical). Logs, scripts and sheets: `sw/work/fig1/`.
+
+- **What the world gives the figure** (`world.js`, values in `params.js FIGURE` per time):
+  - `surface` (ice or water, whichever is higher): what the follow camera stays above; over a lead the ice's own
+    height lies under the water.
+  - `follow` { boom 12, wide 16, close 9.5 }: further out than the Dust Sea's 8.2 / 12.2 / 6.8, so the Pilgrim is
+    about a sixth of the frame's height standing, less once the camera pulls out.
+  - `lamp` per time (pool on the ground, glass, glow sprite): far 0.35 / 0.8 / 0.10 (a candle lantern is little
+    against daylight overcast; at the Dust Sea's 1.6 its light made the cloak a lit brown model), near 1.1 / 1.0 /
+    0.35, after 0.6 / 0.9 / 0.18.
+  - `wind(time)`: toward ICE.windDeg (the sastrugi's wind) in every time; strength far 0.6, near 1.05 (the
+    strongest), after 0.3; the gusts scaled by 0.8 / 1.0 / 0.5. The strength is steady (a strength riding the
+    gusts moved the cloak under reduced motion).
+  - `hemPlane(x, z, heading)`: the hem lies on a plane fitted by least squares to the ice under its ring (16
+    points and the centre), not the slope at the centre: on the hummock the hem floated up to 13 cm over the
+    summit slab's raised edge and lay 15 cm in on the ramp's lumps; now at most 2.6 cm over and 10.6 cm in.
+  - `hintFirst`, an inert `puffs` stand-in (no snow puffs yet), `SH` with no march steps (the figure is not shaded
+    by the hummock), and `times.js` gives the engine's two "suns" (the key, and the wall's light).
+- **The figure's light and tone** (`figure-light.js`): its own small set of uniforms, written from the time on
+  screen when it changes (sun 1 the look's key, sun 2 the wall's light on the ice, the look's sky and ground
+  ambient, no fill), and the world's tone map (the AgX-like curve and sRGB) instead of the engine's ACES, so it
+  sits in the ice's exposure.
+- **The ground** (`tsl-material.js`, built only when the engine asks for the figure's ground hook, i.e. a walk
+  started in third person): the engine's contact shade; a soft occlusion of the sky's light by the body, pushed
+  away from the bright side; a cast shadow over three of the engine's capsules (body, hood, staff; all ten cost
+  0.35 ms on WebGL2), taking a share of one light: far the overcast key raised to 34 degrees (k 0.35, and 15 % of
+  the sky light: a soft, short shade), near the wall's light (k 0.35: almost none; the front lights the sky,
+  not the ice), after the 3 degree warm key itself (k 0.8 and 20 % of the sky light: a long raking shadow back
+  toward the eye, faded out over 3.5 to 20 m by the engine's fade); the lantern's pool; and the lantern's
+  highlight (normalised Blinn-Phong with Fresnel) on bare ice (soft) and in water (sharp, spread by the
+  ripples: the warm streak in a lead or the sea). No derivative is taken inside any of these branches; all
+  inputs are vars made at the top level. `?prof=figsh` shows the shadow alone, `nofig`, `nofigsh`, `nofigsky`,
+  `nofigglint` switch parts off (timing scripts).
+- **Engine changes** (all optional and inert for the Dust Sea: its 16 stills byte-identical): `world.surface`
+  (follow.js reads it), `world.follow`, `world.lamp`, `world.wind`, `world.hintFirst`, `world.hemPlane`
+  (pilgrim.js), `createMaterials` may return `figureFinish` (pilgrim.js `finish`); the hem's slip-face bury
+  follows walker.js `WALK.sinkSlip` (0.045 on sand: the same 0.035; 0 on ice); the figure's ground hook also
+  hands out the lantern's and the capsules' uniforms and the shadow fade.
+
+### Gates (fig1)
+
+- Look test 12 stills byte-identical, consoles empty; Dust Sea 16 stills byte-identical; Stormwall first person
+  (`?view=first`, stand, heading 0, three times, both backends) 6 of 6 byte-identical to before
+  (`logs/look-gate-g3.log`, `ds-gate-summary-g3.log`, `fp-gate-g3.log`).
+- Hem against `height.js` along the scripted 60 m walk: never over the ice (highest -1.6 cm), at most 8.4 cm in
+  (by design it lies 4 cm in: the walker's 2 cm sink and the engine's 1 + 1 cm). Up the hummock's lee tail, over
+  its summit and 8 m down: at most 2.6 cm over (P95 0.5 cm), at most 10.6 cm in (P05 8.9 cm). At the lead's
+  bank: 4 cm in throughout. The follow camera never lower than 2.6 m over the ice or water; the line from it to
+  the figure's chest at least 0.41 m over the ground (`logs/contact-final-*.jsonl`).
+- Frame time at 2880 x 1800 standing, third person (first person in the same session in brackets), WebGPU
+  batched / WebGL2 GPU timer (`logs/perf-summary.txt`): WebGPU all under 7.5 (stand near 6.16 to 7.25 over the 8
+  headings, far 6.79, after 7.22, ledge 7.16, edge 6.59). WebGL2: stand near 6.74 to 7.66 (**over 7.5 at
+  headings 0, 45 and 315: 7.57, 7.58, 7.66**), far 7.26, **after 7.83**, **ledge 7.67**, edge 7.24. The
+  figure costs 0.2 to 1.8 ms over first person; at the ledge the ground hook is 0.35 ms of it and the third
+  person view and the Pilgrim's mesh the rest. The 60 m walk: no frame over 16.7 ms on either backend; WebGPU
+  mean 7.93, worst 10.6 (first person 6.83 / 9.5); WebGL2 synced 10.29 / 13.5 (first person 10.40 / 14.4).
+- Console empty on every page (stills, timing, keys, phone) on both backends; keys 1 to 3 and V work, also with
+  `&reduced=1` (`logs/phone-keys.jsonl`). Reduced motion: `still.mjs` grabs the figure twice, 2 s apart in
+  near's wind with a fixed camera: without reduced motion the lantern moves 13 mm and 18.6 thousand of the
+  figure's pixels change (the check fails, as it must); with it nothing of the figure changes on either backend
+  (on WebGL2 893 pixels of far ice change as the worker's ridge mesh lands) (`logs/still.jsonl`).
+- Phone (390 x 844 at DPR 3, touch, headless): loads in third person on both backends, figure in frame, console
+  empty (`logs/phone-*.png`).
+
+### Wrong or not done (fig1)
+
+- WebGL2 is over 7.5 ms at five of the twelve standing views (above).
+- The camera orbited out over open water sees the floe's freeboard edge from the sea side as black saw teeth
+  (the look never saw a bank from the water; the ground mesh and its shading assume the ice side). Seen at the
+  edge start orbited 150 to 200 degrees. Not fixed: either keep the follow camera over ice or shade the bank's
+  face from the water side; the lead's call.
+- The cloak is the Dust Sea's warm dark brown: in after's warm light and wherever the lantern faces the
+  camera (views from in front) it reads as a brown, lit figure, not a black shape.
+- After's raking shadow starts about a metre from the hem (the lantern's pool fills the start of it) and is a
+  straight even band; far's shade is faint.
+- The lantern's highlight on bare ice is too small to see from the follow camera's distance; in water it shows
+  (the warm streak in a lead or the sea when the water lies between the camera and the lantern).
+- No terrain shadow on the figure (after's low sun does not leave it in the hummock's shade); no blowing snow over
+  its hem; the figure takes no haze (8 to 16 m off it is under 1 %).
+- Not yet: the walker's trace and prints (step 4), events and the strike's effects (step 5), sound (step 6).
 
 ## Measured (walk 2, 19 Nov 2026, headless Chrome, M5 Pro; logs and sheets in `sw/work/walk2/`)
 
