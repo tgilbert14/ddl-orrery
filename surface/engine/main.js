@@ -224,8 +224,9 @@ export async function start(world) {
       backend: isGPU ? 'WebGPU (WebGPURenderer, TSL)' : 'WebGL2 (WebGPURenderer, TSL)' };
     if (pilMod) {
       const fog = EG.fog;
-      // (mats.figureFinish: the world's own tone map for the figure, else the engine's)
-      g.pil = pilMod.createPilgrim({ U: mats.uniforms, shade: figShade, scene, reduced, fog, eyes: q.has('eyes') ? Math.max(0, +q.get('eyes') || 0) : 0.22, ...(mats.figureFinish ? { finish: mats.figureFinish } : {}) });
+      // (mats.figureFinish: the world's own tone map for the figure, else the engine's; mats.figureLight: the
+      // world's own light on it, else the Dust Sea's)
+      g.pil = pilMod.createPilgrim({ U: mats.uniforms, shade: figShade, scene, reduced, fog, eyes: q.has('eyes') ? Math.max(0, +q.get('eyes') || 0) : 0.22, ...(mats.figureFinish ? { finish: mats.figureFinish } : {}), ...(mats.figureLight ? { light: mats.figureLight } : {}) });
       g.puffs = WG.puffs.createPuffs({ U: mats.uniforms, shade: figShade, scene, fog });
       const followMod = await import('./follow.js');
       // (a world may set its own camera boom, world.follow, laid over FOLLOW once)
@@ -849,6 +850,8 @@ export async function start(world) {
   // orbit the camera as a script; holdS keeps it from swinging back behind the walker for that long
   API.orbit = (yawDeg, elevDeg, holdS = 0) => { if (!G || !G.follow) return; const F = G.follow.state; if (yawDeg !== undefined && yawDeg !== null) F.yaw = yawDeg * DEG; if (elevDeg !== undefined && elevDeg !== null) F.elev = elevDeg * DEG; F.sinceLook = -holdS; };
   API.meshOffset = (v) => { meshOff = v || [0, 0]; };
+  // (timing scripts) hide the figure's meshes while its ground (shadow, pool) stays as it is
+  API.figureMeshes = (v) => { if (G && G.pil) for (const m of G.pil.meshes) m.visible = !!v; };
   API.release = () => input.release();
   API.pause = () => { paused = true; syncLoop(); };
   API.resume = () => { paused = false; syncLoop(); };

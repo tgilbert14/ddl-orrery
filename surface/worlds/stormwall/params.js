@@ -363,30 +363,46 @@ export function riverOf(u) {
   return { o: u.uRiverO, d: u.uRiverD, amp: u.uRiverA[0], wl: u.uRiverA[1], ph: u.uRiverA[2], w0: u.uRiverA[3], grow: u.uRiverB[0] };
 }
 
-// ---------------------------------------------------------------- the figure (fig1: playbook step 3)
+// ---------------------------------------------------------------- the figure (fig1: playbook step 3; fig2)
 // The Pilgrim on the ice, per time. Directions are world-fixed (the looks' lights at heading 0).
 //   shadow   its cast shadow on the ground: the direction toward the light it is cast from (azimuth,
 //            elevation in degrees), which of the ground's lights it takes away ('key' or 'wall'), and
-//            how much of it (0..1). far: the overcast's key, raised (a soft short shade, not a sun's
-//            shadow); near: the front's light from the wall, weak (the front lights the sky, not the ice);
-//            after: the low warm key itself, a long raking shadow back toward the eye. amb: the share of
-//            the sky's light it takes too (the bright sky about a low sun or the overcast's bright band
-//            is a broad light in the same quarter: on flat snow a 3 degree sun alone lights little). reach:
-//            how far along the light's ray the shadow is worked out (m; the engine fades it out by 20)
+//            how much of it (0..1; 0 builds none). (fig2) far: none (an overcast casts no directional
+//            shadow: only the contact shade and the soft sky occlusion under and beside the figure); near:
+//            none (the front lights the sky, not the ice: the lantern's own pool and a faint occlusion);
+//            after: the low warm key's quarter, the light taken as a broad source 9 degrees up (the bright sky
+//            about a 3 degree sun), a shadow back toward the eye whose penumbra widens with the distance from
+//            the hem (pen: m per m) and whose strength falls away over reach m. amb: the share of the sky's
+//            light it takes too
 //   sky      a soft occlusion of the sky's light about the figure (0..1), and how far it reaches (m),
 //            pushed away from the brighter side of the sky by skew m
 //   wind     the wind on the cloak and the lantern: strength 0..1.1 (the engine's scale) and how much
 //            the gusts swing it; it blows toward ICE.windDeg (the sastrugi's wind) in every time
 //   lamp     the lantern (engine figure.js LAMP): pool on the ground (linear, before exposure), the
 //            glass's brightness and the glow sprite's (display values). A candle lantern is little against
-//            far's daylight overcast (its light on the cloak read as a lit brown model) and most in near's dark
-//   glint    the lantern's highlight on bare ice and in water (0..1)
+//            far's daylight overcast and most in near's dark
+//   pool     (fig2) the pool's own falloff (an extra exp(-d / fall)), how much the body shades it on its far
+//            side from the lantern (0..1), and how far from the lantern it is worked out (m)
+//   glint    the lantern's highlight in water (0..1)
+//   glintIce (fig2) its highlight on bare ice: a streak toward the eye (k; the lobe's width across and along
+//            the eye's bearing, in half-vector slope), strongest in near, none on snow
+//   cloth    (fig2) the figure's own light (figure-light.js): amb (the sky and ground on it), sheen (the sky in
+//            the wet cloth at grazing angles), key (a little diffuse from the key) and rim (a thin line on
+//            the side toward a light behind or beside it), lamp and lampRim (the lantern on the cloth, gone
+//            within tens of centimetres), rime (snow on what faces up and on the hem), eyes (their strength,
+//            gone beyond a few metres), haze (the air between the eye and the figure, per metre)
 export const FIGURE = {
-  far: { shadow: { az: 125, elev: 34, from: 'key', k: 0.35, amb: 0.15, reach: 12 }, sky: { k: 0.45, r: 0.9, skewAz: 115, skew: 0.25 },
-    wind: { strength: 0.6, gust: 0.8 }, lamp: { pool: 0.35, body: 0.8, glow: 0.1 }, glint: 1 },
-  near: { shadow: { az: -4, elev: 22, from: 'wall', k: 0.35, amb: 0, reach: 12 }, sky: { k: 0.35, r: 0.9, skewAz: -4, skew: 0.15 },
-    wind: { strength: 1.05, gust: 1.0 }, lamp: { pool: 1.1, body: 1.0, glow: 0.35 }, glint: 1 },
-  after: { shadow: { az: 34, elev: 3, from: 'key', k: 0.8, amb: 0.2, reach: 20 }, sky: { k: 0.3, r: 0.9, skewAz: 34, skew: 0.2 },
-    wind: { strength: 0.3, gust: 0.5 }, lamp: { pool: 0.6, body: 0.9, glow: 0.18 }, glint: 1 },
+  far: { shadow: { az: 125, elev: 34, from: 'key', k: 0, amb: 0, reach: 6, pen: 0.06 }, sky: { k: 0.6, r: 1.15, skewAz: 115, skew: 0.15 },
+    wind: { strength: 0.6, gust: 0.8 }, lamp: { pool: 0.3, body: 0.8, glow: 0.1 }, glint: 1,
+    pool: { fall: 1.2, shade: 0.8, reach: 9 }, glintIce: { k: 6, across: 0.035, along: 0.16 },
+    cloth: { amb: 1.0, sheen: 0.6, key: 0.6, rim: 0.4, lamp: 0.25, lampRim: 0.12, rime: 0.8, eyes: 0.5, haze: 0.007 } },
+  near: { shadow: { az: -4, elev: 22, from: 'wall', k: 0, amb: 0, reach: 6, pen: 0.06 }, sky: { k: 0.4, r: 1.0, skewAz: -4, skew: 0.15 },
+    wind: { strength: 1.05, gust: 1.0 }, lamp: { pool: 1.1, body: 1.0, glow: 0.35 }, glint: 1,
+    pool: { fall: 1.5, shade: 0.85, reach: 12 }, glintIce: { k: 30, across: 0.035, along: 0.16 },
+    cloth: { amb: 1.0, sheen: 0.4, key: 1.0, rim: 1.0, lamp: 0.3, lampRim: 0.35, rime: 1.0, eyes: 0.5, haze: 0.002 } },
+  after: { shadow: { az: 34, elev: 9, from: 'key', k: 0.8, amb: 0.3, reach: 13, pen: 0.045 }, sky: { k: 0.35, r: 0.95, skewAz: 34, skew: 0.2 },
+    wind: { strength: 0.3, gust: 0.5 }, lamp: { pool: 0.4, body: 0.9, glow: 0.18 }, glint: 1,
+    pool: { fall: 1.2, shade: 0.85, reach: 9 }, glintIce: { k: 15, across: 0.035, along: 0.16 },
+    cloth: { amb: 1.0, sheen: 0.35, key: 0.06, rim: 5.0, lamp: 0.25, lampRim: 0.2, rime: 0.6, eyes: 0.5, haze: 0.003 } },
 };
 export const figDir = (azDeg, elevDeg) => [Math.cos(elevDeg * DEG) * Math.cos(azDeg * DEG), Math.sin(elevDeg * DEG), Math.cos(elevDeg * DEG) * Math.sin(azDeg * DEG)];

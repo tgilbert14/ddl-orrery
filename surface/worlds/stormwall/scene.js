@@ -115,11 +115,11 @@ export async function makeGraphics() {
     active = values.name;
     figHook = opts.walk?.figure || null;
     const L = lookOf(active);
-    figLight.setTime(L.values);
+    figLight.setTime(L.values, L.name);
     return {
       // (fig1) uniforms: the figure's light (figure-light.js), the names the engine's figure reads; the
       // ground's own are each time's materials'. figureFinish: the figure in this world's tone map
-      ground: dummy, sky: L.mats.sky, bake, uniforms: figLight.U, figureFinish: figLight.finish, fns: {},
+      ground: dummy, sky: L.mats.sky, bake, uniforms: figLight.U, figureFinish: figLight.finish, figureLight: figLight.light, fns: {},
       set(name, v) {
         if (name === '__look') { if (sceneApi) sceneApi.want(v); return; }
         if (IGNORE.has(name)) return;
@@ -249,7 +249,7 @@ export async function makeGraphics() {
       for (const o of Object.values(looks)) if (o.extras) o.extras.visible = o === L;
       if (towers.mesh) towers.mesh.material = L.towerMat;
       active = name;
-      figLight.setTime(L.values);
+      figLight.setTime(L.values, L.name);
     }
     function prime(L) {
       if (origin) L.mats.set('uGridOrigin', origin);

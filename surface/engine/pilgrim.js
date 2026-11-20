@@ -151,7 +151,10 @@ function terrainLitFor(U) {
 // the tone map; without it the shaders are as before
 // finish (optional): the world's own tone map and encoding, (linear colour node) -> display colour node;
 // without it the engine's ACES and sRGB, as on the Dust Sea
-export function createPilgrim({ U, shade, scene, reduced = false, fog = null, eyes = 0, finish: finishW = null }) {
+// light (optional): the world's own light on the figure, { cloth(c), rigid(c) } -> linear colour node, given
+// the surface's nodes (c: alb, fcol, part, n, P, V, ndv, edge, dust, rough, lamp, lampCol, eyes, eyeMask; rigid:
+// alb, n, P, V, lamp, lampCol). Without it the Dust Sea's light below, unchanged
+export function createPilgrim({ U, shade, scene, reduced = false, fog = null, eyes = 0, finish: finishW = null, light: lightW = null }) {
   const terrainLit = terrainLitFor(U);
   const aces = (x) => clamp(x.mul(x.mul(2.51).add(0.03)).div(x.mul(x.mul(2.43).add(0.59)).add(0.14)), 0.0, 1.0);
   const srgb = (c) => mix(c.mul(12.92), pow(c, vec3(1.0 / 2.4)).mul(1.055).sub(0.055), step(vec3(0.0031308), c));
@@ -344,24 +347,28 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     alb.assign(mix(alb, vec3(0.058, 0.04, 0.026), dust.mul(0.55)));
     const rough = n2.mul(0.5).add(0.5);
     const edge = pow(float(1.0).sub(ndv), 3.0).toVar();
-    const sun = (L, Cc) => {
-      const upk = smoothstep(-0.02, 0.02, L.y);
-      const diff = max(dot(n, L).add(0.3), 0.0).div(1.3);
-      const thru = edge.mul(pow(max(dot(V.negate(), L), 0.0), 3.0));
-      const sheen = edge.mul(max(dot(n, L), 0.0)).mul(float(1.0).sub(rough)).mul(0.035).mul(smoothstep(0.012, 0.035, alb.x));   // none in the hood's hollow
-      return Cc.mul(upk).mul(alb.mul(diff).add(thru.mul(0.05)).add(sheen.mul(float(1.0).sub(dust.mul(0.6)))));
-    };
-    const [ts1, ts2] = terrSh(P);
-    const t1 = ts1.toVar();
-    const col = sun(U.uSun1Dir, U.uSun1Col).mul(t1).add(sun(U.uSun2Dir, U.uSun2Col).mul(ts2)).toVar();
-    col.addAssign(alb.mul(mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5))));
-    col.addAssign(alb.mul(U.uAmbSky).mul(edge).mul(0.5));
-    col.addAssign(shadeFill(alb, n, t1));
-    const dv = uLamp.xyz.sub(P).toVar();
-    const d2 = dot(dv, dv).toVar();
-    const l = dv.div(sqrt(d2));
-    col.addAssign(alb.mul(uLampCol).mul(uLamp.w).mul(max(dot(n, l).add(0.25), 0.0).div(1.25)).div(d2.add(0.02)));
-    if (eyes) col.assign(mix(col, vec3(1.0, 0.7, 0.36).mul(eyes), step(5.0, attribute('fcol', 'vec3').x)));
+    let col;
+    if (lightW) col = lightW.cloth({ alb, fcol: attribute('fcol', 'vec3'), part, n, P, V, ndv, edge, dust, rough, lamp: uLamp, lampCol: uLampCol, eyes, eyeMask: eyes ? step(5.0, attribute('fcol', 'vec3').x) : null }).toVar();
+    else {
+      const sun = (L, Cc) => {
+        const upk = smoothstep(-0.02, 0.02, L.y);
+        const diff = max(dot(n, L).add(0.3), 0.0).div(1.3);
+        const thru = edge.mul(pow(max(dot(V.negate(), L), 0.0), 3.0));
+        const sheen = edge.mul(max(dot(n, L), 0.0)).mul(float(1.0).sub(rough)).mul(0.035).mul(smoothstep(0.012, 0.035, alb.x));   // none in the hood's hollow
+        return Cc.mul(upk).mul(alb.mul(diff).add(thru.mul(0.05)).add(sheen.mul(float(1.0).sub(dust.mul(0.6)))));
+      };
+      const [ts1, ts2] = terrSh(P);
+      const t1 = ts1.toVar();
+      col = sun(U.uSun1Dir, U.uSun1Col).mul(t1).add(sun(U.uSun2Dir, U.uSun2Col).mul(ts2)).toVar();
+      col.addAssign(alb.mul(mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5))));
+      col.addAssign(alb.mul(U.uAmbSky).mul(edge).mul(0.5));
+      col.addAssign(shadeFill(alb, n, t1));
+      const dv = uLamp.xyz.sub(P).toVar();
+      const d2 = dot(dv, dv).toVar();
+      const l = dv.div(sqrt(d2));
+      col.addAssign(alb.mul(uLampCol).mul(uLamp.w).mul(max(dot(n, l).add(0.25), 0.0).div(1.25)).div(d2.add(0.02)));
+      if (eyes) col.assign(mix(col, vec3(1.0, 0.7, 0.36).mul(eyes), step(5.0, attribute('fcol', 'vec3').x)));
+    }
     if (fog) fog(col, P, { pos: uLamp, col: uLampCol });
     return vec4(finish(col), 1.0);
   })();
@@ -372,15 +379,19 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     const n = normalize(normalWorld).toVar();
     const P = positionWorld.toVar();
     const alb = attribute('fcol', 'vec3').toVar();
-    const sun = (L, Cc) => Cc.mul(smoothstep(-0.02, 0.02, L.y)).mul(alb).mul(max(dot(n, L).add(0.3), 0.0).div(1.3));
-    const [ts1, ts2] = terrSh(P);
-    const t1 = ts1.toVar();
-    const col = sun(U.uSun1Dir, U.uSun1Col).mul(t1).add(sun(U.uSun2Dir, U.uSun2Col).mul(ts2)).toVar();
-    col.addAssign(alb.mul(mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5))));
-    col.addAssign(shadeFill(alb, n, t1));
-    const dv = uLamp.xyz.sub(P).toVar();
-    const d2 = dot(dv, dv).toVar();
-    col.addAssign(alb.mul(uLampCol).mul(uLamp.w).mul(max(dot(n, dv.div(sqrt(d2))).add(0.25), 0.0).div(1.25)).div(d2.add(0.02)));
+    let col;
+    if (lightW) col = lightW.rigid({ alb, n, P, V: normalize(cameraPosition.sub(P)), lamp: uLamp, lampCol: uLampCol }).toVar();
+    else {
+      const sun = (L, Cc) => Cc.mul(smoothstep(-0.02, 0.02, L.y)).mul(alb).mul(max(dot(n, L).add(0.3), 0.0).div(1.3));
+      const [ts1, ts2] = terrSh(P);
+      const t1 = ts1.toVar();
+      col = sun(U.uSun1Dir, U.uSun1Col).mul(t1).add(sun(U.uSun2Dir, U.uSun2Col).mul(ts2)).toVar();
+      col.addAssign(alb.mul(mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5))));
+      col.addAssign(shadeFill(alb, n, t1));
+      const dv = uLamp.xyz.sub(P).toVar();
+      const d2 = dot(dv, dv).toVar();
+      col.addAssign(alb.mul(uLampCol).mul(uLamp.w).mul(max(dot(n, dv.div(sqrt(d2))).add(0.25), 0.0).div(1.25)).div(d2.add(0.02)));
+    }
     if (fog) fog(col, P, { pos: uLamp, col: uLampCol });
     return vec4(finish(col), 1.0);
   })();
@@ -737,6 +748,7 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
 
   return {
     update, foot, land, strike, setTime: setTimeName, setVisible, reset, glowMat, glow, uGlow,
+    meshes: [group, staff, lampG],   // (scripts: the figure's meshes, for timing with them hidden)
     get state() { return { x: st.x, y: st.y, z: st.z, heading: st.heading, tip: st.tip.toArray(), planted: st.planted, mode: st.tipMode, lamp: st.lamp.toArray(), hang: st.hang.toArray(), bob: st.bob, sway: st.sway, leanF: st.leanF, still: st.still, air: st.airSm }; },
     triangles,
   };

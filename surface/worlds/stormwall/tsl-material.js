@@ -1693,13 +1693,18 @@ export function createTslMaterials(values, tex, opts = {}) {
     // is taken in the hook's branches)
     let col, FH = null;
     if (FIG) {
-      FH = FIG.hook({ xz, sp: P });
+      // (fig2) the contact shade over the body's and the staff's capsules only (the arms, crook and lantern are
+      // well off the ground; all ten cost a tenth of a millisecond for nothing seen)
+      FH = FIG.hook({ xz, sp: P, aoCaps: [0, 5] });
       // its cast shadow: the engine's (figure.js groundHook shadow, with the Pilgrim's fade along the shadow and
       // its core lost as the penumbra outgrows a capsule) over three of its capsules, the body, the hood and
       // the staff: the engine's ten cost 0.35 ms of the frame on WebGL2 (the shader's size as much as the
       // work), and the arms, crook and lantern add little to a shadow at this distance. A time whose light
       // casts next to nothing builds none (k 0)
       const shO = float(1.0).toVar();
+      // (fig2) how much of the shadow is left a distance t along the light's ray from the caster: whole at the
+      // hem, thinning out by the time's reach (a square fall, so the root is dark and the tail goes softly)
+      const alongK = (t) => { const f = float(1.0).sub(smoothstep(0.0, FIG.shadow.reach, t)); return f.mul(f).mul(0.92); };
       if (FIG.shadow.k > 0 && !PROF.has('nofigsh')) {
         const L = vec3(...figDir(FIG.shadow.az, FIG.shadow.elev));
         const bw0 = FH.boundA.xyz.sub(P).toVar(), bu = FH.boundB.xyz.sub(FH.boundA.xyz).toVar();
@@ -1717,9 +1722,12 @@ export function createTslMaterials(values, tex, opts = {}) {
             const t = max(dL.add(sC.mul(uL)), 0.0).toVar();
             const d = length(w0.add(u.mul(sC)).sub(L.mul(t)));
             const r = mix(A.w, B.w, sC);
-            const pen = t.mul(0.011).add(0.02);
-            const occ1 = float(1.0).sub(smoothstep(r.sub(pen), r.add(pen), d)).mul(float(1.0).sub(smoothstep(FH.fade.from, FH.fade.to, t))).mul(clamp(r.add(0.005).div(pen), 0.0, 1.0));
-            shO.mulAssign(float(1.0).sub(occ1.mul(0.94)));
+            // (fig2) a broad light's penumbra: it widens fast with the distance from the caster, so the hood
+            // and the staff are readable near the hem and dissolve further out (a capsule's core goes once the
+            // penumbra outgrows it), and the shadow's strength fades along its length (no even painted band)
+            const pen = t.mul(FIG.shadow.pen).add(0.03);
+            const occ1 = float(1.0).sub(smoothstep(r.sub(pen), r.add(pen), d)).mul(clamp(r.add(0.01).div(pen), 0.0, 1.0));
+            shO.mulAssign(float(1.0).sub(occ1.mul(alongK(t))));
           }
         });
       }
@@ -1752,8 +1760,30 @@ export function createTslMaterials(values, tex, opts = {}) {
       col = alb.mul(amb.add(key).add(wg)).mul(occ).mul(FH.ao).toVar();
       // (?prof=figsh, scripts only: the figure's cast shadow over everything, to see where it falls)
       if (PROF.has('figsh')) col.mulAssign(shO);
-      // the lantern's pool on the snow and ice
-      col.addAssign(FH.light(alb, n).mul(occ));
+      // the lantern's pool on the snow and ice. (fig2) the body stands between the lantern and the ground on
+      // its far side: the pool is shaded there (its own soft shadow, the body's capsule seen from the ground
+      // point toward the lantern), so it no longer fills the root of the key's shadow; and it falls off a little
+      // faster than the engine's (FIG.pool.fall m: a candle's light, not a lamp's)
+      if (PROF.has('nofigpool')) { /* (timing) */ } else {
+        const pool = vec3(0.0).toVar();
+        If(FH.fig.w.greaterThan(0.5).and(FH.lamp.w.greaterThan(0.0)).and(length(xz.sub(FH.lamp.xz)).lessThan(FIG.pool.reach)), () => {
+          const dv = FH.lamp.xyz.sub(P).toVar();
+          const d2 = dot(dv, dv).toVar();
+          const dl = sqrt(d2).toVar();
+          const l = dv.div(dl).toVar();
+          const A = FH.capA[0], B = FH.capB[0];
+          const w0 = A.xyz.sub(P).toVar(), u = B.xyz.sub(A.xyz).toVar();
+          const uL = dot(u, l).toVar(), dL = dot(w0, l).toVar();
+          const sC = clamp(dL.mul(uL).sub(dot(w0, u)).div(max(dot(u, u).sub(uL.mul(uL)), 1e-6)), 0.0, 1.0).toVar();
+          const t = clamp(dL.add(sC.mul(uL)), 0.0, dl).toVar();
+          const dd = length(w0.add(u.mul(sC)).sub(l.mul(t)));
+          const r = mix(A.w, B.w, sC);
+          const pen = t.mul(0.12).add(0.04);
+          const lit = mix(float(1.0), smoothstep(r.sub(pen), r.add(pen), dd), FIG.pool.shade);
+          pool.assign(alb.mul(FH.lampCol).mul(FH.lamp.w).mul(max(dot(n, l), 0.0)).mul(lit).mul(exp(dl.div(-FIG.pool.fall))).div(d2.add(0.15)));
+        });
+        col.addAssign(pool.mul(occ));
+      }
     } else col = lightOnS(alb, n, keyVis, side).mul(occ).toVar();
     // (round six) deep in the pile the gaps take little of the sky, and what they take is blue
     col.mulAssign(mix(vec3(1.0), vec3(0.42, 0.56, 0.78), cav.mul(0.8)));
@@ -1785,8 +1815,26 @@ export function createTslMaterials(values, tex, opts = {}) {
       });
       return out;
     } : null;
-    // on bare ice (glazed, the seam's clear ice): soft, on the half-flattened normal the sheen takes
-    if (FIG && !PROF.has('nofigglint')) col.addAssign(glint(nG, 90, bareW.mul(occ)));
+    // on bare ice (glazed, the seam's clear ice): (fig2) a streak toward the eye. Bare ice's facets scatter the
+    // lantern's image along the line from it toward the eye far more than across it, so the highlight is an
+    // anisotropic lobe of the half vector (narrow across, long along the eye's bearing), Fresnel-weighted
+    // (F0 0.02), a point light's 1/d^2; none on snow, a little where the crust is thin. FIG.glintIce per time
+    if (FIG && !PROF.has('nofigglint')) {
+      const gl = vec3(0.0).toVar();
+      If(FH.fig.w.greaterThan(0.5).and(FH.lamp.w.greaterThan(0.0)).and(length(xz.sub(FH.lamp.xz)).lessThan(14.0)).and(bareW.greaterThan(0.02)), () => {
+        const dv = FH.lamp.xyz.sub(P).toVar();
+        const d2 = dot(dv, dv).toVar();
+        const l = dv.div(sqrt(d2)).toVar();
+        const h = normalize(l.add(V)).toVar();
+        const b = normalize(vec3(V.x, 0.0, V.z).add(vec3(1e-4, 0.0, 0.0))).toVar();
+        const a = vec3(b.z.negate(), 0.0, b.x);
+        const ha = dot(h, a), hb = dot(h, b);
+        const lobe = exp(ha.mul(ha).div(-(FIG.glintIce.across ** 2)).sub(hb.mul(hb).div(FIG.glintIce.along ** 2))).toVar();
+        const F = pow(float(1.0).sub(max(dot(h, V), 0.0)), 5.0).mul(0.98).add(0.02);
+        gl.assign(FH.lampCol.mul(FH.lamp.w).mul(lobe).mul(F).mul(max(dot(nG, l), 0.0)).mul(FIG.glintIce.k).div(d2.add(0.15)));
+      });
+      col.addAssign(gl.mul(bareW).mul(occ));
+    }
 
     // ---- the light under the ice: violet-white, running along the fractures and under thin ice,
     // glowing up through it with soft scattered edges, brightest where the ice is thinnest. It follows

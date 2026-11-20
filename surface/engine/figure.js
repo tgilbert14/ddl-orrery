@@ -385,8 +385,9 @@ export function createFigureShading(opts = {}) {
   // toward a sun misses it skips the per-capsule loop (most of the screen)
   const uBoundA = uniform(new THREE.Vector4(0, -1000, 0, 0)), uBoundB = uniform(new THREE.Vector4(0, -1000, 0, 0));
 
-  // the ground hook (tsl-material.js opts.walk.figure)
-  function groundHook({ xz, sp }) {
+  // the ground hook (tsl-material.js opts.walk.figure). aoCaps (optional): the capsules the contact shade is
+  // taken over (a world that needs only the body's and the staff's); else all of them
+  function groundHook({ xz, sp, aoCaps = null }) {
     const dh = length(xz.sub(uFig.xz)).toVar();
     const placed = uFig.w.greaterThan(0.5);
     const shadow = (L) => {
@@ -418,7 +419,7 @@ export function createFigureShading(opts = {}) {
     };
     const ao = float(1.0).toVar();
     If(placed.and(dh.lessThan(4.0)), () => {
-      for (let i = 0; i < NCAP; i++) {
+      for (const i of aoCaps || [...Array(NCAP).keys()]) {
         const A = capA[i], B = capB[i];
         const u = B.xyz.sub(A.xyz).toVar();
         const s = clamp(dot(sp.sub(A.xyz), u).div(max(dot(u, u), 1e-6)), 0.0, 1.0);

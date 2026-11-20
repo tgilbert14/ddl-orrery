@@ -49,9 +49,13 @@ export const WIND = [Math.cos(ICE.windDeg * DEG), Math.sin(ICE.windDeg * DEG)];
 export const surface = iceOrWater;
 
 // ---- the figure (fig1)
-// the follow camera (engine follow.js FOLLOW): further out than the Dust Sea's, so the Pilgrim is a small
-// dark shape under the sky (about a sixth of the frame's height standing, a seventh once it pulls out)
-export const follow = { boom: 12, wide: 16, close: 9.5 };
+// the follow camera (engine follow.js FOLLOW): (fig2) far out and a little high, so the Pilgrim is a small dark
+// shape under the sky, about a tenth to a twelfth of the frame's height standing (fig1's 12 m boom made it a
+// sixth), the front still above it; pulled out a little more after a few seconds standing, in a little running
+export const follow = { boom: 21, wide: 24, close: 16, elev: 0.14, elevMax: 0.55, frameDown: 11 * Math.PI / 180 };
+// (fig2) open water: the follow camera's boom keeps its end over the ice (engine follow.js dry*), so it never
+// looks back at a floe's bank from the sea (the ground is shaded for the ice side only)
+export const water = wet;
 // the lantern per time (engine figure.js LAMP)
 export const lamp = Object.fromEntries(Object.entries(P.FIGURE).map(([k, v]) => [k, v.lamp]));
 // the wind on the cloak and the lantern, per time: toward ICE.windDeg, as strong as the time's
