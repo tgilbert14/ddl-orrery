@@ -378,14 +378,15 @@ export function riverOf(u) {
 //   wind     the wind on the cloak and the lantern: strength 0..1.1 (the engine's scale) and how much
 //            the gusts swing it; it blows toward ICE.windDeg (the sastrugi's wind) in every time
 //   lamp     the lantern (engine figure.js LAMP): pool on the ground (linear, before exposure), the
-//            glass's brightness and the glow sprite's (display values)
+//            glass's brightness and the glow sprite's (display values). A candle lantern is little against
+//            far's daylight overcast (its light on the cloak read as a lit brown model) and most in near's dark
 //   glint    the lantern's highlight on bare ice and in water (0..1)
 export const FIGURE = {
   far: { shadow: { az: 125, elev: 34, from: 'key', k: 0.35, amb: 0.15, reach: 12 }, sky: { k: 0.45, r: 0.9, skewAz: 115, skew: 0.25 },
-    wind: { strength: 0.6, gust: 0.8 }, lamp: { pool: 1.2, body: 0.9, glow: 0.22 }, glint: 1 },
+    wind: { strength: 0.6, gust: 0.8 }, lamp: { pool: 0.35, body: 0.8, glow: 0.1 }, glint: 1 },
   near: { shadow: { az: -4, elev: 22, from: 'wall', k: 0.35, amb: 0, reach: 12 }, sky: { k: 0.35, r: 0.9, skewAz: -4, skew: 0.15 },
-    wind: { strength: 1.05, gust: 1.0 }, lamp: { pool: 1.3, body: 1.0, glow: 0.35 }, glint: 1 },
-  after: { shadow: { az: 34, elev: 3, from: 'key', k: 0.9, amb: 0.35, reach: 20 }, sky: { k: 0.3, r: 0.9, skewAz: 34, skew: 0.2 },
-    wind: { strength: 0.3, gust: 0.5 }, lamp: { pool: 1.1, body: 0.85, glow: 0.2 }, glint: 1 },
+    wind: { strength: 1.05, gust: 1.0 }, lamp: { pool: 1.1, body: 1.0, glow: 0.35 }, glint: 1 },
+  after: { shadow: { az: 34, elev: 3, from: 'key', k: 0.8, amb: 0.2, reach: 20 }, sky: { k: 0.3, r: 0.9, skewAz: 34, skew: 0.2 },
+    wind: { strength: 0.3, gust: 0.5 }, lamp: { pool: 0.6, body: 0.9, glow: 0.18 }, glint: 1 },
 };
 export const figDir = (azDeg, elevDeg) => [Math.cos(elevDeg * DEG) * Math.cos(azDeg * DEG), Math.sin(elevDeg * DEG), Math.cos(elevDeg * DEG) * Math.sin(azDeg * DEG)];
