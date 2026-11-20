@@ -400,7 +400,7 @@ export const FIGURE = {
     wind: { strength: 1.05, gust: 1.0 }, lamp: { pool: 1.1, body: 1.0, glow: 0.35 }, glint: 1,
     pool: { fall: 1.5, shade: 0.85, reach: 12 }, glintIce: { k: 30, across: 0.035, along: 0.16 },
     cloth: { amb: 1.0, sheen: 0.4, key: 1.0, rim: 1.0, lamp: 0.3, lampRim: 0.35, rime: 1.0, eyes: 0.5, haze: 0.002 } },
-  after: { shadow: { az: 34, elev: 9, from: 'key', k: 0.8, amb: 0.3, reach: 13, pen: 0.045 }, sky: { k: 0.35, r: 0.95, skewAz: 34, skew: 0.2 },
+  after: { shadow: { az: 34, elev: 9, from: 'key', k: 0.9, amb: 0.4, reach: 13, pen: 0.045 }, sky: { k: 0.35, r: 0.95, skewAz: 34, skew: 0.2 },
     wind: { strength: 0.3, gust: 0.5 }, lamp: { pool: 0.4, body: 0.9, glow: 0.18 }, glint: 1,
     pool: { fall: 1.2, shade: 0.85, reach: 9 }, glintIce: { k: 15, across: 0.035, along: 0.16 },
     cloth: { amb: 1.0, sheen: 0.35, key: 0.06, rim: 5.0, lamp: 0.25, lampRim: 0.2, rime: 0.6, eyes: 0.5, haze: 0.003 } },
