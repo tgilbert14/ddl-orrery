@@ -165,8 +165,9 @@ function bakeNoise(N) {
 // lantern's highlight on bare ice and water. Without it nothing below is built.
 export function createTslMaterials(values, tex, opts = {}) {
   const WALK = !!opts.walk;
-  const FIG = WALK && opts.figure ? opts.figure : null;
   const PROF = opts.prof || new Set();   // (walk: shading terms switched off for timing, scenes' ?prof=)
+  // (?prof=nofig, scripts only: the walk built without the figure's ground; figsh, nofigsky, nofigglint: see below)
+  const FIG = WALK && opts.figure && !PROF.has('nofig') ? opts.figure : null;
   // ---------------------------------------------------------------- uniforms
   const GLOWLOOK = values.uRiverB[1] > 0.3;   // (round eight) near: the lit fracture is built
   const U = {};
@@ -1693,16 +1694,46 @@ export function createTslMaterials(values, tex, opts = {}) {
     let col, FH = null;
     if (FIG) {
       FH = FIG.hook({ xz, sp: P });
-      const shO = FH.shadow(vec3(...figDir(FIG.shadow.az, FIG.shadow.elev)));
+      // its cast shadow: the engine's (figure.js groundHook shadow, with the Pilgrim's fade along the shadow and
+      // its core lost as the penumbra outgrows a capsule) over three of its capsules, the body, the hood and
+      // the staff: the engine's ten cost 0.35 ms of the frame on WebGL2 (the shader's size as much as the
+      // work), and the arms, crook and lantern add little to a shadow at this distance. A time whose light
+      // casts next to nothing builds none (k 0)
+      const shO = float(1.0).toVar();
+      if (FIG.shadow.k > 0 && !PROF.has('nofigsh')) {
+        const L = vec3(...figDir(FIG.shadow.az, FIG.shadow.elev));
+        const bw0 = FH.boundA.xyz.sub(P).toVar(), bu = FH.boundB.xyz.sub(FH.boundA.xyz).toVar();
+        const buL = dot(bu, L).toVar(), bdL = dot(bw0, L).toVar();
+        const bs = clamp(bdL.mul(buL).sub(dot(bw0, bu)).div(max(dot(bu, bu).sub(buL.mul(buL)), 1e-6)), 0.0, 1.0).toVar();
+        const bt = max(bdL.add(bs.mul(buL)), 0.0);
+        const bd = length(bw0.add(bu.mul(bs)).sub(L.mul(bt)));
+        If(FH.fig.w.greaterThan(0.5).and(bd.lessThan(FH.boundA.w.add(bt.mul(0.011)).add(0.05))).and(bt.lessThan(FIG.shadow.reach)), () => {
+          for (const i of [0, 1, 5]) {
+            const A = FH.capA[i], B = FH.capB[i];
+            const w0 = A.xyz.sub(P).toVar(), u = B.xyz.sub(A.xyz).toVar();
+            const uL = dot(u, L).toVar(), dL = dot(w0, L).toVar();
+            const den = max(dot(u, u).sub(uL.mul(uL)), 1e-6);
+            const sC = clamp(dL.mul(uL).sub(dot(w0, u)).div(den), 0.0, 1.0).toVar();
+            const t = max(dL.add(sC.mul(uL)), 0.0).toVar();
+            const d = length(w0.add(u.mul(sC)).sub(L.mul(t)));
+            const r = mix(A.w, B.w, sC);
+            const pen = t.mul(0.011).add(0.02);
+            const occ1 = float(1.0).sub(smoothstep(r.sub(pen), r.add(pen), d)).mul(float(1.0).sub(smoothstep(FH.fade.from, FH.fade.to, t))).mul(clamp(r.add(0.005).div(pen), 0.0, 1.0));
+            shO.mulAssign(float(1.0).sub(occ1.mul(0.94)));
+          }
+        });
+      }
       const shK = float(1.0).sub(float(1.0).sub(shO).mul(FIG.shadow.k)).toVar();
-      // the sky's light occluded by the figure: each capsule as a sphere seen from the ground point (r^2/d^2
-      // toward the normal), the point pushed toward the brighter side so the shade leans away from it
+      // the sky's light occluded by the figure: its body (the engine's first capsule, hem to shoulders) as a
+      // sphere seen from the ground point at the nearest point of its axis (r^2/d^2 toward the normal), the
+      // point pushed toward the brighter side so the shade leans away from it. (All ten capsules cost
+      // 0.3 ms of the frame on WebGL2, the shader's size more than the work; the body is most of it)
       const skyO = float(1.0).toVar();
-      If(FH.fig.w.greaterThan(0.5).and(length(xz.sub(FH.fig.xz)).lessThan(FIG.sky.r + 1.6)), () => {
+      if (!PROF.has('nofigsky')) If(FH.fig.w.greaterThan(0.5).and(length(xz.sub(FH.fig.xz)).lessThan(FIG.sky.r + 1.6)), () => {
         const sk = figDir(FIG.sky.skewAz, 0);
         const q = P.add(vec3(sk[0] * FIG.sky.skew, 0.0, sk[2] * FIG.sky.skew)).toVar();
         const o = float(0.0).toVar();
-        for (let i = 0; i < FH.capA.length; i++) {
+        for (let i = 0; i < 1; i++) {
           const A = FH.capA[i], B = FH.capB[i];
           const u = B.xyz.sub(A.xyz).toVar();
           const t = clamp(dot(q.sub(A.xyz), u).div(max(dot(u, u), 1e-6)), 0.0, 1.0);
@@ -1755,7 +1786,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       return out;
     } : null;
     // on bare ice (glazed, the seam's clear ice): soft, on the half-flattened normal the sheen takes
-    if (FIG) col.addAssign(glint(nG, 90, bareW.mul(occ)));
+    if (FIG && !PROF.has('nofigglint')) col.addAssign(glint(nG, 90, bareW.mul(occ)));
 
     // ---- the light under the ice: violet-white, running along the fractures and under thin ice,
     // glowing up through it with soft scattered edges, brightest where the ice is thinnest. It follows
@@ -1941,7 +1972,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       const fragCol = lightOnS(mix(vec3(0.28, 0.33, 0.36), albSnow.mul(0.95), smoothstep(0.3, 0.7, fh3)), normalize(vec3(fl.x.mul(1.2), 1.0, fl.y.mul(1.2))), 1.0);
       water.assign(mix(water, fragCol.add(under.mul(0.4)), onF));
       // (fig1) and in the water: the lantern's image, sharp on still water, spread by the ripples
-      if (FIG) water.addAssign(glint(nw, 1200, float(1.0).sub(onF)));
+      if (FIG && !PROF.has('nofigglint')) water.addAssign(glint(nw, 1200, float(1.0).sub(onF)));
       outc.assign(mix(col, water, wAmt));
     });
 
