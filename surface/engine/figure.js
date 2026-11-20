@@ -438,7 +438,9 @@ export function createFigureShading(opts = {}) {
       });
       return out;
     };
-    return { shadow, ao, light };
+    // (lamp, lampCol and the capsules are for a world that lights its ground in its own way; the Dust Sea
+    // reads only shadow, ao and light)
+    return { shadow, ao, light, lamp: uLamp, lampCol: uLampCol, capA, capB, fig: uFig };
   }
   return { groundHook, capA, capB, uFig, uLamp, uLampCol, uBoundA, uBoundB };
 }

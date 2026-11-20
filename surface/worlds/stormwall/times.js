@@ -22,6 +22,9 @@ export function timeValues(name) {
   u.name = name;
   u.shadow = SHADOW;
   u.look = LOOKS[name];
+  // (fig1) the engine's third person reads two suns from the time (the slide view's side, the sand's
+  // sprites): the look's key and the wall's light on the ice
+  u.uSun1Dir = u.uKeyDir; u.uSun1Col = u.uKeyCol; u.uSun2Dir = u.uWallLDir; u.uSun2Col = u.uWallGlow;
   return u;
 }
 

@@ -18,7 +18,8 @@
 // No shadow map: the look's ridge shadows are closed forms. The engine's map is fed a tiny stand-in.
 
 import { createTslMaterials } from './tsl-material.js';
-import { lookUniforms, GRID, RIDGE_MESH, LOOKS, POSES, DEG, WALK_SKY } from './params.js';
+import { lookUniforms, GRID, RIDGE_MESH, LOOKS, POSES, DEG, WALK_SKY, FIGURE } from './params.js';
+import { createFigureLight } from './figure-light.js';
 import { placeLook } from './placements.js';
 import { growthGeometry } from './growths.js';
 import { ground } from './height.js';
@@ -95,21 +96,30 @@ export async function makeGraphics() {
   bake.fragmentNode = Fn(() => vec4(0.0, 0.0, 0.0, 1.0))();
   const dummy = new THREE.MeshBasicNodeMaterial();
   const stand = [POSES.stand.x, POSES.stand.z];
+  // (fig1) the figure's ground hook (engine figure.js groundHook), when the engine asks for it (third
+  // person): every time's ground and ridge materials are built with it; first person builds them as before
+  let figHook = null;
+  const figLight = createFigureLight();
 
   function lookOf(name) {
     if (!looks[name]) {
       const values = lookUniforms(name, 'a', 0, stand);
-      looks[name] = { name, values, mats: createTslMaterials(values, ice, { walk: true, sky: WALK_SKY[name], prof: PROF }), extras: null, compiled: false, fog: false };
+      const figure = figHook ? { hook: figHook, ...FIGURE[name] } : undefined;
+      looks[name] = { name, values, mats: createTslMaterials(values, ice, { walk: true, sky: WALK_SKY[name], prof: PROF, ...(figure ? { figure } : {}) }), extras: null, compiled: false, fog: false };
     }
     return looks[name];
   }
   // the names the engine writes that this world's shaders do not have (the shadow map, the time)
   const IGNORE = new Set(['uTime', 'uGroundY', 'uShMix', 'uShC', 'uShCB', 'uShPA', 'uShPB', 'uBakeC', 'uBakeSun1', 'uBakeSun2', 'uBakeK', 'uFill', 'uFade']);
-  function createMaterials(values) {
+  function createMaterials(values, opts = {}) {
     active = values.name;
+    figHook = opts.walk?.figure || null;
     const L = lookOf(active);
+    figLight.setTime(L.values);
     return {
-      ground: dummy, sky: L.mats.sky, bake, uniforms: L.mats.uniforms, fns: {},
+      // (fig1) uniforms: the figure's light (figure-light.js), the names the engine's figure reads; the
+      // ground's own are each time's materials'. figureFinish: the figure in this world's tone map
+      ground: dummy, sky: L.mats.sky, bake, uniforms: figLight.U, figureFinish: figLight.finish, fns: {},
       set(name, v) {
         if (name === '__look') { if (sceneApi) sceneApi.want(v); return; }
         if (IGNORE.has(name)) return;
@@ -239,6 +249,7 @@ export async function makeGraphics() {
       for (const o of Object.values(looks)) if (o.extras) o.extras.visible = o === L;
       if (towers.mesh) towers.mesh.material = L.towerMat;
       active = name;
+      figLight.setTime(L.values);
     }
     function prime(L) {
       if (origin) L.mats.set('uGridOrigin', origin);

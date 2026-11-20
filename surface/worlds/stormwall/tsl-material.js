@@ -27,7 +27,7 @@ import {
   texture, instancedBufferAttribute, normalWorld, attribute, cross, log, and, or,
   log2, luminance, sign, atan, dFdx, dFdy,
 } from 'three/tsl';
-import { G, ICE, GRID, DEG, POSES, RIDGE_MESH, FORE, UNIFORM_TYPES } from './params.js';
+import { G, ICE, GRID, DEG, POSES, RIDGE_MESH, FORE, UNIFORM_TYPES, figDir } from './params.js';
 import { ICE_T, SNOW_T, FROST_T, DEC } from './ice-bake.js';
 
 const CX = Math.cos(ICE.windDeg * DEG), CZ = Math.sin(ICE.windDeg * DEG);
@@ -159,8 +159,13 @@ function bakeNoise(N) {
 // (uStripO), laid every few metres while the ground grid's origin moves on its own lattice, and the
 // reflections of the lights are placed in the water from the eye on the GPU (makeLights, makeStreaks
 // with mirror). Without it the look test's materials are built exactly as they were.
+// opts.figure (fig1, the walk in third person only: scene.js passes it when the engine asks for the
+// figure's ground hook): { hook (engine figure.js groundHook), ...params.js FIGURE[time] }. The ground
+// takes the figure's cast shadow, its contact shade and soft sky occlusion, the lantern's pool, and the
+// lantern's highlight on bare ice and water. Without it nothing below is built.
 export function createTslMaterials(values, tex, opts = {}) {
   const WALK = !!opts.walk;
+  const FIG = WALK && opts.figure ? opts.figure : null;
   const PROF = opts.prof || new Set();   // (walk: shading terms switched off for timing, scenes' ?prof=)
   // ---------------------------------------------------------------- uniforms
   const GLOWLOOK = values.uRiverB[1] > 0.3;   // (round eight) near: the lit fracture is built
@@ -1682,7 +1687,43 @@ export function createTslMaterials(values, tex, opts = {}) {
     // small relief (sastrugi, scour, facets) facing that way takes more of it, so it reads without a sun
     // (the floes' and ridges' own slopes are left out: a whole slope darkened reads as a stain)
     const side = clamp(dot(gD.add(gR).negate(), U.uBandDir).mul(U.uIce.w).add(1.0), 0.6, 1.5);
-    const col = lightOnS(alb, n, keyVis, side).mul(occ).toVar();
+    // (fig1) the figure: its shadow takes this time's light away (the key's or the wall's), its soft
+    // occlusion some of the sky's, its contact shade all of it; all from vars made above (no derivative
+    // is taken in the hook's branches)
+    let col, FH = null;
+    if (FIG) {
+      FH = FIG.hook({ xz, sp: P });
+      const shO = FH.shadow(vec3(...figDir(FIG.shadow.az, FIG.shadow.elev)));
+      const shK = float(1.0).sub(float(1.0).sub(shO).mul(FIG.shadow.k)).toVar();
+      // the sky's light occluded by the figure: each capsule as a sphere seen from the ground point (r^2/d^2
+      // toward the normal), the point pushed toward the brighter side so the shade leans away from it
+      const skyO = float(1.0).toVar();
+      If(FH.fig.w.greaterThan(0.5).and(length(xz.sub(FH.fig.xz)).lessThan(FIG.sky.r + 1.6)), () => {
+        const sk = figDir(FIG.sky.skewAz, 0);
+        const q = P.add(vec3(sk[0] * FIG.sky.skew, 0.0, sk[2] * FIG.sky.skew)).toVar();
+        const o = float(0.0).toVar();
+        for (let i = 0; i < FH.capA.length; i++) {
+          const A = FH.capA[i], B = FH.capB[i];
+          const u = B.xyz.sub(A.xyz).toVar();
+          const t = clamp(dot(q.sub(A.xyz), u).div(max(dot(u, u), 1e-6)), 0.0, 1.0);
+          const r = mix(A.w, B.w, t).mul(FIG.sky.r).toVar();
+          const dv = A.xyz.add(u.mul(t)).sub(q).toVar();
+          const d2 = max(dot(dv, dv), r.mul(r).mul(1.2));
+          o.addAssign(r.mul(r).div(d2).mul(max(dot(n, dv.div(sqrt(d2))), 0.0)));
+        }
+        skyO.assign(float(1.0).sub(clamp(o, 0.0, 1.0).mul(FIG.sky.k)));
+      });
+      const amb = mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5)).mul(side).mul(skyO).mul(FIG.shadow.amb ? float(1.0).sub(float(1.0).sub(shO).mul(FIG.shadow.amb)) : float(1.0));
+      const kv = FIG.shadow.from === 'key' ? keyVis.mul(shK) : keyVis;
+      const wv = FIG.shadow.from === 'wall' ? shK : float(1.0);
+      const key = U.uKeyCol.mul(max(dot(n, U.uKeyDir), 0.0)).mul(kv);
+      const wg = U.uWallGlow.mul(max(dot(n, U.uWallLDir).add(0.25), 0.0).div(1.25)).mul(wv);
+      col = alb.mul(amb.add(key).add(wg)).mul(occ).mul(FH.ao).toVar();
+      // (?prof=figsh, scripts only: the figure's cast shadow over everything, to see where it falls)
+      if (PROF.has('figsh')) col.mulAssign(shO);
+      // the lantern's pool on the snow and ice
+      col.addAssign(FH.light(alb, n).mul(occ));
+    } else col = lightOnS(alb, n, keyVis, side).mul(occ).toVar();
     // (round six) deep in the pile the gaps take little of the sky, and what they take is blue
     col.mulAssign(mix(vec3(1.0), vec3(0.42, 0.56, 0.78), cav.mul(0.8)));
 
@@ -1698,6 +1739,23 @@ export function createTslMaterials(values, tex, opts = {}) {
     const toWall = smoothstep(-0.1, 0.35, dot(normalize(Rs.xz), U.uWallN));
     const skyR = mix(skyBase(Rs), fc.mul(1.1), toWall).toVar();
     col.addAssign(skyR.mul(fr).mul(float(1.0).sub(snowM.mul(0.9))).mul(float(1.0).sub(rough.mul(0.6))).mul(occ).mul(float(1.0).sub(inSC.mul(0.55))));
+    // (fig1) the lantern's highlight: a normalised Blinn-Phong lobe of the lamp (a point, 1/d^2) with
+    // Schlick's Fresnel (F0 0.02), in a surface of normal nn and sharpness m, weight kk; within 25 m
+    const glint = FIG ? (nn, m, kk) => {
+      const out = vec3(0.0).toVar();
+      If(FH.fig.w.greaterThan(0.5).and(FH.lamp.w.greaterThan(0.0)).and(length(xz.sub(FH.lamp.xz)).lessThan(25.0)), () => {
+        const dv = FH.lamp.xyz.sub(P).toVar();
+        const d2 = dot(dv, dv).toVar();
+        const l = dv.div(sqrt(d2)).toVar();
+        const h = normalize(l.add(V)).toVar();
+        const F = pow(float(1.0).sub(max(dot(h, V), 0.0)), 5.0).mul(0.98).add(0.02);
+        const spec = pow(max(dot(nn, h), 0.0), m).mul((m + 8) / (8 * Math.PI)).mul(max(dot(nn, l), 0.0));
+        out.assign(FH.lampCol.mul(FH.lamp.w).mul(spec).mul(F).mul(kk).div(d2.add(0.15)).mul(FIG.glint));
+      });
+      return out;
+    } : null;
+    // on bare ice (glazed, the seam's clear ice): soft, on the half-flattened normal the sheen takes
+    if (FIG) col.addAssign(glint(nG, 90, bareW.mul(occ)));
 
     // ---- the light under the ice: violet-white, running along the fractures and under thin ice,
     // glowing up through it with soft scattered edges, brightest where the ice is thinnest. It follows
@@ -1882,6 +1940,8 @@ export function createTslMaterials(values, tex, opts = {}) {
       const onF = step(fh1, exp(wd.negate().div(0.7)).mul(0.75).mul(fclump)).mul(float(1.0).sub(smoothstep(fr0.sub(fw.mul(0.6)), fr0.add(fw.mul(0.6)), fd))).mul(float(1.0).sub(smoothstep(0.2, 0.8, fw))).toVar();
       const fragCol = lightOnS(mix(vec3(0.28, 0.33, 0.36), albSnow.mul(0.95), smoothstep(0.3, 0.7, fh3)), normalize(vec3(fl.x.mul(1.2), 1.0, fl.y.mul(1.2))), 1.0);
       water.assign(mix(water, fragCol.add(under.mul(0.4)), onF));
+      // (fig1) and in the water: the lantern's image, sharp on still water, spread by the ripples
+      if (FIG) water.addAssign(glint(nw, 1200, float(1.0).sub(onF)));
       outc.assign(mix(col, water, wAmt));
     });
 

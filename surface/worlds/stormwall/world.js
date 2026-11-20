@@ -1,17 +1,21 @@
 // Stormwall, as the engine boots it (surface/engine/main.js start(world); the contract is written at the
-// top of surface/engine/world.js). Step 2 of the playbook: the first walkable slice, first person only.
+// top of surface/engine/world.js). Step 2 of the playbook: the first walkable slice; step 3 (fig1): the
+// Pilgrim in third person (the default view; ?view=first or V for first person).
 // Everything Stormwall is in this folder: the ice and its numbers (height.js, params.js), the ground, sky
 // and wall shading (tsl-material.js, the look test's, with a walk mode), the ice textures (ice-bake.js),
 // the three times (times.js), the scene that follows the walker (scene.js: the ground grid, the ridge
 // mesh laid in ridge-worker.js, the placed lights and towers of placements.js and growths.js).
-// Not yet: the figure (figure: false), the walker's trace, events, sound.
+// The figure is the engine's (pilgrim.js, follow.js); this world gives it its ground (the figure's hooks
+// in tsl-material.js), its light and tone (figure-light.js), its wind, lantern and camera boom (below,
+// from params.js FIGURE), and what the camera stays above (surface: the ice or the water).
+// Not yet: the walker's trace, events, sound.
 //
 // URL switches of this world's own (the engine's are in engine/main.js):
 //   start=stand|ledge|edge  where the walk starts (default stand): see starts() below
 //   fov=N                   the vertical field of view (default 48, the Dust Sea's first person; 66 portrait)
 
 import * as P from './params.js';
-import { ground, HUMMOCK_ON } from './height.js';
+import { ground, surface as iceOrWater, HUMMOCK_ON } from './height.js';
 // (walk 2) the walk's ground carries the hummock of old pressure ice (params.js G.hummock), not the look
 // test's ledge: set before anything samples the ground
 HUMMOCK_ON.on = true;
@@ -19,7 +23,6 @@ import * as times from './times.js';
 
 export const name = 'Stormwall';
 export const slug = 'stormwall';
-export const figure = false;
 export { times };
 const { ICE, POSES, DEG } = P;
 
@@ -42,7 +45,23 @@ export function blocked(x, z) {
 }
 export const findCrest = () => ({ x: POSES.stand.x, z: POSES.stand.z });
 export const WIND = [Math.cos(ICE.windDeg * DEG), Math.sin(ICE.windDeg * DEG)];
+// the follow camera stays above the water as well as the ice (over a lead the ice's own height lies under it)
+export const surface = iceOrWater;
 
+// ---- the figure (fig1)
+// the follow camera (engine follow.js FOLLOW): further out than the Dust Sea's, so the Pilgrim is a small
+// dark shape under the sky (about a sixth of the frame's height standing, a seventh once it pulls out)
+export const follow = { boom: 12, wide: 16, close: 9.5 };
+// the lantern per time (engine figure.js LAMP)
+export const lamp = Object.fromEntries(Object.entries(P.FIGURE).map(([k, v]) => [k, v.lamp]));
+// the wind on the cloak and the lantern, per time: toward ICE.windDeg, as strong as the time's
+// FIGURE.wind (near the strongest), the engine's gusts scaled by its share
+export function wind(timeName, w) {
+  const F = (P.FIGURE[timeName] || P.FIGURE.near).wind;
+  const gust = 0.5 + (w.gust - 0.5) * F.gust;
+  return { ...w, dir: WIND, strength: Math.min(1.1, F.strength * (0.8 + 0.4 * gust)), gust };
+}
+export const hintFirst = { desk: 'Click to look around. W A S D to walk, Shift to run. Click the ice to walk there. V: the figure.', touch: 'Left thumb walks, right thumb looks. Tap the ice to walk there.' };
 // The walker on ice (engine: world.walker, laid over walker.js WALK at start): a slope is not a slip face,
 // so no slide below 34 degrees (the walker's slide was tuned for sand at 22); nothing steeper than 38 can
 // be walked up (a ridge's steepest plates, a broken face of the hummock); the feet sink 2 cm into snow,
@@ -58,7 +77,8 @@ const fov = /^\d{2,3}(\.\d+)?$/.test(q.get('fov') || '') ? Math.min(100, Math.ma
 
 export const params = {
   G: { windDeg: ICE.windDeg },
-  SH: {},
+  // (the figure's own shadow march from the terrain, pilgrim.js terrainLit: no steps here, so it is fully lit)
+  SH: { steps: 0, penumbra: 1, start: 1, maxDist: 0, ceiling: 0, dStep: 0, grow: 0, minStep: 1 },
   SHMAP: { w: 4, h: 64 },            // the engine's shadow map: a stand-in (no sun here casts one)
   SKY: { rSky: 40000 },
   CAM: { eye: 1.7, headingDeg: 0, pitchDeg: VIEW.pitchDeg, vfov: fov, vfovPortrait: Math.max(fov, VIEW.vfovPortrait), near: 0.1, far: 60000 },
@@ -82,6 +102,7 @@ export const STARTS = {
 export function starts() {
   const s = STARTS[q.get('start')] || STARTS.stand;
   const pose = { x: s.x, z: s.z, headingDeg: s.headingDeg, pitchDeg: VIEW.pitchDeg };
+  // (third person starts where first person does: the Pilgrim at the standing pose, the camera behind it)
   return { top: findCrest(), first: pose, third: pose, figure: { headingDeg: 0, end: { x: s.x, z: s.z }, trail: 0 } };
 }
 
@@ -92,7 +113,8 @@ export async function graphics() {
     createMaterials: G.createMaterials,
     createScene: G.createScene,
     trace: await import('./trace-none.js'),
-    pour: null, puffs: null, air: null,
+    // (no snow puffs yet: an inert stand-in for the engine's calls)
+    pour: null, puffs: { createPuffs: () => ({ live: 0, sprite: { visible: false }, clear() {}, land() {}, foot() {}, update() {} }) }, air: null,
     events: [],
   };
 }

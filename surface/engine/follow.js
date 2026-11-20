@@ -18,7 +18,9 @@
 // and held. The player's orbit still turns it (as an offset), and the tilt is limited in every mode;
 // sliding, the view looks down no further than slidePitchMin, so the horizon or the dune's foot stays.
 
-import { height } from './world.js';
+// (the camera stays above world.surface: the ground, or on a world with open water the higher of it
+// and the water; on the Dust Sea it is the height itself)
+import { surface as height } from './world.js';
 
 export const FOLLOW = {
   boom: 8.2, wide: 12.2, close: 6.8,

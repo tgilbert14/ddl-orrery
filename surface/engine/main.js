@@ -105,8 +105,9 @@ export async function start(world) {
     onView: () => setView(viewMode === 'third' ? 'first' : 'third'),
     times: TIME_NAMES,
   });
-  if (START_VIEW === 'first' && !FIGURE && !FIGURELESS) hintEl.querySelector('.desk-only').textContent = 'Click to look around. W A S D to walk, Shift to run. Click the sand to walk there.';
-  if (START_VIEW === 'first' && !FIGURE && !FIGURELESS) hintEl.querySelector('.touch-only').textContent = 'Left thumb walks, right thumb looks. Tap the sand to walk there.';
+  // (a world may give its own words for first person, world.hintFirst; else the Dust Sea's)
+  if (START_VIEW === 'first' && !FIGURE && !FIGURELESS) hintEl.querySelector('.desk-only').textContent = world.hintFirst?.desk || 'Click to look around. W A S D to walk, Shift to run. Click the sand to walk there.';
+  if (START_VIEW === 'first' && !FIGURE && !FIGURELESS) hintEl.querySelector('.touch-only').textContent = world.hintFirst?.touch || 'Left thumb walks, right thumb looks. Tap the sand to walk there.';
   for (const b of document.querySelectorAll('[data-time]')) b.addEventListener('click', () => { onGesture(); setTime(b.dataset.time); });
   function markTimeButtons(name) { for (const b of document.querySelectorAll('[data-time]')) b.setAttribute('aria-pressed', String(b.dataset.time === name)); }
   markTimeButtons(startName);
@@ -142,6 +143,8 @@ export async function start(world) {
     // the world's events: not in the figure look test
     if (!director) director = createDirector({ defs: FIGURE ? [] : eventDefs(WG), seed: SEED, url: q, testMode, reduced, world });
     const pilMod = FIGURE || FIGURELESS ? null : await import('./pilgrim.js');
+    // (a world may light the lantern for its own times, world.lamp, laid over figure.js LAMP)
+    if (pilMod && world.lamp) Object.assign((await import('./figure.js')).LAMP, world.lamp);
     const figShade = figMod ? figMod.createFigureShading() : pilMod ? (await import('./figure.js')).createFigureShading({ fade: true }) : null;
     // view=first keeps the ground's shader as it was: the figure's shadow, contact and lantern pool
     // are only compiled into the ground when the walk starts in third person (V later shows the
@@ -221,9 +224,13 @@ export async function start(world) {
       backend: isGPU ? 'WebGPU (WebGPURenderer, TSL)' : 'WebGL2 (WebGPURenderer, TSL)' };
     if (pilMod) {
       const fog = EG.fog;
-      g.pil = pilMod.createPilgrim({ U: mats.uniforms, shade: figShade, scene, reduced, fog, eyes: q.has('eyes') ? Math.max(0, +q.get('eyes') || 0) : 0.22 });
+      // (mats.figureFinish: the world's own tone map for the figure, else the engine's)
+      g.pil = pilMod.createPilgrim({ U: mats.uniforms, shade: figShade, scene, reduced, fog, eyes: q.has('eyes') ? Math.max(0, +q.get('eyes') || 0) : 0.22, ...(mats.figureFinish ? { finish: mats.figureFinish } : {}) });
       g.puffs = WG.puffs.createPuffs({ U: mats.uniforms, shade: figShade, scene, fog });
-      g.follow = (await import('./follow.js')).createFollow({ reduced });
+      const followMod = await import('./follow.js');
+      // (a world may set its own camera boom, world.follow, laid over FOLLOW once)
+      if (world.follow) Object.assign(followMod.FOLLOW, world.follow);
+      g.follow = followMod.createFollow({ reduced });
       g.follow.setYaw(figYaw);
       g.pil.setVisible(viewMode === 'third');
     }
@@ -425,7 +432,9 @@ export async function start(world) {
   function windNow() {
     const w = walker.wind(animTime);
     const gust = Math.max(0, Math.min(1, 0.5 + 0.35 * Math.sin(animTime * 0.37) * Math.sin(animTime * 0.13 + 1.7) + 0.3 * Math.sin(animTime * 1.1 + Math.sin(animTime * 0.29) * 2)));
-    const out = { dir: WIND, strength: Math.min(1.1, 0.25 + w.windSpeed / 8), gust, sound: w };
+    let out = { dir: WIND, strength: Math.min(1.1, 0.25 + w.windSpeed / 8), gust, sound: w };
+    // (a world may blow its own wind for the figure, per time: world.wind)
+    if (world.wind) out = world.wind(timeNow.name, out, animTime);
     // a live event's wind, mixed in (it may stream the cloak, and dim or brighten the lantern)
     return director ? director.wind(out, G && G.pil ? { lamp: G.pil.state.lamp, cam: G.camera.position } : {}) : out;
   }

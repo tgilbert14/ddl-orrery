@@ -28,14 +28,26 @@
 //   graphics().createScene(ctx)  the world lays its own ground and what follows the walker (no clipmap);
 //                       ctx { THREE, renderer, scene, sky, camera, mats, isGPU, reduced, testMode, url };
 //                       returns { update(dt, camera) (every frame, before the render), info?(), dispose?() }
+//   surface(x, z)       what the follow camera must stay above (Stormwall: the ice or the water's
+//                       surface, whichever is higher); else height
+//   follow              { ...some of follow.js FOLLOW }: this world's camera boom, laid over FOLLOW
+//   lamp                { <time>: { pool, body, glow } }: the lantern in this world's times, laid over
+//                       figure.js LAMP (whose names are the Dust Sea's)
+//   wind(timeName, w, t)  the wind the figure feels: given the engine's { dir, strength, gust, sound },
+//                       returns it as this world blows (per time); else the Dust Sea's from the walker
+//   hintFirst           { desk, touch }: the controls line for view=first (else the Dust Sea's words)
+//   createMaterials may return figureFinish(col): the figure's tone map and encoding in this world's
+//                       own curve (else the engine's ACES); and uniforms holding uSun1Dir/Col/Sky,
+//                       uSun2*, uAmbSky, uAmbGround, uHorizon, uFill, uExposure for the figure's light
 export const DEG = Math.PI / 180;
 export let world = null;
-export let height = null, heightD = null, findCrest = null, WIND = null, blocked = null;
+export let height = null, heightD = null, findCrest = null, WIND = null, blocked = null, surface = null;
 export let G = null, SH = null, CAM = null, GRID = null, SHMAP = null, SKY = null;
 
 export function setWorld(w) {
   world = w;
   ({ height, heightD, findCrest, WIND } = w);
   blocked = w.blocked || null;
+  surface = w.surface || w.height;
   ({ G, SH, CAM, GRID, SHMAP, SKY } = w.params);
 }

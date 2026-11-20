@@ -148,11 +148,13 @@ function terrainLitFor(U) {
 
 // fog (optional, storm.js stormFog): the storm front's dust over the figure's pixels, applied before
 // the tone map; without it the shaders are as before
-export function createPilgrim({ U, shade, scene, reduced = false, fog = null, eyes = 0 }) {
+// finish (optional): the world's own tone map and encoding, (linear colour node) -> display colour node;
+// without it the engine's ACES and sRGB, as on the Dust Sea
+export function createPilgrim({ U, shade, scene, reduced = false, fog = null, eyes = 0, finish: finishW = null }) {
   const terrainLit = terrainLitFor(U);
   const aces = (x) => clamp(x.mul(x.mul(2.51).add(0.03)).div(x.mul(x.mul(2.43).add(0.59)).add(0.14)), 0.0, 1.0);
   const srgb = (c) => mix(c.mul(12.92), pow(c, vec3(1.0 / 2.4)).mul(1.055).sub(0.055), step(vec3(0.0031308), c));
-  const finish = (col) => srgb(aces(col.mul(U.uExposure)));
+  const finish = finishW || ((col) => srgb(aces(col.mul(U.uExposure))));
   const { uLamp, uLampCol } = shade;
 
   // ---- per-frame uniforms
