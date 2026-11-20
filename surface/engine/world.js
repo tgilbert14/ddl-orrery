@@ -36,12 +36,15 @@
 //   wind(timeName, w, t)  the wind the figure feels: given the engine's { dir, strength, gust, sound },
 //                       returns it as this world blows (per time); else the Dust Sea's from the walker
 //   hintFirst           { desk, touch }: the controls line for view=first (else the Dust Sea's words)
+//   hemPlane(x, z, heading)  [y, rise forward, rise right]: the plane the figure's hem is laid on, at the
+//                       figure's centre (Stormwall: fitted to the ground under the hem, which on broken ice
+//                       is not the slope at the centre); else height and heightD there
 //   createMaterials may return figureFinish(col): the figure's tone map and encoding in this world's
 //                       own curve (else the engine's ACES); and uniforms holding uSun1Dir/Col/Sky,
 //                       uSun2*, uAmbSky, uAmbGround, uHorizon, uFill, uExposure for the figure's light
 export const DEG = Math.PI / 180;
 export let world = null;
-export let height = null, heightD = null, findCrest = null, WIND = null, blocked = null, surface = null;
+export let height = null, heightD = null, findCrest = null, WIND = null, blocked = null, surface = null, hemPlane = null;
 export let G = null, SH = null, CAM = null, GRID = null, SHMAP = null, SKY = null;
 
 export function setWorld(w) {
@@ -49,5 +52,6 @@ export function setWorld(w) {
   ({ height, heightD, findCrest, WIND } = w);
   blocked = w.blocked || null;
   surface = w.surface || w.height;
+  hemPlane = w.hemPlane || null;
   ({ G, SH, CAM, GRID, SHMAP, SKY } = w.params);
 }

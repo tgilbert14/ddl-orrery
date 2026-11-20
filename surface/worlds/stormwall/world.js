@@ -61,6 +61,28 @@ export function wind(timeName, w) {
   const gust = 0.5 + (w.gust - 0.5) * F.gust;
   return { ...w, dir: WIND, strength: Math.min(1.1, F.strength * (0.8 + 0.4 * gust)), gust };
 }
+// the plane the hem is laid on (engine pilgrim.js): fitted by least squares to the ground under the hem's
+// ring (16 points: 0.40 m ahead, 0.42 behind, 0.33 to the sides) and its centre, in the figure's frame.
+// The slope at the centre over a stride (heightD) left the hem 13 cm over a summit slab's raised edge and
+// 15 cm into the ramp's lumps; fitted, under 3 cm over and 7 cm in (fig1 logs/contact-*.jsonl)
+const HEM = []; for (let k = 0; k < 16; k++) { const t = (k / 16) * 2 * Math.PI, c = Math.cos(t); HEM.push([c * (c > 0 ? 0.40 : 0.42), Math.sin(t) * 0.33]); }
+HEM.push([0, 0]);
+export function hemPlane(x, z, heading) {
+  const fx = Math.cos(heading), fz = Math.sin(heading);
+  let Sx = 0, Sz = 0, Sxx = 0, Szz = 0, Sxz = 0, Sy = 0, Sxy = 0, Szy = 0;
+  for (const [a, b] of HEM) {
+    const y = height(x + fx * a - fz * b, z + fz * a + fx * b);
+    Sx += a; Sz += b; Sxx += a * a; Szz += b * b; Sxz += a * b; Sy += y; Sxy += a * y; Szy += b * y;
+  }
+  // the normal equations (3 x 3, Cramer)
+  const N = HEM.length, m = [N, Sx, Sz, Sx, Sxx, Sxz, Sz, Sxz, Szz];
+  const det = (q) => q[0] * (q[4] * q[8] - q[5] * q[7]) - q[1] * (q[3] * q[8] - q[5] * q[6]) + q[2] * (q[3] * q[7] - q[4] * q[6]);
+  const D = det(m);
+  if (!(Math.abs(D) > 1e-9)) return [height(x, z), 0, 0];
+  const col = (c, v) => m.map((e, i) => (i % 3 === c ? v[(i / 3) | 0] : e));
+  const B = [Sy, Sxy, Szy];
+  return [det(col(0, B)) / D, det(col(1, B)) / D, det(col(2, B)) / D];
+}
 export const hintFirst = { desk: 'Click to look around. W A S D to walk, Shift to run. Click the ice to walk there. V: the figure.', touch: 'Left thumb walks, right thumb looks. Tap the ice to walk there.' };
 // The walker on ice (engine: world.walker, laid over walker.js WALK at start): a slope is not a slip face,
 // so no slide below 34 degrees (the walker's slide was tuned for sand at 22); nothing steeper than 38 can

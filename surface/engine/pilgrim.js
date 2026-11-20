@@ -22,7 +22,8 @@ import * as THREE from 'three/webgpu';
 import { Fn, uniform, attribute, vec3, vec4, float, normalize, dot, max, min, mix, clamp, abs, smoothstep, length, pow, exp, step, sqrt, sin, cos, cross, sign,
   normalWorld, normalGeometry, positionWorld, positionGeometry, cameraPosition, modelWorldMatrix, negateOnBackSide, varying, Discard, If, mx_noise_float, uv } from 'three/tsl';
 import { lathe, tube, blob, cloak, hood, lantern, C, LAMP, NCAP } from './figure.js';
-import { height, heightD, SH } from './world.js';
+import { height, heightD, SH, hemPlane } from './world.js';
+import { WALK } from './walker.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -437,7 +438,9 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
   function update(dt, ws, { heading, angVel = 0, wind, t, wish = null, act = null }) {
     const stamps = [];
     const h = heading, fx = Math.cos(h), fz = Math.sin(h), rx = -fz, rz = fx;
-    const g = height(ws.x, ws.z);
+    // (a world may lay the hem on its own plane, world.hemPlane: [y, rise forward, rise right] at the centre)
+    const hp = hemPlane ? hemPlane(ws.x, ws.z, h) : null;
+    const g = hp ? hp[0] : height(ws.x, ws.z);
     // the crest leap: airborne, smoothed (quick off the sand, a little slower back onto it)
     const airNow = ws.airborne ? 1 : 0;
     st.airSm += (airNow - st.airSm) * (dt > 0 ? ease(dt, airNow > st.airSm ? 0.07 : 0.12) : 0);
@@ -446,7 +449,9 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     // the landing crouch: the body drops (about 0.12 m at a full landing) and recovers over 0.35 s
     const sl0 = ws.sinceLand ?? 99;
     const crouch = sl0 < 0.4 ? st.landK * sstep(0, 0.06, sl0) * (1 - sstep(0.06, 0.35, sl0)) : 0;
-    const slipBury = 0.035 * sstep(24, 31, ws.slopeDeg) * (1 - airS);
+    // (the hem buries itself in a slip face as the feet sink into it: walker.js WALK.sinkSlip, 0.045 on
+    // sand; a world whose feet do not sink there, Stormwall's ice, buries no hem there either)
+    const slipBury = 0.035 * (WALK.sinkSlip / 0.045) * sstep(24, 31, ws.slopeDeg) * (1 - airS);
     st.x = ws.x; st.z = ws.z; st.y = g - ws.sink * (1 - airS) - 0.01 + airH; st.heading = h;
     group.position.set(st.x, st.y, st.z);
     group.rotation.set(0, -h, 0);
@@ -463,8 +468,8 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     const aF = Math.max(-3, Math.min(3, ax * fx + az * fz)), aR = Math.max(-3, Math.min(3, ax * rx + az * rz));
     st.accF += (aF - st.accF) * k; st.accR += (aR - st.accR) * k;
     // the slope in the local frame
-    const [, gx, gz] = heightD(ws.x, ws.z);
-    const sF = gx * fx + gz * fz, sR = gx * rx + gz * rz;
+    const [, gx, gz] = hp ? [0, 0, 0] : heightD(ws.x, ws.z);
+    const sF = hp ? hp[1] : gx * fx + gz * fz, sR = hp ? hp[2] : gx * rx + gz * rz;
     // slide direction (downhill) in the local frame
     const sv = Math.hypot(ws.sx, ws.sz);
     const dF = sv > 0.01 ? (ws.sx * fx + ws.sz * fz) / sv : 0, dR = sv > 0.01 ? (ws.sx * rx + ws.sz * rz) / sv : 0;
