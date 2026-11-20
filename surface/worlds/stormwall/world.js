@@ -51,8 +51,11 @@ export const surface = iceOrWater;
 // ---- the figure (fig1)
 // the follow camera (engine follow.js FOLLOW): (fig2) far out and a little high, so the Pilgrim is a small dark
 // shape under the sky, about a tenth to a twelfth of the frame's height standing (fig1's 12 m boom made it a
-// sixth), the front still above it; pulled out a little more after a few seconds standing, in a little running
-export const follow = { boom: 21, wide: 24, close: 16, elev: 0.14, elevMax: 0.55, frameDown: 11 * Math.PI / 180 };
+// sixth), the front still above it (the view framed 11 degrees above the figure, not 8.5: more sky, less ground
+// to shade); pulled out a little more after a few seconds standing, in a little running. Over water the boom may
+// shorten to a quarter of its length before the player's orbit stops (dryMin: at 0.45 a pool 10 to 20 m behind
+// the stand stopped the orbit at 31 degrees)
+export const follow = { boom: 21, wide: 24, close: 16, elev: 0.14, elevMax: 0.55, frameDown: 11 * Math.PI / 180, dryMin: 0.25 };
 // (fig2) open water: the follow camera's boom keeps its end over the ice (engine follow.js dry*), so it never
 // looks back at a floe's bank from the sea (the ground is shaded for the ice side only)
 export const water = wet;
