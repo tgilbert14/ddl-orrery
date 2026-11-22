@@ -8,14 +8,14 @@
 // The figure is the engine's (pilgrim.js, follow.js); this world gives it its ground (the figure's hooks
 // in tsl-material.js), its light and tone (figure-light.js), its wind, lantern and camera boom (below,
 // from params.js FIGURE), and what the camera stays above (surface: the ice or the water).
-// (trace1) the walker's trace (trace.js). Not yet: events, sound.
+// (trace1) the walker's trace (trace.js). (sound1) the sound (sound.js). Not yet: events.
 //
 // URL switches of this world's own (the engine's are in engine/main.js):
 //   start=stand|ledge|edge  where the walk starts (default stand): see starts() below
 //   fov=N                   the vertical field of view (default 48, the Dust Sea's first person; 66 portrait)
 
 import * as P from './params.js';
-import { ground, surface as iceOrWater, HUMMOCK_ON, SEA_BANK } from './height.js';
+import { ground, surface as iceOrWater, HUMMOCK_ON, SEA_BANK, openness, vnoise } from './height.js';
 // (walk 2) the walk's ground carries the hummock of old pressure ice (params.js G.hummock), not the look
 // test's ledge: set before anything samples the ground
 HUMMOCK_ON.on = true;
@@ -162,5 +162,10 @@ export async function graphics() {
   };
 }
 
-// no sound yet (step 6): the engine shows "No sound"
-export const sound = () => Promise.reject(new Error('Stormwall has no sound yet'));
+// (sound1) the sound (sound.js, playbook step 6): generated in WebAudio, started by the visitor's first gesture as on the
+// Dust Sea. It is given the world's own queries: the ground (snow or bare ice under a step), where open water is (the
+// walker's `water`, probed in a ring about the walker) and the openness (the open sea or a lead)
+export const sound = () => import('./sound.js').then((m) => ({
+  ...m,
+  createSound: (o = {}) => m.createSound({ world: { ground, water: wet, openness, vnoise }, ...o }),
+}));
