@@ -186,6 +186,16 @@ export const CAM = { headingDeg: 0, near: 0.1, far: 60000 };
 // broad and uneven (warped), lighting the billows' edges from behind; sheetCol their colour;
 // wallGlow the share of it that reaches the ground. streak: thin high remnant cloud in the open sky
 // [strength, altitude (m), heading (deg), length scale (m)], streakCol.
+// (light2, the walk only: placements.js, scene.js) near's sparks drawn as glints of the wall's light on dark water,
+// not a field of straight white dashes: shorter and varied (len m: the shortest and longest, the power that makes
+// most short), most dim and a few bright (dim: the share the dimmest keeps; pow: how few are bright; k: overall), a
+// share blue-violet (blue: the share, and the colour they take of the spark colour), laid along the swell's crests (a
+// ground-fixed field about the crests' line across the wind, bending by bend rad over wl m, each turned up to jit rad);
+// in the shader softer and tapered at both ends, and brightest looking toward the wall's light (path: the share kept
+// looking away from it)
+export const GLINTS = { len: [0.04, 0.5, 2.0], dim: 0.08, pow: 5, k: 1.0, blue: 0.45, blueCol: [0.5, 0.62, 1.2],
+  bend: 0.55, wl: [9.7, 6.3], jit: 0.35, path: 0.25 };
+
 // river: the sparks' band (see height.js river) in the view frame: amp, wl, ph, w0, grow, and how
 // many sparks and how bright the glow they cast on the stone
 // buds (round six: the growths): forms [[azimuth as a share of the half field of view, distance m,

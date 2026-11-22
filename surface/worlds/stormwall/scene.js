@@ -19,7 +19,7 @@
 // No shadow map: the look's ridge shadows are closed forms. The engine's map is fed a tiny stand-in.
 
 import { createTslMaterials } from './tsl-material.js';
-import { lookUniforms, GRID, RIDGE_MESH, LOOKS, POSES, DEG, WALK_SKY, FIGURE, UNIFORM_TYPES } from './params.js';
+import { lookUniforms, GRID, RIDGE_MESH, LOOKS, POSES, DEG, WALK_SKY, FIGURE, UNIFORM_TYPES, GLINTS } from './params.js';
 import * as LT from './light.js';
 import { createFigureLight } from './figure-light.js';
 import { placeLook } from './placements.js';
@@ -230,11 +230,13 @@ export async function makeGraphics(opts = {}) {
       // (calm1: and without the walk's rafted edges, RAFT_WALK, for the same reason)
       const bankOn = SEA_BANK.on, raftOn = RAFT_WALK.on; SEA_BANK.on = false; RAFT_WALK.on = false;
       let P = L.P;
-      if (!P) { try { P = placeLook(L.name, L.values); } finally { SEA_BANK.on = bankOn; RAFT_WALK.on = raftOn; } L.P = P; } else { SEA_BANK.on = bankOn; RAFT_WALK.on = raftOn; }
+      if (!P) { try { P = placeLook(L.name, L.values, 1, { glints: true }); } finally { SEA_BANK.on = bankOn; RAFT_WALK.on = raftOn; } L.P = P; } else { SEA_BANK.on = bankOn; RAFT_WALK.on = raftOn; }
       const grp = new THREE.Group();
       const M = T ? matsTOf(L) : L.mats;
-      if (P.streaks.A.length) grp.add(M.makeStreaks(P.streaks.A.length / 3, P.streaks.A, P.streaks.B, P.streaks.D, false));
-      if (P.refl.A.length) grp.add(M.makeStreaks(P.refl.A.length / 3, P.refl.A, P.refl.B, P.refl.D, true, true));
+      // (light2) near's sparks as glints on dark water (params.js GLINTS; placed with them above)
+      const gl = L.name === 'near' ? GLINTS : null;
+      if (P.streaks.A.length) grp.add(M.makeStreaks(P.streaks.A.length / 3, P.streaks.A, P.streaks.B, P.streaks.D, false, false, gl));
+      if (P.refl.A.length) grp.add(M.makeStreaks(P.refl.A.length / 3, P.refl.A, P.refl.B, P.refl.D, true, true, gl));
       const lit = [], refl = [];
       for (let i = 0; i < P.lights.length; i += 7) {
         const [x, y, z, rad, s, kind, W] = P.lights.slice(i, i + 7);

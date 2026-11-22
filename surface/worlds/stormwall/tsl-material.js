@@ -2496,7 +2496,10 @@ export function createTslMaterials(values, tex, opts = {}) {
   // as a quad turned about its own axis to face the eye (four vertices per streak, one draw).
   // aD: [half width (m), strength, unused, unused]. A streak thinner than a pixel is drawn about a
   // pixel and a half wide, dimmed so it keeps its total light. Bright at the head, fading to the tail.
-  const makeStreaks = (count, A, Bp, Dd, reflections, mirror = false) => {
+  // (light2, walk) glint (params.js GLINTS, near's): a glint of the wall's light on dark water: tapered at both ends,
+  // softer across, aD.w its share of blue-violet, and brightest looking toward the wall's light (uWallN, the glitter's
+  // path), down to glint.path of it looking away
+  const makeStreaks = (count, A, Bp, Dd, reflections, mirror = false, glint = null) => {
     const g = new THREE.BufferGeometry();
     const n4 = count * 4;
     const pa = new Float32Array(n4 * 3), pb = new Float32Array(n4 * 3), pc = new Float32Array(n4 * 2), pd = new Float32Array(n4 * 4);
@@ -2532,7 +2535,19 @@ export function createTslMaterials(values, tex, opts = {}) {
     const vK = varying(d0.x.div(hw), 'vK');
     const vS = varying(d0.y.mul(exp(dist.mul(U.uFog.x).negate())), 'vS');
     const vTrW = TS ? varying(mirror ? onWater(vCorner, d0.z).Q : vCorner, 'vTrW') : null;
-    mat.colorNode = Fn(() => {
+    if (glint) {
+      // (per vertex: the glitter's path, the colour)
+      const hz = normalize(vec2(mid.x.sub(cameraPosition.x), mid.z.sub(cameraPosition.z)).add(vec2(1e-5, 0.0)));
+      const pathK = mix(float(glint.path), float(1.0), smoothstep(-0.2, 0.95, dot(hz, U.uWallN)));
+      const vG = varying(U.uSparkCol.mul(mix(vec3(1.0), vec3(...glint.blueCol), d0.w)).mul(pathK), 'vG');
+      mat.colorNode = Fn(() => {
+        const core = exp(vAcross.mul(vAcross).mul(-1.0)).mul(vK);
+        const along = smoothstep(0.0, 0.45, vAlong).mul(float(1.0).sub(smoothstep(0.6, 1.0, vAlong))).toVar();
+        const c = vG.mul(vS).mul(core).mul(along.mul(along));
+        if (TS) { const tw = vTrW.sub(cameraPosition).toVar(); return srgbEncode(tone(c.mul(TS.trans(normalize(tw), length(tw))))); }
+        return srgbEncode(tone(c));
+      })();
+    } else mat.colorNode = Fn(() => {
       const core = exp(vAcross.mul(vAcross).mul(-1.6)).mul(vK);
       const along = pow(smoothstep(0.0, 0.9, vAlong), 1.6).mul(float(1.0).sub(smoothstep(0.9, 1.0, vAlong).mul(0.5)));
       if (TS) { const tw = vTrW.sub(cameraPosition).toVar(); return srgbEncode(tone(U.uSparkCol.mul(vS).mul(core).mul(along).mul(TS.trans(normalize(tw), length(tw))))); }

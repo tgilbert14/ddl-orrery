@@ -14,7 +14,7 @@
 // look put it. Towers further out are streamed by cell (scene.js).
 
 import * as THREE from 'three/webgpu';
-import { LOOKS, ICE, DEG, POSES, riverOf } from './params.js';
+import { LOOKS, ICE, DEG, POSES, GLINTS, riverOf } from './params.js';
 import { ground, surface, edgeAt, openness, hummock, HUMMOCK_ON } from './height.js';
 import { spireInto, bergInto } from './growths.js';
 
@@ -42,7 +42,7 @@ export const SHARED_TOWERS = [
 // values: lookUniforms(look, 'a', 0, stand). Returns { streaks: { A, B, D }, refl: { A, B, D } (D.z: the
 // water's level), lights: [x, y, z, radius, strength, kind, waterLevel] * n (waterLevel -1e4: none),
 // growths: { pos, dat, idx }, counts }
-export function placeLook(look, values, seed = 1) {
+export function placeLook(look, values, seed = 1, { glints = false } = {}) {
   const L = LOOKS[look];
   const ps = POSES.stand;
   const eye = [ps.x, surface(ps.x, ps.z) + ps.eye, ps.z];
@@ -75,25 +75,40 @@ export function placeLook(look, values, seed = 1) {
   let sparks = 0, extra = 0, tries = 0;
   const nSp = L.river.count;
   const seek = L.river.seek ?? 1, maxTries = nSp * (seek > 1 ? 4000 : 60);
+  // (light2) near's glints (GLINTS): their own numbers from a third stream, so every draw of the first two (and so
+  // every light and berg after the sparks) is the one the look drew
+  const G = glints && look === 'near' ? GLINTS : null, rnd3 = G ? rng(seed * 104729 + 71) : null;
+  const swell = ((ICE.windDeg + 90) * DEG);
   const make = (x, z, water, crack, eu, r) => {
     let d = away;
     const e = 0.08, gx = edgeAt(x + e, z)[0] - eu, gz = edgeAt(x, z + e)[0] - eu;
     const gl = Math.hypot(gx, gz);
-    if (gl > 1e-4 && (crack || eu < 1.5 + 2 * r())) { d = [-gz / gl, gx / gl]; if (d[0] * away[0] + d[1] * away[1] < 0) d = [-d[0], -d[1]]; }
-    const tw = (r() - 0.5) * 0.35, ct = Math.cos(tw), st = Math.sin(tw);
+    const alongEdge = gl > 1e-4 && (crack || eu < 1.5 + 2 * r());
+    if (alongEdge) { d = [-gz / gl, gx / gl]; if (d[0] * away[0] + d[1] * away[1] < 0) d = [-d[0], -d[1]]; }
+    let tw = (r() - 0.5) * 0.35;
+    // (on open water, a glint lies along the swell's crest there, not toward the wall)
+    if (G && water && !alongEdge) {
+      const a = swell + G.bend * (Math.sin(x / G.wl[0] + 0.6 * z / 13.1) + 0.6 * Math.sin(z / G.wl[1] - x / 17.9));
+      d = [Math.cos(a), Math.sin(a)]; tw = (rnd3() - 0.5) * 2 * G.jit;
+    }
+    const ct = Math.cos(tw), st = Math.sin(tw);
     d = [d[0] * ct - d[1] * st, d[0] * st + d[1] * ct];
-    const len = lenK * (0.12 + 0.75 * Math.pow(r(), 1.5)) * (crack ? 0.6 : 1);
+    let len = lenK * (0.12 + 0.75 * Math.pow(r(), 1.5)) * (crack ? 0.6 : 1);
+    if (G) len = (G.len[0] + (G.len[1] - G.len[0]) * Math.pow(rnd3(), G.len[2])) * (crack ? 0.6 : 1);
     const lift = 0.012 + 0.05 * Math.pow(r(), 3);
     const tx = x - d[0] * len, tz = z - d[1] * len;
     const head = [x, surface(x, z) + lift, z], tail = [tx, surface(tx, tz) + lift, tz];
     const dist = Math.hypot(x - eye[0], z - eye[2]);
-    const s = (1.2 + 4 * Math.pow(r(), 2)) * (0.25 + 0.75 * Math.exp(-dist / 260)) * (L.river.dim ?? 1);
+    let s = (1.2 + 4 * Math.pow(r(), 2)) * (0.25 + 0.75 * Math.exp(-dist / 260)) * (L.river.dim ?? 1);
     const hw = 0.0012 + 0.0016 * r();
+    // (most dim, a few bright; a share blue-violet: aD.w, the shader's glint colour)
+    let hue = 0;
+    if (G) { s *= G.k * (G.dim + (1 - G.dim) * Math.pow(rnd3(), G.pow)); const b = rnd3(); hue = b < G.blue ? 0.35 + 0.65 * (b / G.blue) : 0; }
     // (walk 2: none on the hummock, whose old ice covers the floes' joints; its numbers are drawn all the same)
     if (HUMMOCK_ON.on && (hummock(x, z) > 0.005 || hummock(tx, tz) > 0.005)) return;
-    SA.push(...tail); SB.push(...head); SD.push(hw, s, 0, 0);
+    SA.push(...tail); SB.push(...head); SD.push(hw, s, 0, hue);
     const W = waterUnder(head);
-    if (W > -100) { RA.push(tail[0], 2 * W - tail[1], tail[2]); RB.push(head[0], 2 * W - head[1], head[2]); RD.push(hw, s * 0.35, W, 0); }
+    if (W > -100) { RA.push(tail[0], 2 * W - tail[1], tail[2]); RB.push(head[0], 2 * W - head[1], head[2]); RD.push(hw, s * 0.35, W, hue); }
   };
   while (sparks < nSp && tries < maxTries) {
     tries++;
