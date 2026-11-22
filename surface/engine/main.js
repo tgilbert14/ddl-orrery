@@ -99,7 +99,7 @@ export async function start(world) {
   // ---------------------------------------------------------------- controls
   let hintGone = false;
   const input = createInput(stage, {
-    onTime: (n) => setTime(n),
+    onTime: (n) => userTime(n),
     onGesture,
     onFirstMove: () => { if (!hintGone) { hintGone = true; hintEl.classList.add('gone'); } },
     onView: () => setView(viewMode === 'third' ? 'first' : 'third'),
@@ -108,7 +108,7 @@ export async function start(world) {
   // (a world may give its own words for first person, world.hintFirst; else the Dust Sea's)
   if (START_VIEW === 'first' && !FIGURE && !FIGURELESS) hintEl.querySelector('.desk-only').textContent = world.hintFirst?.desk || 'Click to look around. W A S D to walk, Shift to run. Click the sand to walk there.';
   if (START_VIEW === 'first' && !FIGURE && !FIGURELESS) hintEl.querySelector('.touch-only').textContent = world.hintFirst?.touch || 'Left thumb walks, right thumb looks. Tap the sand to walk there.';
-  for (const b of document.querySelectorAll('[data-time]')) b.addEventListener('click', () => { onGesture(); setTime(b.dataset.time); });
+  for (const b of document.querySelectorAll('[data-time]')) b.addEventListener('click', () => { onGesture(); userTime(b.dataset.time); });
   function markTimeButtons(name) { for (const b of document.querySelectorAll('[data-time]')) b.setAttribute('aria-pressed', String(b.dataset.time === name)); }
   markTimeButtons(startName);
 
@@ -379,6 +379,8 @@ export async function start(world) {
   window.addEventListener('resize', resize);
 
   // ---------------------------------------------------------------- time of day
+  // the visitor's own change (keys 1 to 3, the buttons): a live event hears it first (events1: the transit ends)
+  function userTime(name) { if (director && TIME_NAMES.includes(name)) director.timeKey(name); setTime(name); }
   function setTime(name, instant = false) {
     if (!TIME_NAMES.includes(name)) return;
     markTimeButtons(name);
@@ -620,6 +622,8 @@ export async function start(world) {
       announce(); lineCheck();
       if (r.cleared) { G.trace.clear(); G.pour?.clear(); traceC = null; }
       evCut = r.cut;
+      // (events1) an event may change the time of day, by the engine's own blend
+      if (r.time) setTime(r.time);
     }
     const third = G.pil && viewMode === 'third';
     const ew = third ? null : eventWalk();
