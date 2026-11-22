@@ -70,7 +70,7 @@ export const TOWERS = SHARED_TOWERS.map(([az, r, h]) => [POSES.stand.x + Math.co
 // the wind (the world's: sastrugi, blowing snow), and across it
 const WD = [Math.cos(ICE.windDeg * DEG), Math.sin(ICE.windDeg * DEG)];
 // the depths of the curtain slices, as shares of TU.curt.w
-const SLICES = [0.28, 0.62, 1.15, 2.1];
+const SLICES = [0.3, 0.75, 1.5];   // (three: a fourth, furthest, showed least and cost 0.1 ms on WebGL2)
 
 // fns: { tnoise(vec2) -> -1..1 (the world's baked value noise, one lattice cell per unit), vnoise }
 // lamp: { pos: vec4 uniform (x, y, z, pool intensity), col: vec3 uniform } or null
@@ -230,7 +230,9 @@ export function makeTransitShade({ tnoise, lamp = null }) {
             qx.addAssign(dd.mul(R2.div(r2)).mul(1.6));
             const yq = Q.y.sub(org.y).toVar();
             const al = dot(qx, vec2(WD[0], WD[1])).sub(TU.curt.x), ac = dot(qx, vec2(-WD[1], WD[0])).add(yq.mul(TU.curt.z));
-            const nz = tnoise(vec2(ac.div(3.4), al.div(9.0).add(yq.div(16.0)).add(i * 7.3))).mul(0.65).add(tnoise(vec2(ac.div(1.4).add(5.0), al.div(4.0).sub(yq.div(7.0)).add(i * 3.1))).mul(0.35)).toVar();
+            // (the finer octave only in the nearest slice, where it is seen at all)
+            const nz = (i === 0 ? tnoise(vec2(ac.div(3.4), al.div(9.0).add(yq.div(16.0)).add(i * 7.3))).mul(0.65).add(tnoise(vec2(ac.div(1.4).add(5.0), al.div(4.0).sub(yq.div(7.0)).add(i * 3.1))).mul(0.35))
+              : tnoise(vec2(ac.div(3.4), al.div(9.0).add(yq.div(16.0)).add(i * 7.3))).mul(0.85)).toVar();
             // (the curtains are strongest about the eye's height and low; overhead the snow is an even dark)
             nz.mulAssign(float(1.0).sub(smoothstep(0.05, 0.45, rd.y).mul(0.85)));
             const inDome = select(TU.dome.w.greaterThan(0.0), smoothstep(TU.dome.z.mul(0.85), TU.dome.z.mul(1.3), sqrt(r2)), float(1.0));

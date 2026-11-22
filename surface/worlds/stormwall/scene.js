@@ -161,8 +161,15 @@ export async function makeGraphics(opts = {}) {
       B.meshes = B.geoms.map((g) => { const m = new THREE.Mesh(g, lookOf(active).mats.ground); m.frustumCulled = false; scene.add(m); meshes.push(m); return m; });
     }
     // (events1) the squall's veil over the sky (tsl-material.js skyVeil): drawn just inside the sky, only while it is
-    const veil = TRANSIT ? new THREE.Mesh(sky.geometry, matsTOf(lookOf(active)).skyVeil) : null;
+    // (worked out at half resolution into veilRT by veilHalf in a scene of its own, read by the veil at full resolution)
+    const veilRT = TRANSIT ? new THREE.RenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false }) : null;
+    if (veilRT) { veilRT.texture.minFilter = veilRT.texture.magFilter = THREE.LinearFilter; veilRT.texture.generateMipmaps = false; }
+    const veilOf = (L) => (L.skyVeilT ||= matsTOf(L).makeSkyVeil(veilRT.texture));
+    const veil = TRANSIT ? new THREE.Mesh(sky.geometry, veilOf(lookOf(active))) : null;
     if (veil) { veil.scale.setScalar(0.995); veil.renderOrder = 2; veil.frustumCulled = false; veil.visible = false; scene.add(veil); }
+    const vscene = TRANSIT ? new THREE.Scene() : null;
+    const veilHalf = TRANSIT ? new THREE.Mesh(sky.geometry, matsTOf(lookOf(active)).skyVeilHalf) : null;
+    if (veilHalf) { veilHalf.scale.setScalar(0.995); veilHalf.frustumCulled = false; vscene.add(veilHalf); }
     const ridge = new THREE.Mesh(new THREE.BufferGeometry(), lookOf(active).mats.ridge);
     ridge.frustumCulled = false; ridge.renderOrder = -1; ridge.visible = false;
     scene.add(ridge);
@@ -277,7 +284,7 @@ export async function makeGraphics(opts = {}) {
       for (const m of meshes) m.material = M.ground;
       ridge.material = M.ridge;
       sky.material = L.mats.sky;
-      if (veil && L.matsT) veil.material = L.matsT.skyVeil;
+      if (veil && L.matsT) { veil.material = veilOf(L); veilHalf.material = L.matsT.skyVeilHalf; }
       for (const o of Object.values(looks)) { if (o.extras) o.extras.visible = o === L && !tMode; if (o.extrasT) o.extrasT.visible = o === L && tMode; }
       if (towers.mesh) towers.mesh.material = tMode ? L.towerMatT : L.towerMat;
       active = name;
@@ -303,7 +310,7 @@ export async function makeGraphics(opts = {}) {
       if (!grp.parent) scene.add(grp);
       prime(L);
       const tmp = new THREE.Scene();
-      tmp.add(new THREE.Mesh(ring.bands[1].geoms[0], MT.ground), new THREE.Mesh(ring.bands[1].geoms[0], MT.ridge), new THREE.Mesh(sky.geometry, MT.skyVeil));
+      tmp.add(new THREE.Mesh(ring.bands[1].geoms[0], MT.ground), new THREE.Mesh(ring.bands[1].geoms[0], MT.ridge), new THREE.Mesh(sky.geometry, veilOf(L)), new THREE.Mesh(sky.geometry, MT.skyVeilHalf));
       const g2 = grp.clone(); g2.visible = true; tmp.add(g2);
       if (towers.mesh) tmp.add(new THREE.Mesh(towers.mesh.geometry, L.towerMatT));
       try { await Promise.race([renderer.compileAsync(tmp, camera), new Promise((res) => setTimeout(res, 1500))]); } catch { /* compiled on first use instead */ }
@@ -432,6 +439,13 @@ export async function makeGraphics(opts = {}) {
         const wantT = TU.on.value > 0.5 || TU.glow.value > 0.5;
         if (wantT !== tMode) { if (!wantT || looks[active].compiledT) { tMode = wantT; show(active); } else ensureT(looks[active]); }
         veil.position.copy(sky.position); veil.visible = tMode && TU.on.value > 0.5 && !TSTATE.dbg?.has('veil');
+        if (veil.visible) {
+          const w = Math.max(1, Math.ceil(renderer.domElement.width / 2)), h = Math.max(1, Math.ceil(renderer.domElement.height / 2));
+          if (veilRT.width !== w || veilRT.height !== h) veilRT.setSize(w, h);
+          veilHalf.position.copy(sky.position);
+          const prev = renderer.getRenderTarget();
+          renderer.setRenderTarget(veilRT); renderer.render(vscene, cam); renderer.setRenderTarget(prev);
+        }
         sky.visible = !SW.has('nosky') && !(tMode && TU.skyGone.value > 0.5 && !SW.has('keepsky'));
       }
       const L = looks[active];

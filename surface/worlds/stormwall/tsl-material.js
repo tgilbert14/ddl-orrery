@@ -25,7 +25,7 @@ import {
   floor, mix, smoothstep, clamp, max, min, pow, exp, sqrt, acos, normalize, dot, reflect,
   length, abs, step, fwidth, positionLocal, positionWorld, cameraPosition, uv, screenCoordinate,
   texture, instancedBufferAttribute, normalWorld, attribute, cross, log, and, or,
-  log2, luminance, sign, atan, dFdx, dFdy,
+  log2, luminance, sign, atan, dFdx, dFdy, screenUV,
 } from 'three/tsl';
 import { G, ICE, GRID, DEG, POSES, RIDGE_MESH, FORE, UNIFORM_TYPES, figDir } from './params.js';
 import { ICE_T, SNOW_T, FROST_T, DEC } from './ice-bake.js';
@@ -1422,6 +1422,19 @@ export function createTslMaterials(values, tex, opts = {}) {
   })().toVar();
   groundMat.positionNode = vec3(meshV.x.sub(org.x), meshV.z, meshV.y.sub(org.y));
   const vXZ = varying(meshV.xy, 'vXZ');
+  // (events1) the squall over the ground, worked out at the mesh's vertices (rings a pixel or so apart far off, centimetres
+  // near), not at every pixel: it is linear in the colour under it (col A + B: B over black, A what is left of white), so
+  // it passes as one vec4. Worked out per pixel inside the ground's own shader it cost about a millisecond on WebGL2
+  const vMurk = TS ? varying(Fn(() => {
+    const Pm = vec3(meshV.x, meshV.z, meshV.y);
+    const toV = Pm.sub(cameraPosition).toVar();
+    const dV = max(length(toV), 1e-3).toVar();
+    const rdV = toV.div(dV).toVar();
+    const b = vec3(0.0).toVar(), w = vec3(1.0).toVar();
+    TS.murk(b, { rd: rdV, dist: dV, expo: U.uExposure, kind: 'ground' });
+    TS.murk(w, { rd: rdV, dist: dV, expo: U.uExposure, kind: 'ground' });
+    return vec4(b, w.x.sub(b.x));
+  })(), 'vMurk') : null;
   groundMat.fragmentNode = Fn(() => {
     const ro = cameraPosition;
     const xz = vXZ.toVar();
@@ -2262,7 +2275,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     if (TRc && PROF.has('trdbg2')) return vec4(trH.relief.mul(-40.0), trH.trodden, length(trH.grad).mul(3.0), 1.0);
     if (TRc && PROF.has('trdbg')) return vec4(trS, trR, trH.relief.mul(-30.0).add(trH.trodden.mul(0.3)), 1.0);
     if (PROF.has('showdiff')) return vec4(select(interior, float(0.0), float(1.0)), select(onHum ?? interior, float(0.6), float(0.0)), kind.div(4.0), 1.0);
-    if (TS) TS.murk(outc, { rd, dist, expo: U.uExposure, kind: 'ground' });
+    if (TS) outc.assign(outc.mul(vMurk.w).add(vMurk.xyz));
     return vec4(finish(outc), 1.0);
   })();
   return groundMat;
@@ -2282,14 +2295,23 @@ export function createTslMaterials(values, tex, opts = {}) {
   // and hides the sky itself deep in the squall, where nothing of it gets through). The sky's own material is untouched:
   // the squall built into it, even behind a branch, moved calm first-person sky pixels on WebGPU (172 levels with the sky
   // skipped in an If/Else, 1 level at two pixels with it worked out and then hazed)
-  const skyVeil = TS ? new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: true, transparent: true }) : null;
-  if (skyVeil) skyVeil.fragmentNode = Fn(() => {
+  // (drawn at half resolution into a target of its own, scene.js; this full-resolution veil only reads it: the squall over
+  // the sky is soft everywhere, and worked out at every sky pixel it cost 0.4 to 0.5 ms on WebGL2)
+  const skyVeilHalf = TS ? new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false }) : null;
+  if (skyVeilHalf) skyVeilHalf.fragmentNode = Fn(() => {
     const rd = normalize(positionWorld.sub(cameraPosition)).toVar();
     const c = vec3(0.0).toVar(), a = float(0.0).toVar();
     TS.murk(c, { rd, dist: float(1e5), expo: U.uExposure, kind: 'sky', alphaOut: a });
-    const aa = max(a, 1e-4);
-    return vec4(finish(c.div(aa)), a);
+    return vec4(c, a);
   })();
+  const makeSkyVeil = (tex) => {
+    const m = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: true, transparent: true });
+    m.fragmentNode = Fn(() => {
+      const v = texture(tex, screenUV).toVar();
+      return vec4(finish(v.xyz.div(max(v.w, 1e-4))), v.w);
+    })();
+    return m;
+  };
 
   // ---------------------------------------------------------------- lights: sparks and bud lights
   // One instanced Sprite. pos: the light (or, for a reflection, the point on the water where it is
@@ -2479,7 +2501,7 @@ export function createTslMaterials(values, tex, opts = {}) {
   })();
 
   return {
-    ground: groundMat, ridge: ridgeMat, sky: skyMat, skyVeil, probe, makeLights, makeStreaks, makeBudMaterial, uniforms: U,
+    ground: groundMat, ridge: ridgeMat, sky: skyMat, skyVeilHalf, makeSkyVeil, probe, makeLights, makeStreaks, makeBudMaterial, uniforms: U,
     // render the haze strip once (after the uniforms are set, before the first frame)
     bakeFog(renderer) {
       const sc = new THREE.Scene();
