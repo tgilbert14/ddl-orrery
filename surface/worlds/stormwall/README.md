@@ -1341,3 +1341,88 @@ Frames, sheets, logs and scripts: `.claude/stormwall/work/calm1/` (`sheets/white
   bisector to a ridge's edge in a cut), seen from the bank ahead of the stand at orbit +200: not touched; the same before.
 - A dashed pale line along some floes' joints (first person, near the rafted edge) is another feature; not touched.
 - Not checked: the hem at the lead's bank; the GPU's heights against the CPU's on the new shapes (no probe in the walk build).
+
+## Lighting changes (light1, 22 Nov 2026)
+
+Sheets, clips, logs and scripts: `.claude/stormwall/work/light1/` (`sheets/change-strips.jpg`, `change-first.jpg`,
+`clip-light-keys.mp4`, `clip-transit.mp4`, `clip-ghost-walk.mp4`; `scripts/strip.mjs`, `walkchange.mjs`, `cfgperf.mjs`,
+`translight.mjs`, `losschange.mjs`, `clipkeys.mjs`, `cliptransit.mjs`, `renderlog.mjs`, `sheets.sh`). "Before" is 5efa266,
+served as `base` from the detached worktree `W/lightbase`.
+
+A change of time is no longer a cross-fade of the canvas: it is the light changing, frame by frame (`light.js`).
+
+### How it works
+
+- **Everything a time's light is made of was already a uniform** in every set of materials (`params.js lookUniforms`: the
+  sun, its glow and the sky's band, the sky's colours, the ambient, the fog, the wall's bearing, distance, lean, shelf,
+  billows and colours, its light deep inside and on the ice, the river's light, the ice's sheen, the water's sky, the
+  exposure). `light.js` blends the looks' own numbers between the times, per group on its own schedule within the change
+  (`LIGHT_T.plan`: the sun's direction, its colour, the sky, the wall, the wall's own light, the ice, the exposure, the
+  lantern), and the scene writes them into the set drawn. Angles blend as angles (the sun sweeps); the wall's distance,
+  its shelf's reach and its billows' sizes by their logarithm; after's top cut as a share (`uFace4.y`).
+- **What a set builds in as constants and carries light** is now a rest-exact uniform (a multiplier 1 or a difference 0
+  at rest, so a held time draws byte for byte as before): the figure's shadow (strength, ambient share and its light's
+  direction, so it lengthens from 38 to 9 degrees as after's sun comes down), its sky occlusion, the lantern's pool
+  fall-off and its streak on bare ice, the trail's relief and shade, near's lit seam (and the veins in the other times),
+  the cloud deck's colour, dark share and lit sides, the break's tint and strength (`uFigK`, `uFigK2`, `uShL`, `uSkyD1..3`).
+- **What stays structural** (the deck's cells and its break, the wall's ends, near's shafts and scud): through a window in
+  the middle of the change the incoming time's sky is drawn live over the outgoing one at a rising weight (`skyOver`, a
+  second sky mesh under the veil, its material built per set). The ground's set swaps at the window's middle, where both
+  sets draw the same ground under the same numbers (what only one set builds is faded to nothing at the swap: after's
+  shadow, near's seam, the sparks through `uSparkCol`). The fog strip and the water's sky are baked again every third
+  frame from the numbers on screen, the other set's bake laid over at its weight in the sky (no clear: `autoClear` off).
+  Nothing is a snapshot of the canvas, so walking during a change ghosts nothing.
+- **The figure** (`figure-light.js setLight`), **the lantern** (`light.js LAMPS`, the engine's `LAMP` read every frame;
+  `pilgrim.js` now reads the glass's brightness live) and **the wind** (`world.js wind`) follow the same blend. **The sound**
+  reads the light's own weights of the three times (`timeW`, `sound.js` prefers it), eased as before.
+- **Keys 1 to 3**: an 11 s change. The wall lags the light: it goes a third of its way late in the change and drifts the
+  rest over a minute after the light has settled (`keyCap`, `keyDrift`), so a key reads as the light changing first and
+  the weather after. A key during a change goes on from wherever the light is; if the sky's window is open it closes
+  toward the nearer set over a second first.
+- **The transit drives its own** by its phase clock (`TSTATE.drive`): the approach far (or after) to near across its 40 s,
+  the clearing near to after across its 20 s, the return after to far over its first 20 s; the wall moves with the light
+  there. The old "wait until the visitor stands" and the long cross-fades are gone; inside no longer changes the time.
+  Keys while it is live: the squall eases out over 1.2 s and the light goes to the time asked for.
+- **Reduced motion**: a 4 s cross-blend of the uniform values themselves, every group together, no sweep (keys and the
+  transit's phases alike).
+- **Engine (inert for the Dust Sea, its 16 stills byte-identical)**: `times.continuous` makes the engine's change instant
+  (no 3 s blend, no queue; a script's `setTime(name, true)` calls `times.jump`); `timeW` in the sound's inputs when the
+  world gives `times.weights`; the lantern's glass reads `LAMP[time].body` live.
+- Each time's set is built and drawn once ahead, 6 s after the start (scripts: `__stormwall.prebuild()`): its first sky
+  window and swap compiled mid-walk cost a 26 ms frame. A device lost mid-change comes back at rest in the time asked for.
+
+### Gates (code 57e378d)
+
+- **Byte-identical at rest**: look test 12/12 and Dust Sea 16/16 against `baseline-669ec0e/run1`; first person 6/6 and third
+  person 18 against `baseline-calm1` (all 9 WebGPU; WebGL2 3 differ only in the ridge band, rows 523 to 630, and those 3
+  are byte-identical to 5efa266 with the ridge laid again and held, `one3.mjs`). (One cold-cache run after a shader edit
+  moved WebGPU's ridge band too; a second run was identical: run the stills twice.)
+- **Calm cost** (`harness/perf.mjs`, 2880 x 1800, lowest of three, interleaved): WebGPU +0.03 to +0.08 ms on all 14 views
+  (far +0.08), the 60 m walk 6.34 / 6.32 (worst 12.4 / 8.1, one frame, none over 16.7); WebGL2 equal on 9 views, +0.1 on 4,
+  -0.1 on 1, the walk 10.09 / 10.49.
+- **During a change** (`walkchange.mjs`: walking from the stand on bearing -120, the key pressed after 1 s, 12 s of synced
+  frames; measured before the wall's lag, which only lengthens the cheap tail): WebGPU mean +0.7 ms, worst 9.2 / 8.7 / 9.6
+  (far to near / near to after / after to far); WebGL2 mean +0.7 to +0.8, worst 10.4 / 10.1 / 10.9; no frame over 16.7
+  (base's cross-fade: a 284 ms frame on WebGPU and 292 on WebGL2 as it compiled the new set). Standing in the window
+  (`cfgperf.mjs`, s 0.5): the second sky about +1.0 ms WebGPU / +1.3 WebGL2 at the wall's heading; the re-bakes every third
+  frame +0.4 / +0.2 (median), every frame +1.3 / +1.7.
+- **No ghosting**: `clip-ghost-walk.mp4`, key 2 while walking, cur beside base: base shows the old frame's staff and
+  hummock over the new; cur none.
+- **Consoles empty**: `?transit=fast` with a hold, WebGPU and WebGL2 in third and first person; keys 1 to 3 during a walk
+  (`harness/keys.mjs`, both backends, with and without reduced motion) and during the transit (1 in the approach's window,
+  3 inside, 2 in the clearing; both backends); the transit walking and under reduced motion; `still.mjs` fails without
+  reduced motion and passes with it on both backends (WebGL2's 4489 pixels the ridge band's landing); a device lost in the
+  middle of a change on both backends comes back and changes again.
+- The clips' sound is the offline render of the logged inputs (`renderlog.mjs`): keys peak -11.3 dBFS, the transit -4.7.
+
+### Wrong or not done (light1)
+
+- Mid-change the frame passes through looks no time has: in far to near the key goes before the sky, so for a few seconds
+  the ice is lit flat (no long shadows, the leads low in contrast) under a still-bright far sky; in near to after the
+  near set's dark wall stands over a warming sky until the window.
+- The deck's cells and the wall's ends still dissolve inside the window (structure, not light): looking back, a cloud
+  pattern fades into another over about five seconds.
+- With the camera turning toward the wall during a far to near key change, near's wider wall ends come in through the
+  window as a flank that seems to sweep; the wall's own distance moves only a third of its way then.
+- A change asked for in a script page before the set is built waits for it (a live page builds them at 6 s).
+- Not checked: a phone; the sound by ear; the transit clip on WebGL2.
