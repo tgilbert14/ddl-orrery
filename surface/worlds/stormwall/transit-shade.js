@@ -19,7 +19,7 @@
 // integral of a point light along the ray). Colours are display values (the time's exposure is divided out), so
 // the squall looks the same whichever time's materials draw it.
 import * as THREE from 'three/webgpu';
-import { If, select, float, vec2, vec3, uniform as uniform0, renderGroup, clamp, smoothstep, max, min, mix, abs, exp, pow, sqrt, atan, dot, length, normalize, cameraPosition } from 'three/tsl';
+import { If, select, float, vec2, vec3, vec4, uniform as uniform0, renderGroup, clamp, smoothstep, max, min, mix, abs, exp, pow, sqrt, atan, dot, length, normalize, cameraPosition } from 'three/tsl';
 import { ICE, DEG, POSES } from './params.js';
 import { SHARED_TOWERS } from './placements.js';
 
@@ -119,8 +119,12 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       col.assign(mix(col, cm, a));
     });
   }
-  function murk(col, { ro = cameraPosition, rd, dist, expo, kind = 'thing', alphaOut = null }) {
+  // (last1) wide: col is a vec4 whose w carries what a white surface's red becomes (the ground's vertices: one pass where
+  // there were two, for col 0 and col 1; the squall is affine in the colour under it); every colour mixed or added into
+  // col is widened with its own red
+  function murk(col, { ro = cameraPosition, rd, dist, expo, kind = 'thing', alphaOut = null, wide = false }) {
     if (kind === 'figure') return murkFig(col, { ro, rd, dist, expo });
+    const X = wide ? (v) => vec4(v, v.x) : (v) => v;
     If(TU.on.greaterThan(0.5), () => {
       const org = TU.org;
       const L = min(dist, 30000.0).toVar();
@@ -289,7 +293,7 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       });
       // (where the sky is not worked out, nothing of it may show: grazing rays at the horizon came out a hair thin)
       if (kind === 'sky') a.assign(max(a, TU.skyGone));
-      col.assign(mix(col, cm, a));
+      col.assign(mix(col, X(cm), a));
       if (alphaOut) alphaOut.assign(a);
       // the curtains: slices of the snow near the eye (not over the figure: there, built into the cloth's shader, they
       // moved two of its calm pixels on WebGL2 at the ledge), each a noise in the wind's frame (drifting along it, leaning
@@ -319,8 +323,8 @@ export function makeTransitShade({ tnoise, lamp = null }) {
             const k = nz.mul(rim.mul(2.6).add(1.0)).add(rim.mul(0.55)).mul(TU.curt.y).mul(dIn).mul(inDome).mul(float(1.0).sub(exp(sig.mul(TU.curt.w).mul(-0.5))));
             const cS = cm.mul(1.35).add(TU.cLow.mul(0.4).div(expo));
             // (thinner: what lies behind the slice shows a little more: the snow beyond it over the surface)
-            const behind = mix(cm, col0, exp(sig.mul(max(dist.sub(tk), 0.0)).negate()));
-            col.assign(select(k.greaterThan(0.0), mix(col, cS, clamp(k, 0.0, 0.7)), mix(col, behind, clamp(k.negate().mul(0.6), 0.0, 0.5))));
+            const behind = mix(X(cm), col0, exp(sig.mul(max(dist.sub(tk), 0.0)).negate()));
+            col.assign(select(k.greaterThan(0.0), mix(col, X(cS), clamp(k, 0.0, 0.7)), mix(col, behind, clamp(k.negate().mul(0.6), 0.0, 0.5))));
           });
         }
       });
@@ -350,7 +354,7 @@ export function makeTransitShade({ tnoise, lamp = null }) {
           const k = nz.mul(0.35).add(0.32).mul(graze).mul(band).mul(meet).mul(TU.dome.w).mul(TU.med.w).toVar();
           // lit from inside by the lantern a little, the squall's own light otherwise
           const cW = cm.mul(1.5).add(TU.cLow.mul(0.4).div(expo));
-          col.assign(mix(col, cW, clamp(k, 0.0, 0.6)));
+          col.assign(mix(col, X(cW), clamp(k, 0.0, 0.6)));
         });
       });
       // the lantern's glow in the snow: the single-scattering integral of a point light along the ray (an atan),
@@ -363,7 +367,7 @@ export function makeTransitShade({ tnoise, lamp = null }) {
         const I = atan(L.sub(tc).div(h), float(1.0)).sub(atan(tc.negate().div(h), float(1.0))).div(h);
         // (events2: a glow about the lantern, not a column: falls off fast away from it)
         const att = exp(sig.mul(max(tc, 0.0)).mul(-0.85)).mul(exp(h.div(-1.6)));
-        col.addAssign(lamp.col.mul(lamp.pos.w).mul(I).mul(att).mul(sig).mul(0.3).mul(TU.med.w));
+        col.addAssign(X(lamp.col.mul(lamp.pos.w).mul(I).mul(att).mul(sig).mul(0.3).mul(TU.med.w)));
       });
     });
   }
@@ -395,6 +399,8 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       const rel = xz.sub(TU.org.xz).toVar();
       const fd = TU.floodD.xy;
       const a = dot(rel, fd).toVar(), b = dot(rel, vec2(fd.y.negate(), fd.x)).toVar();
+      // (last1) the flood's band only while it has strength (in the approach and the front only the runs show)
+      If(TU.flood.z.greaterThan(0.0), () => {
       const wob = tnoise(vec2(b.div(55.0), 2.3)).mul(0.6).add(tnoise(vec2(b.div(17.0), 6.1)).mul(0.25)).toVar();
       const q = a.sub(TU.flood.x).add(wob.mul(TU.flood.y).mul(0.6)).div(TU.flood.y).toVar();
       // (events2: its front brighter and sharper, a long fading tail behind it: it is seen arriving and passing)
@@ -410,11 +416,14 @@ export function makeTransitShade({ tnoise, lamp = null }) {
         const rim = exp(pow(length(dd).sub(R.mul(1.3)).div(R.mul(0.35)), 2.0).negate()).mul(0.5);
         band.assign(band.mul(mix(float(1.0), hole.mul(wake).add(rim), TU.dome.w)));
       });
-      // the runs: pulses of light along the current, travelling away from the wall
+      ox.assign(band);
+      });
+      // the runs: pulses of light along the current, travelling away from the wall (only while they have strength)
+      If(TU.flood.w.greaterThan(0.0), () => {
       const pr = dot(rel, nL).add(TU.floodD.z).toVar();
       const pul = pow(tnoise(vec2(pr.div(38.0), b.div(70.0).add(9.0))).mul(0.5).add(0.5), 3.0);
-      const runs = pul.mul(rv.add(0.2)).mul(TU.flood.w);
-      ox.assign(band.add(runs));
+      ox.addAssign(pul.mul(rv.add(0.2)).mul(TU.flood.w));
+      });
       // the answer: under the staff, then a ring running out (only the fractures show it: the caller's structure)
       If(TU.answer.w.greaterThan(0.0), () => {
         const r = length(xz.sub(TU.answer.xy)).toVar();

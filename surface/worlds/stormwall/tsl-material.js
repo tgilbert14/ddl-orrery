@@ -1430,10 +1430,10 @@ export function createTslMaterials(values, tex, opts = {}) {
     const toV = Pm.sub(cameraPosition).toVar();
     const dV = max(length(toV), 1e-3).toVar();
     const rdV = toV.div(dV).toVar();
-    const b = vec3(0.0).toVar(), w = vec3(1.0).toVar();
-    TS.murk(b, { rd: rdV, dist: dV, expo: U.uExposure, kind: 'ground' });
-    TS.murk(w, { rd: rdV, dist: dV, expo: U.uExposure, kind: 'ground' });
-    return vec4(b, w.x.sub(b.x));
+    // (last1: one pass, not two: xyz over black, w what white's red becomes)
+    const bw = vec4(0.0, 0.0, 0.0, 1.0).toVar();
+    TS.murk(bw, { rd: rdV, dist: dV, expo: U.uExposure, kind: 'ground', wide: true });
+    return vec4(bw.xyz, bw.w.sub(bw.x));
   })(), 'vMurk') : null;
   groundMat.fragmentNode = Fn(() => {
     const ro = cameraPosition;
