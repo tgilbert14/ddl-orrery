@@ -1067,3 +1067,55 @@ Seen in my own stills at 100 % (WebGPU and WebGL2 alike):
 - Not checked: a phone; the transit at 1x in first person beyond the clip's 32 s; the first transit's compile on WebGL2
   in a live (not scripted) page (its set is compiled in the background 2.5 s after the start; if a transit started before
   that, its first frame would compile it); sound (none yet).
+
+## The events, second pass (events2, 22 Nov 2026)
+
+Rebased onto the sound pass (bf662ad). Sheets, clips and logs: `.claude/stormwall/work/events2/` (`sheets/transit-before-after.jpg`,
+`flash-towers.jpg`, `transit-phases.jpg`, `transit-reduced.jpg`, `clip-transit.mp4` with sound, `clip-transit-first.mp4` with sound).
+"Before" is bf662ad, served as `base`.
+
+- **Sound**: `sound()` now gives the sound module's names: `squall` (the squall's density where the visitor stands), `squallWind`,
+  `flash` with `flashYaw` (its bearing) and `flashDist` (1.8 to 6.8 km inside, 4 to 9 km in the front; the boom arrives
+  `flashDist / 343` s later), `under` with `underYaw` (the way the flood goes), `dome`. A 4x transit with the sound on, 640 x 400,
+  both backends: console empty, every input reaches its peak (`work/events2/logs/soundlive.jsonl`). The clips' sound is an
+  offline render (sound1's renderer) fed the page's own sound inputs logged frame by frame while the clip was recorded
+  (`?soundlog=1`), muxed in; not a recording of the page's audio.
+- **The towers in the sheet light**: each placed tower's shade is a structure: a wide base, three stepped shoulders different
+  on each side, jagged sides, a slight lean, a broken top, firm edges; 9x its height (at most 50 degrees) and 4.5x its width at
+  the foot (at most 3.5 degrees), so the 820 m one is cut off by the top of the frame from the stand; nearer ones darker; its foot
+  fades into a lit band of low snow along the horizon. Only the towers the face has taken. None over the figure.
+- **The front's face**: a dark billowed body (two broad octaves, larger lobes near) over a pale boiling roll of blown snow at its
+  foot, 26 m high +-24, uneven along the front; no streak texture. The ice dims from when the face leaves the shelf (3.6 km), so its
+  lit foot stands against dark ice for the whole approach; the camera's turn toward it aims at bearing -30, where the 820 m and
+  4.2 km towers are taken.
+- **The light under the ice**: veins along the joints between floes and a net of fractures (a noise's zero lines, at least a few
+  pixels or 0.3 m wide), a glow through thin ice, dark under snow, strongest within 45 m of the walker; the flood's front bright and
+  sharp, its tail long. Worked out only where it is, the net only within 90 m.
+- **The clearing**: the trailing edge narrower (90 m) and torn into rags along its length (+-70 m); the warm light a narrow low gap
+  at the sun's bearing, overhead dark grey.
+- **The dome**: the curtains stream thicker just outside its edge (wrapping round it); the lantern's pool brighter inside it.
+- **The lantern's glow**: falls off fast away from the lantern (no column).
+- **The changes of time not under the squall** (the approach from far or after, the return to far) wait until the visitor stands,
+  at most 12 s into the approach or 20 s into the return, and fade over 4 s and 6 s. The return is now 28 s.
+
+### Gates (events2, code 5749fb1; sheets and clips of 29c0bc8 with the light under the ice's two later cost commits)
+
+- Byte-identical: look test 12/12, Dust Sea 16/16, first person 6/6; third person WebGPU 9/9 against bf662ad; WebGL2's 7 that differ
+  (the ridge band) byte-identical with the ridge mesh laid again and held (`logs/tp-gl-ridgeheld.txt`).
+- After a full transit: first person identical on both backends; third person 73 / 79 pixels of the figure's own outline.
+- Console sweep, six configurations: empty. Keys 3/2/1, V, F, Space, device loss: as events1, both backends and reduced. `still.mjs`
+  fails without reduced motion and passes with it, calm and inside, both backends. Camera at the edge and the hem: as `base`; inside,
+  never over water.
+- Cost, 2880 x 1800 (`logs/perf-*`): calm WebGPU within 0.02 ms on all 14 views; **calm WebGL2 +0.1 to +0.2 ms on 9 of 14 views and
+  the walk +1.0 ms mean (10.9 against 9.9), reproduced on a second run: not met, cause not found** (events1 met it before the rebase).
+  Inside the event: WebGPU peak 7.97 (clearing), walking worst 8.8; **WebGL2 peak 10.5 (clearing, toward the light), approach 10.1,
+  front 9.8: over 9.0, not met**; walking worst 15.9.
+
+### Wrong or not done (events2)
+
+- WebGL2 cost above. The light under the ice, in the clip, flares to white shapes on bare-ice patches as the flood passes.
+- The clearing still has a warm band across most of the frame's width, if no longer the whole frame.
+- The towers' shades are firm shapes now; from the stand facing one squarely it rises from the lantern's height (the horizon) behind
+  the figure.
+- The dome is clearer than events1's from the follow camera, still not a strong pocket.
+- Not checked: a phone; the sound by ear.
