@@ -2119,7 +2119,11 @@ export function createTslMaterials(values, tex, opts = {}) {
       // a lead mirrors its banks: along the reflected ray, the bank it heads for (this side's rim, or
       // the far one across the lead) stands a few tens of centimetres up; below that angle the water
       // shows the bank's snow and ice instead of the sky
-      If(isK(1.0).greaterThan(0.5), () => {
+      // (edge pass, walk only) not where the water lies wholly outside the lead's own width (a melt pool or open
+      // water joined to it: there g.z, metres into the lead from its rim, is 0, so rays toward that rim met a bank
+      // at distance 0 and rays away from it one across the lead, and the bank's share jumped along the ray that
+      // runs with the lead: a hard vertical seam in the water)
+      If(WALK ? and(isK(1.0).greaterThan(0.5), g.z.greaterThan(0.0)) : isK(1.0).greaterThan(0.5), () => {
         const c = dot(normalize(R.xz), nC).mul(sign(d)).toVar();
         const across = select(c.greaterThan(0.0), g.z, g.z.add(u.mul(2.0)));
         const D = across.div(max(abs(c), 0.05)).toVar();
