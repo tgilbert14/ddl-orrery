@@ -23,7 +23,7 @@ import { createFigureLight } from './figure-light.js';
 import { placeLook } from './placements.js';
 import { growthGeometry } from './growths.js';
 import { ground, SEA_BANK } from './height.js';
-import { makeTransitShade, TSTATE } from './transit-shade.js';
+import { makeTransitShade, TSTATE, TU } from './transit-shade.js';
 
 // (?prof=a,b: shading terms switched off for timing, scripts only: nodeck, norefl, nowall1, nowater, nounder, nofore, noopen, interior, nofar, reflexact, skymap, showdiff, noscud, nolost)
 const PROF = new Set((typeof location !== 'undefined' ? new URLSearchParams(location.search).get('prof') || '' : '').split(','));
@@ -152,6 +152,9 @@ export async function makeGraphics(opts = {}) {
     for (const B of ring.bands) {
       B.meshes = B.geoms.map((g) => { const m = new THREE.Mesh(g, lookOf(active).mats.ground); m.frustumCulled = false; scene.add(m); meshes.push(m); return m; });
     }
+    // (events1) the squall's veil over the sky (tsl-material.js skyVeil): drawn just inside the sky, only while it is
+    const veil = lookOf(active).mats.skyVeil ? new THREE.Mesh(sky.geometry, lookOf(active).mats.skyVeil) : null;
+    if (veil) { veil.scale.setScalar(0.995); veil.renderOrder = 2; veil.frustumCulled = false; veil.visible = false; scene.add(veil); }
     const ridge = new THREE.Mesh(new THREE.BufferGeometry(), lookOf(active).mats.ridge);
     ridge.frustumCulled = false; ridge.renderOrder = -1; ridge.visible = false;
     scene.add(ridge);
@@ -259,6 +262,7 @@ export async function makeGraphics(opts = {}) {
       for (const m of meshes) m.material = L.mats.ground;
       ridge.material = L.mats.ridge;
       sky.material = L.mats.sky;
+      if (veil) veil.material = L.mats.skyVeil;
       for (const o of Object.values(looks)) if (o.extras) o.extras.visible = o === L;
       if (towers.mesh) towers.mesh.material = L.towerMat;
       active = name;
@@ -281,6 +285,7 @@ export async function makeGraphics(opts = {}) {
       const tmp = new THREE.Scene();
       tmp.add(new THREE.Mesh(ring.bands[1].geoms[0], L.mats.ground), new THREE.Mesh(ring.bands[1].geoms[0], L.mats.ridge), new THREE.Mesh(sky.geometry, L.mats.sky));
       const g2 = grp.clone(); g2.visible = true; tmp.add(g2);
+      if (L.mats.skyVeil) tmp.add(new THREE.Mesh(sky.geometry, L.mats.skyVeil));
       if (towers.mesh) tmp.add(new THREE.Mesh(towers.mesh.geometry, L.towerMat));
       // (on WebGL2 compileAsync did not settle here: at most 1.5 s, then the first draw compiles what is left)
       try { await Promise.race([renderer.compileAsync(tmp, camera), new Promise((res) => setTimeout(res, 1500))]); } catch { /* compiled on first use instead */ }
@@ -384,6 +389,8 @@ export async function makeGraphics(opts = {}) {
         setAll('uGridOrigin', origin);
         for (const m of meshes) m.position.set(origin[0], 0, origin[1]);
       }
+      // (events1) the veil follows the sky; deep in the squall the sky itself is not drawn
+      if (veil) { veil.position.copy(sky.position); veil.visible = TU.on.value > 0.5; sky.visible = !SW.has('nosky') && !(TU.skyGone.value > 0.5); }
       const L = looks[active];
       L.mats.set('uPxA', (2 * Math.tan((cam.fov * DEG) / 2)) / Math.max(1, renderer.domElement.height));
       cull();

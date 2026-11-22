@@ -93,7 +93,8 @@ export function makeTransitShade({ tnoise, lamp = null }) {
 
   // The squall over col (a vec3 var, changed in place) for a view ray from ro along unit rd ending at dist.
   // o.expo: the time's exposure node; o.kind: 'ground' | 'sky' | 'thing' | 'figure' | 'glass'
-  function murk(col, { ro = cameraPosition, rd, dist, expo, kind = 'thing' }) {
+  // o.alphaOut (a float var): the squall's own opacity is written there (the sky's veil: col starts black)
+  function murk(col, { ro = cameraPosition, rd, dist, expo, kind = 'thing', alphaOut = null }) {
     If(TU.on.greaterThan(0.5), () => {
       const org = TU.org;
       const L = min(dist, 30000.0).toVar();
@@ -206,9 +207,11 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       // (where the sky is not worked out, nothing of it may show: grazing rays at the horizon came out a hair thin)
       if (kind === 'sky') a.assign(max(a, TU.skyGone));
       col.assign(mix(col, cm, a));
-      // the curtains: slices of the snow near the eye, each a noise in the wind's frame (drifting along it, leaning
+      if (alphaOut) alphaOut.assign(a);
+      // the curtains: slices of the snow near the eye (not over the figure: there, built into the cloth's shader, they
+      // moved two of its calm pixels on WebGL2 at the ledge), each a noise in the wind's frame (drifting along it, leaning
       // with height), more snow or less than the mean; deflected round the hold's dome and absent inside it
-      if (kind !== 'glass') If(TU.curt.y.greaterThan(0.0), () => {
+      if (kind !== 'glass' && kind !== 'figure') If(TU.curt.y.greaterThan(0.0), () => {
         const dIn = clamp(u0.sub(F).div(El), 0.0, 1.0).mul(clamp(Tr.sub(v0).div(Et), 0.0, 1.0)).mul(TU.med.w).toVar();
         for (let i = SLICES.length - 1; i >= 0; i--) {
           const tk = TU.curt.w.mul(SLICES[i]).toVar();

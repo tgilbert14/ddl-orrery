@@ -2276,12 +2276,19 @@ export function createTslMaterials(values, tex, opts = {}) {
   skyMat.fragmentNode = Fn(() => {
     const rd = normalize(positionWorld.sub(cameraPosition)).toVar();
     if (WS && PROF.has('skymap')) return vec4(finish(reflMapped(rd)), 1.0);
-    if (!TS) return vec4(finish(skyColor(rd, 2)), 1.0);
-    // (events1) the squall over the sky. (Skipping the sky's own function deep in the squall, in an If/Else, moved
-    // calm first-person pixels on WebGPU by up to 172 levels: the calm sky must be built exactly as it was)
-    const c = skyColor(rd, 2).toVar();
-    TS.murk(c, { rd, dist: float(1e5), expo: U.uExposure, kind: 'sky' });
-    return vec4(finish(c), 1.0);
+    return vec4(finish(skyColor(rd, 2)), 1.0);
+  })();
+  // (events1) the squall over the sky: a veil of its own, drawn over the sky only while the squall is (scene.js shows it,
+  // and hides the sky itself deep in the squall, where nothing of it gets through). The sky's own material is untouched:
+  // the squall built into it, even behind a branch, moved calm first-person sky pixels on WebGPU (172 levels with the sky
+  // skipped in an If/Else, 1 level at two pixels with it worked out and then hazed)
+  const skyVeil = TS ? new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: true, transparent: true }) : null;
+  if (skyVeil) skyVeil.fragmentNode = Fn(() => {
+    const rd = normalize(positionWorld.sub(cameraPosition)).toVar();
+    const c = vec3(0.0).toVar(), a = float(0.0).toVar();
+    TS.murk(c, { rd, dist: float(1e5), expo: U.uExposure, kind: 'sky', alphaOut: a });
+    const aa = max(a, 1e-4);
+    return vec4(finish(c.div(aa)), a);
   })();
 
   // ---------------------------------------------------------------- lights: sparks and bud lights
@@ -2472,7 +2479,7 @@ export function createTslMaterials(values, tex, opts = {}) {
   })();
 
   return {
-    ground: groundMat, ridge: ridgeMat, sky: skyMat, probe, makeLights, makeStreaks, makeBudMaterial, uniforms: U,
+    ground: groundMat, ridge: ridgeMat, sky: skyMat, skyVeil, probe, makeLights, makeStreaks, makeBudMaterial, uniforms: U,
     // render the haze strip once (after the uniforms are set, before the first frame)
     bakeFog(renderer) {
       const sc = new THREE.Scene();
