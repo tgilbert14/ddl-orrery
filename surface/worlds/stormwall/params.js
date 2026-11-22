@@ -336,7 +336,11 @@ export const UNIFORM_TYPES = {
 // Flatten a look and a ground variant into the uniform values the materials receive.
 // stand: [x, z] where the river passes (beside the visitor's feet).
 export function lookUniforms(lookName, groundName, headingDeg, stand) {
-  const L = LOOKS[lookName], GR = GROUNDS[groundName], W = L.wall;
+  return lookUniformsOf(LOOKS[lookName], groundName, headingDeg, stand);
+}
+// (light1) the same from a look's numbers (light.js passes a look blended between the times)
+export function lookUniformsOf(L, groundName, headingDeg, stand) {
+  const GR = GROUNDS[groundName], W = L.wall;
   const S3 = { scallop: 1, pouch: 0.3, hang: 0.4, torn: 1, scud: 1, dissolve: 0.5, ...W.shelf3 };
   const F3 = { small: 1, striate: 1, topCut: 0, fadeY: 1e9, rim: 1, stretchY: 0.8, lightUp: 0, ...W.face3 };
   const wAz = (headingDeg + W.relAz) * DEG;

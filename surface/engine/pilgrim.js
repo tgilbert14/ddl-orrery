@@ -655,7 +655,7 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     // dust between it and the eye (the glow in the dust itself is storm.js's)
     const lb = wind.storm ? wind.storm.lamp : 0;
     uLamp.value.set(st.lamp.x, st.lamp.y, st.lamp.z, (st.pool ?? 1.6) * (1 + st.flick) * (st.visible ? 1 : 0) * (lb > 0 ? 1 + lb : 1));
-    uBody.value = (LAMP_BODY[curTime] ?? 1) * (1 + st.flick * 0.6) * (lb > 0 ? 1 + 0.5 * lb : 1);
+    uBody.value = (LAMP[curTime]?.body ?? LAMP_BODY[curTime] ?? 1) * (1 + st.flick * 0.6) * (lb > 0 ? 1 + 0.5 * lb : 1);
     uGlowT.value = wind.storm ? wind.storm.lampT : 1;
 
     // ---- the dunes' shadow at the figure's base and head (smoothed a little: the march is exact)

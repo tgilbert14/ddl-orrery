@@ -46,12 +46,13 @@ export function createFigureLight() {
   // (fig2) the cloth's own light per time: amb, sheen, key, rim / lamp, lampRim, rime, eyes
   const uC1 = v4(), uC2 = v4(), uHaze = uniform(0.0);
   // the time on screen: its look's uniform values (params.js lookUniforms) and its name
-  function setTime(v, name) {
+  function setTime(v, name) { setLight(v, (FIGURE[name] || FIGURE.near).cloth); }
+  // (light1) any light: the look's uniform values and the cloth's numbers (light.js blends both through a change)
+  function setLight(v, C) {
     U.uSun1Dir.value.set(...v.uKeyDir); U.uSun1Col.value.set(...v.uKeyCol);
     U.uSun2Dir.value.set(...v.uWallLDir); U.uSun2Col.value.set(...v.uWallGlow);
     U.uAmbSky.value.set(...v.uAmbSky); U.uAmbGround.value.set(...v.uAmbGround); U.uHorizon.value.set(...v.uHorizon);
     U.uExposure.value = v.uExposure;
-    const C = (FIGURE[name] || FIGURE.near).cloth;
     uC1.value.set(C.amb, C.sheen, C.key, C.rim); uC2.value.set(C.lamp, C.lampRim, C.rime, C.eyes); uHaze.value = C.haze;
   }
   // the world's tone map (tsl-material.js agxLite, tone, srgbEncode; without its dither)
@@ -129,5 +130,5 @@ export function createFigureLight() {
     },
   };
   // (events4) haze: the cloth's haze per metre, which the transit drives (with uHorizon, its colour) while the squall is
-  return { U, setTime, finish, light, haze: uHaze };
+  return { U, setTime, setLight, finish, light, haze: uHaze };
 }

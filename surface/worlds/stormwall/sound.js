@@ -12,7 +12,8 @@
 //   is then a silent no-op). Never rejects.
 //   update(state) once per frame. The engine's values: dt, windDirRel (where the wind comes from, relative to
 //   facing), exposure, walkerSpeed, sliding, listenerYaw (the camera's heading), x, z (the walker), timeName,
-//   timeTo and timeF (a change of time: where to, and how far the blend is), view ('third' | 'first').
+//   timeTo and timeF (a change of time: where to, and how far the blend is), (light1) timeW (the light's own weights of
+//   the three times, preferred), view ('third' | 'first').
 //   The events' values (transit.js's sound() hook; all optional, all 0 at rest; see the README "Sound"):
 //     squall       0..1  the squall's density at the listener (blown ice, the roar, the world closing in)
 //     squallWind   0..1  the squall's own wind (on top of the time's)
@@ -959,7 +960,9 @@ export function createSound(opts = {}) {
     if (state.timeName && MIX.time[state.timeName]) {
       const wIn = { far: 0, near: 0, after: 0 };
       const f = fin(state.timeF) ? clamp(state.timeF) : 0;
-      if (state.timeTo && MIX.time[state.timeTo] && state.timeTo !== state.timeName) { wIn[state.timeName] += 1 - f; wIn[state.timeTo] += f; }
+      // (light1) the light's own weights of the three times, where the world gives them (a change of light is the world's)
+      if (state.timeW && TIMES.every((t) => fin(state.timeW[t]))) for (const t of TIMES) wIn[t] = clamp(state.timeW[t]);
+      else if (state.timeTo && MIX.time[state.timeTo] && state.timeTo !== state.timeName) { wIn[state.timeName] += 1 - f; wIn[state.timeTo] += f; }
       else wIn[state.timeName] = 1;
       st.wIn = wIn;
     }

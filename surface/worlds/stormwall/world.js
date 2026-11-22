@@ -18,6 +18,7 @@
 
 import * as P from './params.js';
 import { ground, surface as iceOrWater, HUMMOCK_ON, SEA_BANK, RAFT_WALK, openness, vnoise } from './height.js';
+import { LIGHT, LAMPS } from './light.js';
 // (walk 2) the walk's ground carries the hummock of old pressure ice (params.js G.hummock), not the look
 // test's ledge: set before anything samples the ground
 HUMMOCK_ON.on = true;
@@ -76,13 +77,15 @@ export const follow = { boom: 21, wide: 24, close: 16, elev: 0.14, elevMax: 0.55
 // looks back at a floe's bank from the sea (the ground is shaded for the ice side only)
 export const water = wet;
 // the lantern per time (engine figure.js LAMP)
-export const lamp = Object.fromEntries(Object.entries(P.FIGURE).map(([k, v]) => [k, v.lamp]));
+// (light1: light.js's own objects, blended through a change of light)
+export const lamp = LAMPS;
 // the wind on the cloak and the lantern, per time: toward ICE.windDeg, as strong as the time's
 // FIGURE.wind (near the strongest), the engine's gusts scaled by its share. The strength is steady: the
 // gusts reach the cloth and the lantern only through the gust value, which the figure ignores under
 // reduced motion (a strength that rose and fell with them moved the cloak there)
 export function wind(timeName, w) {
-  const F = (P.FIGURE[timeName] || P.FIGURE.near).wind;
+  // (light1) through a change of light, the blended wind (light.js); at rest the time's own
+  const F = LIGHT.cur?.wind || (P.FIGURE[timeName] || P.FIGURE.near).wind;
   const gust = 0.5 + (w.gust - 0.5) * F.gust;
   return { ...w, dir: WIND, strength: Math.min(1.1, F.strength), gust };
 }

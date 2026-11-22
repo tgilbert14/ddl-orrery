@@ -388,8 +388,12 @@ export async function start(world) {
     if (timeFade) { pendingTime = name; return; }
     if (name === timeNow.name) return;
     const to = timeValues(name);
-    if (instant) {
-      timeNow = to; setAllTime(ws.ground);
+    // (a world whose times change continuously runs the change itself: for the engine it is instant; a script's
+    // instant change is passed on as one)
+    if (instant || world.times.continuous) {
+      timeNow = to;
+      if (instant) world.times.jump?.(name);
+      setAllTime(ws.ground);
       G.shadows.cancelJobs(); G.shadows.reset([ws.x, ws.z], timeNow.shadow);
       return;
     }
@@ -674,6 +678,8 @@ export async function start(world) {
       const tfS = timeFade && timeFade.phase === 'fading' ? Math.min(1, timeFade.t / TIME_FADE) : 0;
       const si = { windSpeed: wnd.windSpeed, windDirRel: wnd.windDirRel, exposure: ws.exposure, walkerSpeed: ws.speed, sliding: ws.sliding, listenerYaw: Math.atan2(-ce[10], -ce[8]),
         x: ws.x, z: ws.z, timeName: timeNow.name, timeTo: timeFade ? timeFade.to.name : null, timeF: tfS * tfS * (3 - 2 * tfS), view: viewMode,
+        // (a world whose times change continuously gives the light's own weights of its times)
+        ...(world.times.weights ? { timeW: world.times.weights() } : {}),
         ...(director ? director.sound() : {}) };
       if (soundLog) API.lastSoundIn = si;   // ?soundlog=1: a script renders the same sound offline
       sound?.update({ dt, ...si });

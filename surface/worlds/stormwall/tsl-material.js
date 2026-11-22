@@ -188,6 +188,16 @@ export function createTslMaterials(values, tex, opts = {}) {
   const uProbeS = uniform(1.0);   // (round six) the probe pattern's scale: 1 the wide pattern, small to sample one ridge closely
   const uStripR = uniform(new THREE.Vector2(0, 0));   // (round seven) the radii the ridge mesh covers (none: 0, 0)
   const uStripO = uniform(new THREE.Vector2());       // (walk) the ridge mesh's own origin
+  // (light1) a change of light between the times (light.js): the few values a time builds in as constants, made to
+  // move with the light. Each is rest-exact: a multiplier 1 or a difference 0 at rest (x * 1 and x + 0 are x
+  // exactly), so a held time draws as it did. uFigK: the figure's shadow (its strength, the share of the sky it takes),
+  // its sky occlusion, the lantern's streak on bare ice; uFigK2: the lantern's pool's fall-off (on its exponent), the
+  // trail's relief and its shade toward the key, near's lit seam (and the other times' veins under the ice); uShL:
+  // the shadow's light direction (a difference); uSkyD1..3: the sky's cloud deck (its colour and dark share, its lit
+  // sides and the break's strength, the break's tint: differences)
+  U.uFigK = uniform(new THREE.Vector4(1, 1, 1, 1)); U.uFigK2 = uniform(new THREE.Vector4(1, 1, 1, 1));
+  U.uShL = uniform(new THREE.Vector3(0, 0, 0));
+  U.uSkyD1 = uniform(new THREE.Vector4(0, 0, 0, 0)); U.uSkyD2 = uniform(new THREE.Vector4(0, 0, 0, 0)); U.uSkyD3 = uniform(new THREE.Vector4(0, 0, 0, 0));
   const domes = bakeDomes();
   const ntex = bakeNoise(TN.N), ntexH = bakeNoise(TNH.N);
   // (texel centres sit at lattice points and half-cells, so offset by half a texel)
@@ -1150,7 +1160,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     }
     // (after) the face has a top: billowed, it gives way to the open sky
     If(U.uFace2.z.greaterThan(0.0), () => {
-      a.mulAssign(float(1.0).sub(smoothstep(U.uWallTop.x, U.uWallTop.y, Yw.sub(B.x.sub(0.55).add(turb.mul(0.45)).mul(U.uFace2.z))).mul(mF)));
+      a.mulAssign(float(1.0).sub(smoothstep(U.uWallTop.x, U.uWallTop.y, Yw.sub(B.x.sub(0.55).add(turb.mul(0.45)).mul(U.uFace2.z))).mul(mF).mul(float(1.0).sub(U.uFace4.y))));
     });
     return vec4(out, a);
   };
@@ -1226,8 +1236,8 @@ export function createTslMaterials(values, tex, opts = {}) {
       const toward = pow(max(dot(hz, Lh), 0.0), 2.0).mul(0.7).add(0.3);
       const side = clamp(dot(sl, Lh).mul(K.relief).add(0.5), 0.0, 1.5);
       const thick = smoothstep(K.thr, K.thr + 0.6, nv);
-      const col = vec3(...K.col).mul(mix(float(1.0), float(K.dark), thick)).mul(nn.sub(0.45).mul(0.5).add(1.0))
-        .add(vec3(K.lit[0], K.lit[1], K.lit[2]).mul(side).mul(toward).mul(float(1.0).sub(thick.mul(0.6)))).toVar();
+      const col = vec3(...K.col).add(U.uSkyD1.xyz).mul(mix(float(1.0), float(K.dark).add(U.uSkyD1.w), thick)).mul(nn.sub(0.45).mul(0.5).add(1.0))
+        .add(vec3(K.lit[0], K.lit[1], K.lit[2]).add(U.uSkyD2.xyz).mul(side).mul(toward).mul(float(1.0).sub(thick.mul(0.6)))).toVar();
       // (with distance it sinks into the horizon's own colour)
       col.assign(mix(col, sky, float(1.0).sub(exp(dist.mul(-K.fade)))));
       out.assign(vec4(col, cov.mul(m)));
@@ -1241,8 +1251,8 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (low in the break the sky beyond the deck shows: paler, colder)
     const V = WS.brk.vary;
     const sky = (V
-      ? mix(sky0, vec3(...WS.brk.tint).mul(br.prof.mul(V.bright[1] - V.bright[0]).add(V.bright[0])), br.h.mul(float(1.0).sub(smoothstep(0.0, br.topK.mul(WS.brk.top[1] * DEG), br.el))).mul(WS.brk.k))
-      : mix(sky0, vec3(...WS.brk.tint), br.h.mul(float(1.0).sub(smoothstep(0.0, WS.brk.top[1] * DEG, br.el))).mul(WS.brk.k))).toVar();
+      ? mix(sky0, vec3(...WS.brk.tint).add(U.uSkyD3.xyz).mul(br.prof.mul(V.bright[1] - V.bright[0]).add(V.bright[0])), br.h.mul(float(1.0).sub(smoothstep(0.0, br.topK.mul(WS.brk.top[1] * DEG), br.el))).mul(float(WS.brk.k).add(U.uSkyD2.w)))
+      : mix(sky0, vec3(...WS.brk.tint).add(U.uSkyD3.xyz), br.h.mul(float(1.0).sub(smoothstep(0.0, WS.brk.top[1] * DEG, br.el))).mul(float(WS.brk.k).add(U.uSkyD2.w)))).toVar();
     const dk = deckOf(rd, sky, detail, br);
     const skyD = mix(sky, dk.xyz, dk.w).toVar();
     // (walk 3, near; walk 4 rebuilt) below the deck behind the visitor the sky is not one smooth gradient: the
@@ -1259,7 +1269,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       // (the light low on the horizon: brighter in stretches, where it leaks under the deck)
       const glow = tnoise(vec2(a.mul(2.6), 3.3)).mul(0.6).add(tnoise(vec2(a.mul(7.9), 8.8)).mul(0.35));
       const gl = smoothstep(-0.25, 0.75, glow).mul(float(1.0).sub(smoothstep(0.2, V.glow[1], elD))).mul(hB).toVar();
-      skyD.assign(mix(skyD, vec3(...WS.brk.tint).mul(V.glow[0]), gl.mul(0.6)));
+      skyD.assign(mix(skyD, vec3(...WS.brk.tint).add(U.uSkyD3.xyz).mul(V.glow[0]), gl.mul(0.6)));
       // (the shafts: a coordinate along the horizon that leans with height and wanders, so they lean and bend)
       const s = a.add(elD.mul(V.lean * DEG)).add(tnoise(vec2(elD.mul(0.12), a.mul(3.0).add(4.0))).mul(0.02)).toVar();
       const sw = tnoise(vec2(s.mul(7.0), 4.4)).mul(0.6).add(tnoise(vec2(s.mul(17.0), 1.7)).mul(0.4));
@@ -1271,12 +1281,12 @@ export function createTslMaterials(values, tex, opts = {}) {
       const tex = tnoise(vec2(s.mul(55.0), elD.mul(0.09).add(2.0))).mul(0.25).add(tnoise(vec2(s.mul(17.0), elD.mul(0.3).add(6.0))).mul(0.25)).add(0.75);
       const shaft = shf.mul(vert).mul(tex).mul(hB).toVar();
       // (it grows out of the deck: its grey goes over into the deck's own colour as it rises, paler below)
-      const shC = mix(vec3(...V.shaftCol), vec3(...WS.deck.col).mul(1.4), smoothstep(2.0, V.band[0] * 0.85, elD));
+      const shC = mix(vec3(...V.shaftCol), vec3(...WS.deck.col).add(U.uSkyD1.xyz).mul(1.4), smoothstep(2.0, V.band[0] * 0.85, elD));
       skyD.assign(mix(skyD, shC, shaft.mul(V.shaft[0])));
       // (the scud: ragged fragments under the deck's base, a band whose lower edge is torn)
       const nS = tnoise(vec2(a.mul(16.0).add(elD.mul(0.03)), elD.mul(0.55))).mul(0.6).add(tnoise(vec2(a.mul(41.0), elD.mul(1.6).add(3.0))).mul(0.35));
       const scud = smoothstep(0.05, 0.75, nS.add(elD.sub(V.scudAt).mul(0.07))).mul(smoothstep(V.scudAt - 3.5, V.scudAt, elD)).mul(float(1.0).sub(smoothstep(V.band[0] * 0.8, V.band[1], elD))).mul(hB).toVar();
-      skyD.assign(mix(skyD, vec3(...WS.deck.col).mul(1.1), scud.mul(V.scud)));
+      skyD.assign(mix(skyD, vec3(...WS.deck.col).add(U.uSkyD1.xyz).mul(1.1), scud.mul(V.scud)));
     });
     // (the wall's function only where it can be seen: not where the ray never meets its face, nor past
     // the end of its fade allowing for the most its outline can reach, unless it goes on overhead)
@@ -1332,6 +1342,8 @@ export function createTslMaterials(values, tex, opts = {}) {
   // view and away from the standing point; there (all the look ever showed) it runs the sky's own
   // function as before
   const REFL = [2048, 512];
+  const uBakeA = uniform(1.0);
+  let bakeOverM = null;
   const reflRT = WS ? new THREE.RenderTarget(REFL[0], REFL[1], { type: THREE.HalfFloatType, depthBuffer: false }) : null;
   let reflBake = null;
   if (WS) {
@@ -1794,6 +1806,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     if (GLOWLOOK) {
       const wE = clamp(fwidth(eS), 0.003, 0.3).mul(0.8);
       inS.mulAssign(float(1.0).sub(smoothstep(halfS.sub(wE), halfS.add(wE), eS)).mul(smoothstep(0.006, 0.04, halfS)));
+      inS.mulAssign(U.uFigK2.w);
     }
     const inSC = inS;
     snowM.mulAssign(float(1.0).sub(inSC.mul(0.97)));
@@ -1836,7 +1849,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     const grad = grad0.add(gD).add(gR.mul(bareW.mul(0.65).add(0.35))).toVar();
     // (trace1) the trail's own slope, in the snow
     // (trace3: and more where the snow lies thick (drift, lee tails) than on thin cover near bare ice)
-    if (TRc) If(trH.live, () => { grad.addAssign(trH.grad.mul(trS.mul(trR).mul(TRc.relief).mul(smoothstep(0.3, 0.75, snowA)))); });
+    if (TRc) If(trH.live, () => { grad.addAssign(trH.grad.mul(trS.mul(trR).mul(TRc.relief).mul(U.uFigK2.y).mul(smoothstep(0.3, 0.75, snowA)))); });
     // (round nine: the lip's low face is mostly drifted over: a fifth of its tilt, so it takes the sky as snow does)
     const n = normalize(vec3(grad.x.negate(), 1.0, grad.y.negate()).mul(vec3(float(1.0).sub(foreK.mul(0.8)), 1.0, float(1.0).sub(foreK.mul(0.8))))).toVar();
     const ndv = max(dot(n, V), 0.04).toVar();
@@ -1923,7 +1936,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       // key's share of the light here taken off. (Folded into the albedo: taken off the lit colour below, the branch
       // alone moved three calm pixels by a level, the compiler's doing)
       if (TRc.shade > 0) If(trS.greaterThan(0.0).and(trH.relief.lessThan(-0.002)), () => {
-        const o = trH.shade(U.uKeyDir, grad0, float(TRc.shade).mul(trS).mul(trR));
+        const o = trH.shade(U.uKeyDir, grad0, float(TRc.shade).mul(U.uFigK2.z).mul(trS).mul(trR));
         // (per channel, so what is left in the shade is the sky's colour: cold, not a darker warm)
         const kL = U.uKeyCol.mul(max(dot(U.uKeyDir, n), 0.0)).toVar();
         const aL = mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5)).add(U.uWallGlow.mul(0.5));
@@ -1993,7 +2006,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       // hem, thinning out by the time's reach (a square fall, so the root is dark and the tail goes softly)
       const alongK = (t) => { const f = float(1.0).sub(smoothstep(0.0, FIG.shadow.reach, t)); return f.mul(f).mul(0.92); };
       if (FIG.shadow.k > 0 && !PROF.has('nofigsh')) {
-        const L = vec3(...figDir(FIG.shadow.az, FIG.shadow.elev));
+        const L = vec3(...figDir(FIG.shadow.az, FIG.shadow.elev)).add(U.uShL).toVar();
         const bw0 = FH.boundA.xyz.sub(P).toVar(), bu = FH.boundB.xyz.sub(FH.boundA.xyz).toVar();
         const buL = dot(bu, L).toVar(), bdL = dot(bw0, L).toVar();
         const bs = clamp(bdL.mul(buL).sub(dot(bw0, bu)).div(max(dot(bu, bu).sub(buL.mul(buL)), 1e-6)), 0.0, 1.0).toVar();
@@ -2018,7 +2031,7 @@ export function createTslMaterials(values, tex, opts = {}) {
           }
         });
       }
-      const shK = float(1.0).sub(float(1.0).sub(shO).mul(FIG.shadow.k)).toVar();
+      const shK = float(1.0).sub(float(1.0).sub(shO).mul(FIG.shadow.k).mul(U.uFigK.x)).toVar();
       // the sky's light occluded by the figure: its body (the engine's first capsule, hem to shoulders) as a
       // sphere seen from the ground point at the nearest point of its axis (r^2/d^2 toward the normal), the
       // point pushed toward the brighter side so the shade leans away from it. (All ten capsules cost
@@ -2037,9 +2050,9 @@ export function createTslMaterials(values, tex, opts = {}) {
           const d2 = max(dot(dv, dv), r.mul(r).mul(1.2));
           o.addAssign(r.mul(r).div(d2).mul(max(dot(n, dv.div(sqrt(d2))), 0.0)));
         }
-        skyO.assign(float(1.0).sub(clamp(o, 0.0, 1.0).mul(FIG.sky.k)));
+        skyO.assign(float(1.0).sub(clamp(o, 0.0, 1.0).mul(FIG.sky.k).mul(U.uFigK.z)));
       });
-      const amb = mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5)).mul(side).mul(skyO).mul(FIG.shadow.amb ? float(1.0).sub(float(1.0).sub(shO).mul(FIG.shadow.amb)) : float(1.0));
+      const amb = mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5)).mul(side).mul(skyO).mul(FIG.shadow.amb ? float(1.0).sub(float(1.0).sub(shO).mul(FIG.shadow.amb).mul(U.uFigK.y)) : float(1.0));
       const kv = FIG.shadow.from === 'key' ? keyVis.mul(shK) : keyVis;
       const wv = FIG.shadow.from === 'wall' ? shK : float(1.0);
       const key = U.uKeyCol.mul(max(dot(n, U.uKeyDir), 0.0)).mul(kv);
@@ -2067,7 +2080,7 @@ export function createTslMaterials(values, tex, opts = {}) {
           const r = mix(A.w, B.w, sC);
           const pen = t.mul(0.12).add(0.04);
           const lit = mix(float(1.0), smoothstep(r.sub(pen), r.add(pen), dd), FIG.pool.shade);
-          pool.assign(alb.mul(FH.lampCol).mul(FH.lamp.w).mul(max(dot(n, l), 0.0)).mul(lit).mul(exp(dl.div(-FIG.pool.fall))).div(d2.add(0.15)));
+          pool.assign(alb.mul(FH.lampCol).mul(FH.lamp.w).mul(max(dot(n, l), 0.0)).mul(lit).mul(exp(dl.div(-FIG.pool.fall).mul(U.uFigK2.x))).div(d2.add(0.15)));
         });
         col.addAssign(pool.mul(occ));
       }
@@ -2124,7 +2137,7 @@ export function createTslMaterials(values, tex, opts = {}) {
         const ha = dot(h, a), hb = dot(h, b);
         const lobe = exp(ha.mul(ha).div(-(FIG.glintIce.across ** 2)).sub(hb.mul(hb).div(FIG.glintIce.along ** 2))).toVar();
         const F = pow(float(1.0).sub(max(dot(h, V), 0.0)), 5.0).mul(0.98).add(0.02);
-        gl.assign(FH.lampCol.mul(FH.lamp.w).mul(lobe).mul(F).mul(max(dot(nG, l), 0.0)).mul(FIG.glintIce.k).div(d2.add(0.15)));
+        gl.assign(FH.lampCol.mul(FH.lamp.w).mul(lobe).mul(F).mul(max(dot(nG, l), 0.0)).mul(FIG.glintIce.k).mul(U.uFigK.w).div(d2.add(0.15)));
       });
       col.addAssign(gl.mul(bareW).mul(occ));
     }
@@ -2141,7 +2154,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       const veinQ = xz.div(7.0).add(vec2(tnoise(xz.div(23.0).add(vec2(3.0, 9.0))), tnoise(xz.div(23.0).add(vec2(8.0, 1.0)))).mul(1.4));
       // (round seven: the veins, a noise's zero lines drawn freehand, only where the light is a trace (far,
       // after); in near one ran toward the eye and stood up on screen as a pale wisp)
-      const vein = GLOWLOOK ? float(0.0) : smoothstep(0.88, 1.0, float(1.0).sub(abs(tnoise(veinQ)))).mul(smoothstep(-0.3, 0.4, tnoise(xz.div(11.0).add(vec2(6.0, 1.0))))).mul(0.6).mul(float(1.0).sub(step(0.3, glowK))).toVar();
+      const vein = GLOWLOOK ? float(0.0) : smoothstep(0.88, 1.0, float(1.0).sub(abs(tnoise(veinQ)))).mul(smoothstep(-0.3, 0.4, tnoise(xz.div(11.0).add(vec2(6.0, 1.0))))).mul(0.6).mul(float(1.0).sub(step(0.3, glowK))).mul(U.uFigK2.w).toVar();
       const sig = vnoise(vec2(sE.div(4.0).add(hq.mul(17.0)), 4.4)).mul(0.5).add(0.9);
       const edgeK = isK(0.0).mul(0.8).add(isK(2.0).mul(1.0)).add(isK(3.0).mul(0.3)).add(isK(4.0).mul(0.55)).add(isK(1.0).mul(0.5));
       const ev = exp(u.div(sig).negate()).mul(edgeK);
@@ -2257,7 +2270,7 @@ export function createTslMaterials(values, tex, opts = {}) {
         .mul(smoothstep(0.0, 0.6, tnoise(vec2(sZ.div(1.7), dS.div(0.5)).add(vec2(2.0, 7.0))))).mul(inS);
       // (cracks and cloudy veils inside the clear ice catch the light about the fracture: it is not an even tube)
       deep.mulAssign(smoothstep(0.2, 0.9, tB.x).mul(1.4).add(tB.z.mul(0.6)).add(0.25));
-      const L = deep.mul(0.8).mul(thru).add(hair.mul(0.45).add(planes.mul(0.35)).mul(inS)).add(bub.mul(deep).mul(1.2)).mul(along).mul(glowK).toVar();
+      const L = deep.mul(0.8).mul(thru).add(hair.mul(0.45).add(planes.mul(0.35)).mul(inS)).add(bub.mul(deep).mul(1.2)).mul(along).mul(glowK).mul(U.uFigK2.w).toVar();
       col.addAssign(U.uSparkCol.mul(vec3(0.62, 0.78, 1.2)).mul(L));
     });
     // and a little of it spills up into the snow round about
@@ -2403,6 +2416,19 @@ export function createTslMaterials(values, tex, opts = {}) {
     if (WS && PROF.has('skymap')) return vec4(finish(reflMapped(rd)), 1.0);
     return vec4(finish(skyColor(rd, 2)), 1.0);
   })();
+  // (light1) this time's sky drawn over another's during a change of light (light.js: the incoming time's deck and the
+  // wall's ends), at weight uSkyA; built only when a change first needs it
+  const uSkyA = uniform(0.0);
+  let skyOver = null;
+  const makeSkyOver = () => {
+    if (skyOver) return skyOver;
+    skyOver = new THREE.MeshBasicNodeMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: true, transparent: true });
+    skyOver.fragmentNode = Fn(() => {
+      const rd = normalize(positionWorld.sub(cameraPosition)).toVar();
+      return vec4(finish(skyColor(rd, 2)), uSkyA);
+    })();
+    return skyOver;
+  };
   // (events1) the squall over the sky: a veil of its own, drawn over the sky only while the squall is (scene.js shows it,
   // and hides the sky itself deep in the squall, where nothing of it gets through). The sky's own material is untouched:
   // the squall built into it, even behind a branch, moved calm first-person sky pixels on WebGPU (172 levels with the sky
@@ -2614,21 +2640,53 @@ export function createTslMaterials(values, tex, opts = {}) {
 
   return {
     ground: groundMat, ridge: ridgeMat, sky: skyMat, skyVeilHalf, makeSkyVeil, probe, makeLights, makeStreaks, makeBudMaterial, uniforms: U,
+    makeSkyOver, uSkyA,
+    // (light1) this set's fog strip and water sky baked over another set's, at weight a (the sky's blend in a change)
+    overMats() {
+      if (!bakeOverM) {
+        bakeOverM = [fogBake, reflBake].map((m) => {
+          if (!m) return null;
+          const o = new THREE.MeshBasicNodeMaterial({ depthTest: false, depthWrite: false, transparent: true });
+          o.vertexNode = m.vertexNode; o.fragmentNode = vec4(m.fragmentNode.xyz, uBakeA);
+          return o;
+        });
+      }
+      return [makeSkyOver(), ...bakeOverM.filter(Boolean)];
+    },
+    bakeOver(renderer, other, a, cam0 = null) {
+      this.overMats();
+      uBakeA.value = a;
+      const sc = new THREE.Scene();
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bakeOverM[0]);
+      quad.frustumCulled = false; sc.add(quad);
+      const cam = cam0 || new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      // (over what is there: no clear)
+      const ac = renderer.autoClear; renderer.autoClear = false;
+      try {
+        renderer.setRenderTarget(other.rts.fog); renderer.render(sc, cam);
+        if (bakeOverM[1] && other.rts.refl) { quad.material = bakeOverM[1]; renderer.setRenderTarget(other.rts.refl); renderer.render(sc, cam); }
+      } finally { renderer.autoClear = ac; renderer.setRenderTarget(null); }
+      quad.geometry.dispose();
+    },
+    rts: { fog: fogRT, refl: reflRT },
     // render the haze strip once (after the uniforms are set, before the first frame)
-    bakeFog(renderer) {
+    // (light1: cam, the frame's own camera when it is baked mid-frame during a change: a per-frame node worked out for
+    // the bake's camera would be kept for the frame's render; the bake's vertices do not read it)
+    bakeFog(renderer, cam = null) {
       const sc = new THREE.Scene();
       const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fogBake);
       quad.frustumCulled = false;
       sc.add(quad);
       renderer.setRenderTarget(fogRT);
-      renderer.render(sc, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
+      renderer.render(sc, cam || new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
       renderer.setRenderTarget(null);
       if (reflRT) {
         quad.material = reflBake;
         renderer.setRenderTarget(reflRT);
-        renderer.render(sc, new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
+        renderer.render(sc, cam || new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1));
         renderer.setRenderTarget(null);
       }
+      quad.geometry.dispose();
     },
     set(name, v) {
       const u = name === 'uGridOrigin' ? uGridOrigin : name === 'uProbeO' ? uProbeO : name === 'uProbeS' ? uProbeS : name === 'uStripR' ? uStripR : name === 'uStripO' ? uStripO : U[name];

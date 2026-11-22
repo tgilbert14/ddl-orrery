@@ -13,12 +13,14 @@
 //  - each time's sparks, lights, towers and berg placed once in world coordinates (placements.js), and
 //    towers further out streamed by kilometre cell, far off in the haze;
 //  - the three times as three sets of the look's own materials (each time is built only for itself,
-//    as the look test built it), changed by a cross-fade of the canvas when the engine's time blend
-//    begins (times.js applyBlend asks for it through set('__look')).
+//    as the look test built it); (light1) a change of time is a change of light (light.js): the numbers
+//    blended frame by frame into the set drawn, the incoming time's sky drawn over the outgoing one
+//    through a window in the middle, the ground's set swapped at its middle (no cross-fade of the canvas).
 // No shadow map: the look's ridge shadows are closed forms. The engine's map is fed a tiny stand-in.
 
 import { createTslMaterials } from './tsl-material.js';
-import { lookUniforms, GRID, RIDGE_MESH, LOOKS, POSES, DEG, WALK_SKY, FIGURE } from './params.js';
+import { lookUniforms, GRID, RIDGE_MESH, LOOKS, POSES, DEG, WALK_SKY, FIGURE, UNIFORM_TYPES } from './params.js';
+import * as LT from './light.js';
 import { createFigureLight } from './figure-light.js';
 import { placeLook } from './placements.js';
 import { growthGeometry } from './growths.js';
@@ -104,7 +106,8 @@ export async function makeGraphics(opts = {}) {
   const figLight = createFigureLight();
   // (events4) the figure's haze, for the transit to veil it toward the squall (no shader of the figure's changes); reset
   // writes the time's own values back
-  TSTATE.fig = { haze: figLight.haze, horizon: figLight.U.uHorizon, reset: () => { const L = looks[active]; if (L) figLight.setTime(L.values, L.name); } };
+  TSTATE.light = LT.LIGHT;   // (light1: the transit reads the light's exposure and the figure's haze)
+  TSTATE.fig = { haze: figLight.haze, horizon: figLight.U.uHorizon, reset: () => { const C = LT.LIGHT.cur; if (C) figLight.setLight(C.u, C.cloth); } };
 
   function lookOf(name) {
     if (!looks[name]) {
@@ -131,6 +134,8 @@ export async function makeGraphics(opts = {}) {
   const IGNORE = new Set(['uTime', 'uGroundY', 'uShMix', 'uShC', 'uShCB', 'uShPA', 'uShPB', 'uBakeC', 'uBakeSun1', 'uBakeSun2', 'uBakeK', 'uFill', 'uFade']);
   function createMaterials(values, opts = {}) {
     active = values.name;
+    // (light1) a new set of graphics (the start, or after a lost device) starts at rest in the time asked for
+    LT.jump(active);
     TSTATE.active = active;
     figHook = opts.walk?.figure || null;
     traceHook = opts.walk?.trace || null;
@@ -144,6 +149,8 @@ export async function makeGraphics(opts = {}) {
       set(name, v) {
         if (name === '__look') { if (sceneApi) sceneApi.want(v); return; }
         if (IGNORE.has(name)) return;
+        // (light1) the time's own uniforms are light.js's (written by the scene, below), not the engine's
+        if (name in UNIFORM_TYPES) return;
         for (const M of [looks[active].mats, looks[active].matsT]) if (M && name in M.uniforms) M.set(name, v);
       },
     };
@@ -278,22 +285,31 @@ export async function makeGraphics(opts = {}) {
       tworker.postMessage({ id: ++towerId, eye: [ex, ez], cell: T.towerCell, p: T.towerP, from: T.towerFrom, reach: T.towerReach });
     }
 
-    // ---- the time on screen, and the change to another
-    let want = active, busy = false;
-    const fade = { el: null, t: 0, dur: reduced ? 0.4 : 2.4, cur: reduced ? 0.4 : 2.4 };
-    function show(name) {
-      const L = looks[name];
+    // ---- the time on screen, and (light1) the change of light to another (light.js)
+    // ground: the set whose ground (and ridge, placed things, towers, veil) is drawn; skyBase and skyOver (with its
+    // weight beta): the sky, and the incoming time's sky over it through the change's window
+    const LS = LT.LIGHT;
+    const quadG = new THREE.PlaneGeometry(2, 2);
+    let ground = active, skyBase = active, skyOverSet = null, beta = 0;
+    let close = null;            // (a change asked for while a window is open) { base, over, beta, dir }: the window closes toward the nearer set over 1 s
+    let pendingKey = null, lastDrive = -1e9, clockT = 0, frameN = 0, wasChanging = false;
+    const skyOver = new THREE.Mesh(sky.geometry, dummy);
+    skyOver.renderOrder = 1.5; skyOver.frustumCulled = false; skyOver.visible = false;
+    sky.add(skyOver);   // (the sky's own transform: the dome's place and size)
+    // the materials of the sets on screen
+    function show() {
+      const L = looks[ground];
       if (tMode && !L.compiledT) tMode = false;
       const M = cur(L);
       for (const m of meshes) m.material = M.ground;
       ridge.material = M.ridge;
-      sky.material = L.mats.sky;
+      sky.material = looks[skyBase].mats.sky;
       if (veil && L.matsT) { veil.material = veilOf(L); veilHalf.material = L.matsT.skyVeilHalf; }
       for (const o of Object.values(looks)) { if (o.extras) o.extras.visible = o === L && !tMode; if (o.extrasT) o.extrasT.visible = o === L && tMode; }
       if (towers.mesh) towers.mesh.material = tMode ? L.towerMatT : L.towerMat;
-      active = name;
-      TSTATE.active = name;
-      figLight.setTime(L.values, L.name);
+      skyOver.visible = !!skyOverSet && !SW.has('nosky');
+      if (skyOverSet) skyOver.material = looks[skyOverSet].mats.makeSkyOver();
+      active = ground;
     }
     function prime(L) {
       for (const M of [L.mats, L.matsT]) {
@@ -332,6 +348,8 @@ export async function makeGraphics(opts = {}) {
       tmp.add(new THREE.Mesh(ring.bands[1].geoms[0], L.mats.ground), new THREE.Mesh(ring.bands[1].geoms[0], L.mats.ridge), new THREE.Mesh(sky.geometry, L.mats.sky));
       const g2 = grp.clone(); g2.visible = true; tmp.add(g2);
       if (towers.mesh) tmp.add(new THREE.Mesh(towers.mesh.geometry, L.towerMat));
+      // (light1) and what a change of light draws with it: its sky over another's, its bakes over another's
+      for (const m of L.mats.overMats()) tmp.add(new THREE.Mesh(m.side === THREE.BackSide ? sky.geometry : quadG, m));
       // (on WebGL2 compileAsync did not settle here: at most 1.5 s, then the first draw compiles what is left)
       try { await Promise.race([renderer.compileAsync(tmp, camera), new Promise((res) => setTimeout(res, 1500))]); } catch { /* compiled on first use instead */ }
       L.compiled = true;
@@ -339,33 +357,115 @@ export async function makeGraphics(opts = {}) {
       if (TRANSIT) await ensureT(L);
       return L;
     }
-    async function settle() {
-      if (busy) return;
-      busy = true;
-      while (want !== active) {
-        const name = want;
-        await build(name);
-        if (want !== name) continue;
-        // the cross-fade: the frame as it is, held over the canvas and faded out over the new time
-        const c = renderer.domElement;
-        try {
-          renderer.render(scene, camera);
-          if (!fade.el) {
-            fade.el = document.createElement('canvas');
-            fade.el.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
-            c.parentNode.append(fade.el);
-          }
-          fade.el.width = c.width; fade.el.height = c.height;
-          fade.el.getContext('2d').drawImage(c, 0, 0);
-          // (events1) an event may ask for a longer cross-fade once (TSTATE.fadeNext, s; not under reduced motion)
-          fade.cur = !reduced && TSTATE.fadeNext ? TSTATE.fadeNext : fade.dur; TSTATE.fadeNext = null;
-          fade.t = fade.cur; fade.el.style.opacity = '1'; fade.el.style.display = '';
-        } catch { fade.t = 0; }
-        show(name);
-      }
-      busy = false;
+    // a change asked for (keys, the engine): once the time's set is built
+    function startChange(name, { driven = false } = {}) {
+      if (!looks[name]?.compiled) return false;
+      let from = ground;
+      // (a window still open: it closes toward the nearer set over about a second, then the new change opens its own)
+      if (skyOverSet && beta > 0 && beta < 1) {
+        const nearer = beta >= 0.5 ? skyOverSet : skyBase;
+        close = { base: skyBase, over: skyOverSet, beta, dir: beta >= 0.5 ? 1 : -1 };
+        from = nearer;
+      } else if (LS.s < 1 && LS.target !== ground && LS.s >= LT.swapAt()) from = LS.target;
+      ground = from;
+      LT.begin(name, { drawnFrom: from, driven, reduced: !!reduced });
+      clockT = 0; wasChanging = true;
+      return true;
     }
-    sceneApi = { want(name) { if (!LOOKS[name]) return; want = name; settle(); } };
+    function request(name, driven) {
+      if (!LOOKS[name]) return false;
+      if (!looks[name]?.compiled) { build(name).then(() => { if (!driven && pendingKey === name) { pendingKey = null; if (LS.target !== name || LS.driven) startChange(name); } }); return false; }
+      return startChange(name, { driven });
+    }
+    sceneApi = { want(name) {
+      if (!LOOKS[name]) return;
+      // (the transit drives its own changes; a change it has begun is not begun again by the engine's echo of it)
+      if (name === LS.target && (LS.driven || LS.s < 1 || name === ground)) return;
+      pendingKey = name; if (request(name, false)) pendingKey = null;
+    } };
+    // (the transit) a change driven by its phase clock: s 0..1
+    TSTATE.drive = (name, s) => {
+      if (LS.target !== name || !LS.driven) { if (LS.target === name && LS.s >= 1) return; if (!request(name, true)) return; }
+      LS.s = Math.max(LS.s, Math.min(1, s));
+      lastDrive = performance.now();
+    };
+    // the deltas a set takes from the light (light.js: rest-exact: 1 and 0 at rest)
+    const sst = LT.sstep;
+    function writeSet(S) {
+      const L = looks[S]; if (!L) return;
+      const C = LS.cur, f = C.fig, F = LT.FIGN[S], s = LS.s, sw = LT.swapAt(), R = LT.LIGHT_T.ramp, [w0, w1] = LT.win();
+      const changing = s < 1 && LS.from !== LS.target;
+      const role = !changing ? 'same' : S === LS.from ? 'out' : S === LS.target ? 'in' : 'same';
+      const gate = role === 'out' ? 1 - sst(sw - R, sw - 0.005, s) : role === 'in' ? sst(sw + 0.005, sw + R, s) : 1;
+      const xg = role === 'out' ? 1 - sst(w0, sw, s) : role === 'in' ? sst(sw, w1, s) : 1;
+      const aft = S === 'after';
+      const figK = [aft ? (f.shK / F.shK) * gate : 1, aft ? (f.shAmb / F.shAmb) * gate : 1, f.skyK / F.skyK, f.glintK / F.glintK];
+      const figK2 = [F.poolFall / f.poolFall, f.relief / F.relief, aft ? (f.trShade / F.trShade) * gate : 1, (F.seam ? f.seam : 1 - f.seam) * gate];
+      const shL = aft && changing ? LT.shadowDir(s, role === 'in') : [0, 0, 0];
+      const d = (a, b) => a.map((x, i) => x - b[i]);
+      const sk1 = [...d(f.deckCol, F.deck.col), f.deckDark - F.deck.dark], sk2 = [...d(f.deckLit, F.deck.lit.slice(0, 3)), f.brkK - F.brk.k], sk3 = [...d(f.brkTint, F.brk.tint), 0];
+      for (const M of [L.mats, L.matsT]) {
+        if (!M) continue;
+        for (const k in UNIFORM_TYPES) if (k !== 'uPxA') M.set(k, k === 'uSparkCol' || k === 'uBudCol' ? C.u[k].map((x) => x * xg) : C.u[k]);
+        M.set('uFigK', figK); M.set('uFigK2', figK2); M.set('uShL', shL); M.set('uSkyD1', sk1); M.set('uSkyD2', sk2); M.set('uSkyD3', sk3);
+      }
+    }
+    // every frame: the change's clock, the sets on screen, their numbers, the bakes
+    function lightFrame(dt) {
+      frameN++;
+      // (an instant change, a script's: light.js jump) straight to the time, once its set is built
+      if (LS.s >= 1 && !wasChanging && LS.target !== ground) {
+        if (!looks[LS.target]?.compiled) { build(LS.target); return false; }
+        close = null; wasChanging = true;
+      }
+      const changing = LS.s < 1;
+      if (changing) {
+        if (LS.driven && performance.now() - lastDrive > 400) LS.driven = false;   // (the transit let it go: the clock finishes it)
+        if (!LS.driven) LS.s = Math.min(1, LS.s + dt / LS.dur);
+        if (close) {
+          close.beta = Math.min(1, Math.max(0, close.beta + close.dir * dt / 1.0));
+          if (close.beta <= 0 || close.beta >= 1) close = null;
+          else LS.s = Math.min(LS.s, LT.win()[0] - 0.005);   // (the new window waits)
+        }
+      } else close = null;
+      if (!changing && !wasChanging) return false;
+      LT.compute();
+      const from = LS.from, T = LS.target, s = LS.s, [w0, w1] = LT.win();
+      let base, over = null, b = 0, g;
+      if (close) { base = close.base; over = close.over; b = close.beta; g = ground; }
+      else if (from === T || s >= 1) { base = T; g = T; }
+      else {
+        b = sst(w0, w1, s);
+        base = b >= 1 ? T : from; over = b > 0 && b < 1 ? T : null;
+        g = s >= LT.swapAt() ? T : from;
+      }
+      const moved = g !== ground || base !== skyBase || over !== skyOverSet;
+      ground = g; skyBase = base; skyOverSet = over; beta = b;
+      TSTATE.active = T;
+      if (moved) show();
+      if (skyOverSet) looks[skyOverSet].mats.uSkyA.value = beta;
+      for (const S of new Set([ground, skyBase, skyOverSet].filter(Boolean))) writeSet(S);
+      figLight.setLight(LS.cur.u, LS.cur.cloth);
+      for (const n of LT.NAMES) Object.assign(LT.LAMPS[n], s >= 1 ? LT.FIGN[n].lamp : LS.cur.lamp);
+      // the fog strip and the water's sky: baked again from the numbers on screen (the other set's over it at its
+      // weight in the sky), every few frames; at the change's end once, exactly
+      const end = s >= 1;
+      if (end || frameN % LT.LIGHT_T.rebake === 0) {
+        const G = looks[ground];
+        for (const M of [G.mats, G.matsT]) if (M) M.bakeFog(renderer, camera);
+        const O = skyOverSet && !end ? (ground === skyBase ? skyOverSet : skyBase) : null;
+        const wO = ground === skyBase ? beta : 1 - beta;
+        if (O && O !== ground && wO > 0.002) for (const M of [G.mats, G.matsT]) if (M) looks[O].mats.bakeOver(renderer, M, wO, camera);
+      }
+      if (end) {
+        // at rest: the time's own values exactly (the bakes above used them)
+        wasChanging = false;
+      }
+      return true;
+    }
+    async function prebuild() { for (const n of LT.NAMES) await build(n); }
+    // (the scripts' view of it)
+    const lightInfo = () => ({ target: LS.target, s: +LS.s.toFixed(4), from: LS.from, driven: LS.driven, ground, skyBase, skyOver: skyOverSet, beta: +beta.toFixed(3), close: !!close });
 
     // ---- per frame
     const frustum = new THREE.Frustum(), pv = new THREE.Matrix4();
@@ -441,7 +541,7 @@ export async function makeGraphics(opts = {}) {
       // follows the sky; deep in the squall the sky itself is not drawn
       if (TRANSIT) {
         const wantT = TU.on.value > 0.5 || TU.glow.value > 0.5;
-        if (wantT !== tMode) { if (!wantT || looks[active].compiledT) { tMode = wantT; show(active); } else ensureT(looks[active]); }
+        if (wantT !== tMode) { if (!wantT || looks[active].compiledT) { tMode = wantT; show(); } else ensureT(looks[active]); }
         veil.position.copy(sky.position); veil.visible = tMode && TU.on.value > 0.5 && !TSTATE.dbg?.has('veil');
         if (veil.visible) {
           const w = Math.max(1, Math.ceil(renderer.domElement.width / 2)), h = Math.max(1, Math.ceil(renderer.domElement.height / 2));
@@ -470,7 +570,7 @@ export async function makeGraphics(opts = {}) {
       if (towers.mesh) towers.mesh.visible = deepCut === 0;
       if (!ridgeHold && !ridgeJob && (!ridgeInfo || Math.hypot(ex - stripO[0], ez - stripO[1]) > WALKGRID.RIDGE_RELAY)) askRidge([Math.round(ex / st) * st, Math.round(ez / st) * st]);
       streamTowers(ex, ez);
-      if (fade.t > 0) { fade.t = Math.max(0, fade.t - dt); fade.el.style.opacity = String(fade.t / fade.cur); if (fade.t === 0) fade.el.style.display = 'none'; }
+      lightFrame(dt);
     }
 
     // ---- the start: the first time's materials, its placed things, the ridge mesh laid before the
@@ -483,9 +583,12 @@ export async function makeGraphics(opts = {}) {
       update(0, camera);
       prime(L);
       L.compiled = true;
-      show(active);
+      show();
       // (events1) the transit's set for the time on screen: at once for scripts (stills), else a few seconds after the start
       if (TRANSIT) { if (ctx.testMode) await ensureT(L); else setTimeout(() => ensureT(L), 2500); }
+      // (light1) the other times' sets, built and compiled in the background a few seconds in, so a change of light
+      // starts at once (scripts: __stormwall.prebuild())
+      if (!ctx.testMode) setTimeout(() => { prebuild().catch(() => {}); }, 6000);
       // (both workers were asked in update above; wait for whichever has not answered yet)
       if (worker && !ridgeInfo) await new Promise((res) => { ridgeResolve = res; });
       if (tworker && towers.centre === undefined) await new Promise((res) => { towerResolve = res; });
@@ -521,14 +624,14 @@ export async function makeGraphics(opts = {}) {
     }
     // (scripts) hold the grid's origin, or lay the ridge mesh about a given point and hold it there
     const relay = (o) => new Promise((res) => { ridgeHold = true; ridgeResolve = res; askRidge(o); });
-    if (ctx.testMode) window.__stormwall = { probe, forceOrigin: (o) => { originOverride = o; }, relay, releaseRidge: () => { ridgeHold = false; } };
+    if (ctx.testMode) window.__stormwall = { probe, forceOrigin: (o) => { originOverride = o; }, relay, releaseRidge: () => { ridgeHold = false; }, prebuild, looks: () => looks, renderer, camera };
 
     return {
       update,
       info: () => ({ active, ring: { vertices: ring.vertices, rings: ring.rings, bands: ring.bands.length, draws: draws.map((d) => [d.start, d.count]) },
         origin, ridge: ridgeInfo, towers: towers.count, placed: Object.fromEntries(Object.entries(looks).filter(([, L]) => L.placed).map(([n, L]) => [n, L.placed])),
-        backend: isGPU ? 'webgpu' : 'webgl2' }),
-      dispose() { try { worker?.terminate(); tworker?.terminate(); } catch { /* gone */ } fade.el?.remove(); },
+        backend: isGPU ? 'webgpu' : 'webgl2', light: lightInfo() }),
+      dispose() { try { worker?.terminate(); tworker?.terminate(); } catch { /* gone */ } },
     };
   }
 

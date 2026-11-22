@@ -3,12 +3,14 @@
 //   near   the light has come: the wall fills half the sky (the default)
 //   after  the trailing edge: the wall going away, the air washed, a warm low light
 // The wall and its light are fixed in the world as the look test set them for heading 0 (the standing
-// pose's view): the look's sky, wall, light and colour, unchanged. A time is not a blend of numbers
-// here: each is built as its own set of materials (as the look test built each), and a change of time
-// is a cross-fade of the canvas from one to the other (scene.js), asked for when the engine's blend
-// begins (applyBlend, below, through set('__look')).
+// pose's view): the look's sky, wall, light and colour, unchanged. Each time is built as its own set of
+// materials (as the look test built each); (light1) a change of time is a change of light that the world
+// runs itself (light.js, scene.js): the engine's change is instant (continuous: its own 3 s blend and its
+// queue skipped), and applyBlend only tells the scene which time is wanted (set('__look')). The sound reads
+// the light's own weights (weights, the engine's timeW); jump is a script's instant change.
 
 import { LOOKS, lookUniforms, POSES } from './params.js';
+import { weights as lightWeights, jump as lightJump } from './light.js';
 
 export const TIME_NAMES = ['far', 'near', 'after'];
 export const DEFAULT_TIME = 'near';
@@ -31,3 +33,9 @@ export function timeValues(name) {
 export function applyBlend(set, a, b, f) {
   set('__look', b && f > 0 ? b.name : a.name);
 }
+
+// (light1) the engine: a change of time is the world's own (instant for the engine); the light's weights for the
+// sound; a script's instant change
+export const continuous = true;
+export const weights = () => lightWeights();
+export const jump = (name) => lightJump(name);

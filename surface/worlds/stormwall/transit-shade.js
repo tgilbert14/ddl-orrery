@@ -68,7 +68,7 @@ TU.med.value.set(0.17, 7, 600, 0);
 TU.dome.value.set(0, 0, 3.5, 0);
 
 // state shared with scene.js (which time is on screen, and the next cross-fade's length) and transit.js
-export const TSTATE = { active: null, fadeNext: null };
+export const TSTATE = { active: null, light: null, drive: null };
 
 // the placed towers (placements.js SHARED_TOWERS: [bearing, distance, height, ...] from the standing point): x, z,
 // height, base radius (the spire's is about 0.18 of its height)

@@ -194,7 +194,7 @@ function createTransit({ reduced, rnd, mode }) {
     if (phase === 'approach') {
       s.F = knots(T.lead.approach, t); s.presence = sstep(0, 6, t); s.H = lerp(T.H[0], T.H[1], t / D.approach);
       s.haze = T.haze[0] * sstep(10, 40, t); s.windK = lerp(0.12, 0.42, sstep(0, D.approach, t)); s.runs = sstep(4, 20, t);
-      s.toward = 'lead'; s.bend = 150;
+      s.toward = 'lead'; s.bend = 150; s.timeS = t / D.approach;
     } else if (phase === 'front') {
       s.F = knots(T.lead.front, t); s.presence = 1; s.H = lerp(T.H[1], T.H[2], sstep(6, D.front, t));
       s.haze = lerp(T.haze[0], T.haze[1], sstep(0, D.front, t)); s.windK = lerp(0.45, 0.95, sstep(4, D.front, t)); s.runs = 1 - sstep(8, 12, t) * 0.5;
@@ -212,18 +212,17 @@ function createTransit({ reduced, rnd, mode }) {
         const c = reduced ? 0 : (ov.flood ?? F0.start + (t - F0.from) * F0.speed);
         s.flood = { c, half: F0.half, k: (reduced ? 0.55 : 1) * sstep(F0.from, F0.from + 4, t) * (1 - sstep(F0.to - 4, F0.to + 2, t)) };
       }
-      if (t >= D.inside - 4) s.time = 'after';
     } else if (phase === 'clearing') {
       s.F = -2000; s.Tr = knots(T.trail, t); s.presence = 1; s.H = T.H[2]; s.sigma = T.sigma.clearing;
       s.windK = lerp(0.9, 0.2, sstep(4, D.clearing, t)); s.heal = lerp(T.heal.inside, 1, sstep(8, 16, t));
-      s.camT = 1 - sstep(9, 15, t); s.inside = 1 - sstep(10, 14, t); s.time = 'after';
+      s.camT = 1 - sstep(9, 15, t); s.inside = 1 - sstep(10, 14, t); s.time = 'after'; s.timeS = t / D.clearing;
       s.warm = sstep(0, 10, t) * (1 - sstep(14, 20, t) * 0.5); s.toward = t > 4 ? 'trail' : null; s.trag = T.trag;
       s.cEye = lerp3(T.cEye, T.cEyeClear, sstep(8, 18, t)); s.cUp = lerp3(T.cUp, T.cEye, sstep(14, 20, t));   // (events3: the murk overhead dark until it has thinned)
     } else if (phase === 'after') {
       s.F = -2000; s.Tr = -320 - 55 * t; s.presence = 1 - sstep(25, 50, t); s.H = T.H[2]; s.sigma = T.sigma.clearing; s.time = 'after'; s.trag = T.trag;
       s.cEye = T.cEyeClear; s.cUp = T.cEye; s.warm = 0.5 * (1 - sstep(10, 40, t));
     } else if (phase === 'return') {
-      s.time = 'far';
+      s.time = 'far'; s.timeS = Math.min(1, t / 20);
     }
     return s;
   }
@@ -287,24 +286,19 @@ function createTransit({ reduced, rnd, mode }) {
       hold.k = hold.on ? Math.min(1, hold.k + dt / T.dome.rise) : Math.max(0, hold.k - dt / T.dome.fall);
       camK += ((view === 'third' ? S.camT : 0) - camK) * (1 - Math.exp(-dt / 2.5));
       if (camK < 1e-3 && !S.camT) camK = 0;
-      // the time of day this phase wants (the engine's own change)
+      // the time of day this phase wants. (light1) A change of light the transit drives by its own clock (light.js):
+      // the approach from the time on screen to near across its 40 s, the clearing near to after across its 20 s, the
+      // return after to far over its first 20 s (the other phases hold their time); the engine is told the time too.
+      // Under reduced motion each is asked for once and runs as the light's own cross-blend (4 s)
       const want = S.time;
-      // (events2) a change of time that is not under the squall (the first approach from far or after, the return to
-      // far) waits until the visitor stands, at most 12 s into the approach or 20 s into the return, and fades slower:
-      // the canvas's cross-fade ghosts the old frame over the new while the view moves
-      const exposed = P.phase === 'approach' || P.phase === 'return';
-      const still = speed < 0.25 || reduced;
-      const waitUp = P.phase === 'approach' ? P.t > 12 : P.phase === 'return' ? P.t > 20 : true;
-      if (!ending && TSTATE.active && TSTATE.active !== want && asked !== want && (!exposed || still || waitUp)) {
-        asked = want;
-        if (exposed) TSTATE.fadeNext = P.phase === 'return' ? 6 : 4;
-        out.time = want;
+      if (!ending) {
+        if (!reduced && TSTATE.drive) TSTATE.drive(want, S.timeS ?? 1);
+        if (TSTATE.active && TSTATE.active !== want && asked !== want) { asked = want; out.time = want; }
       }
-      // keys 1 to 3: end now, once the time's cross-fade has taken the frame with the squall in it
+      // keys 1 to 3: the squall eases out over 1.2 s while the light changes to the time asked for, then it ends
       if (ending) {
         ending.t += dt;
-        if (ending.same) { S.presence *= Math.max(0, 1 - ending.t / 1.2); if (ending.t > 1.2) out.end = true; }
-        else if (TSTATE.active === ending.name || ending.t > 4) out.end = true;
+        S.presence *= Math.max(0, 1 - ending.t / 1.2); if (ending.t > 1.2) out.end = true;
       }
       writeGlow(dt);
       return out;
@@ -347,7 +341,7 @@ function createTransit({ reduced, rnd, mode }) {
       TU.trag.value = S.trag || 0;
       // (the light goes as the face comes: the shelf over the plain; none once inside, where the squall's own light is)
       TU.dim.value = S.F > 0 && S.F < 1e4 ? 0.5 * sstep(3600, 200, S.F) * S.presence : 0;   // (events2: from the shelf on, so its lit foot stands against dark ice)
-      TU.expo.value = (LOOKS[TSTATE.active] || LOOKS.near).exposure;
+      TU.expo.value = TSTATE.light?.cur ? TSTATE.light.cur.u.uExposure : (LOOKS[TSTATE.active] || LOOKS.near).exposure;
       // deep inside, nothing of the sky gets through
       const deep = S.F < -S.El - 60 && S.Tr > S.Et + 80 && S.presence > 0.999 && S.sigma > 0.04;
       TU.skyGone.value = deep ? 1 : 0;
@@ -355,10 +349,10 @@ function createTransit({ reduced, rnd, mode }) {
       // horizon x 0.6 by 1 - exp(-d haze)): per metre the squall's density about the camera and the figure, more in a flash
       if (TSTATE.fig && view !== 'first') {
         const dIn = densAt(S, cu, cv);
-        const ex = (LOOKS[TSTATE.active] || LOOKS.near).exposure;
+        const ex = TU.expo.value;
         const fe = S.flash ? S.flash.e : 0;
         const k = dIn * S.sigma * 0.55 * (1 + 1.8 * fe);
-        const base = (FIG_HAZE[TSTATE.active] ?? 0.002);
+        const base = TSTATE.light?.cur ? TSTATE.light.cur.cloth.haze : (FIG_HAZE[TSTATE.active] ?? 0.002);
         TSTATE.fig.haze.value = base + (k - base) * Math.min(1, dIn * 1.5);
         const c = S.cEye.map((v, i) => (v + T.flashCol[i] * fe * 0.55) / ex / 0.6);
         TSTATE.fig.horizon.value.set(c[0], c[1], c[2]);
