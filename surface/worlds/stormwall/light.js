@@ -16,7 +16,9 @@
 // another goes on from there) to one time, per group of values on its own schedule (a fraction of the change):
 //   key    the sun: its direction (keyDir), its colour and its glow and band in the sky (key)
 //   sky    the sky's colours, the ambient light, the fog and mist, the deck's colours
-//   wall   the wall: its bearing, distance, lean, shelf, billows, colours; the wind
+//   wall   the wall: its bearing, distance, lean, shelf, billows; the wind
+//   wcol   (light2) the wall's body colours and haze: they follow the light (keys: the wall's place, shape and its sunlit
+//          face lag it; a sunlit face on a wall not yet drawn back read as a lit curtain over the whole sky)
 //   glow   the wall's own light (deep inside it, on the ice), the light under the ice (the river), near's lit seam
 //   ice    the ice's sheen and shadows, the water's sky, the ripples
 //   expo   the exposure (the eye adapting)
@@ -44,18 +46,25 @@ export const LIGHT_T = {
   keyWall: [0.35, 1.0], keyCap: 0.35, keyDrift: 60,
   durReduced: 4.0,   // reduced motion: a cross-blend
   // per change [from, to]: each group's window (fractions of the change), the sky's window (the incoming time's sky
-  // drawn over the outgoing one) and the ground's swap (its middle)
+  // drawn over the outgoing one) and the ground's swap (swap, else the window's middle); (light2) keyWall and keyCap
+  // per change override the keys' lag of the wall
   plan: {
-    // the light going: the sun dims and goes behind the wall, the cold violet-grey goes darker, the wall's own light
-    // takes over, the ice loses its long reflections
-    'far>near': { keyDir: [0.0, 0.75], key: [0.0, 0.75], ice: [0.0, 0.5], sky: [0.12, 0.8], wall: [0.0, 1.0], glow: [0.4, 1.0], expo: [0.3, 1.0], lamp: [0.3, 0.9], win: [0.3, 0.72] },
+    // (light2) the order: the sky and the ambient go with the sun or before it (never the sun alone, which leaves the ice
+    // lit flat under a bright sky), the wall's own light comes up from the first third, the wall's colours (wcol) follow
+    // the light while its place and shape lag (keys); the sky's window is most of the change (the deck's cells change
+    // slowly, as clouds do), and the ground's swap (swap) is where the outgoing set's own light has gone.
+    // the light going: the sky and the sun dim together, the wall's own light takes over from a third of the way, the
+    // ice keeps its relief until the wall's light is there to give it its own
+    'far>near': { keyDir: [0.0, 0.85], key: [0.04, 0.8], ice: [0.25, 0.85], sky: [0.0, 0.72], wall: [0.0, 1.0], wcol: [0.05, 0.8], glow: [0.22, 0.92], expo: [0.15, 0.95], lamp: [0.25, 0.9], win: [0.05, 0.96], swap: 0.42 },
     // the light coming back from the other side: the sun's bearing swings round to the clearing while it is still dim,
-    // then low warm light rakes in along the ice and the shadows lengthen; the sky goes from black-violet to washed rose
-    'near>after': { keyDir: [0.0, 0.4], key: [0.3, 0.95], ice: [0.35, 1.0], sky: [0.2, 1.0], wall: [0.0, 0.75], glow: [0.0, 0.45], expo: [0.1, 0.8], lamp: [0.0, 0.7], win: [0.22, 0.62] },
-    // the slow return to the cold calm
-    'after>far': { keyDir: [0.05, 0.85], key: [0.0, 0.7], ice: [0.15, 0.9], sky: [0.1, 0.9], wall: [0.0, 1.0], glow: [0.25, 1.0], expo: [0.1, 0.9], lamp: [0.1, 0.9], win: [0.3, 0.75] },
+    // then low warm light rakes in along the ice and the shadows lengthen; the sky goes from black-violet to washed rose,
+    // and the wall pales and draws back before the sky warms under it
+    'near>after': { keyDir: [0.0, 0.4], key: [0.3, 0.95], ice: [0.3, 0.95], sky: [0.2, 1.0], wall: [0.0, 0.75], wcol: [0.0, 0.55], glow: [0.0, 0.45], expo: [0.1, 0.8], lamp: [0.0, 0.7], win: [0.04, 0.9], swap: 0.4, keyWall: [0.2, 0.9], keyCap: 0.7 },
+    // the slow return to the cold calm: the warm sun and the sky's rose go together; the wall comes most of its way with
+    // the light (its dark base in the leads' water: with a third, the leads went flatter mid-change than at rest)
+    'after>far': { keyDir: [0.05, 0.85], key: [0.05, 0.8], ice: [0.2, 0.9], sky: [0.0, 0.8], wall: [0.0, 1.0], wcol: [0.05, 0.85], glow: [0.25, 1.0], expo: [0.1, 0.9], lamp: [0.1, 0.9], win: [0.05, 0.96], keyWall: [0.15, 0.95], keyCap: 0.8 },
     // the others (keys only): everything together, the sun a little ahead
-    any: { keyDir: [0.0, 0.8], key: [0.0, 0.8], ice: [0.1, 0.9], sky: [0.1, 0.9], wall: [0.0, 1.0], glow: [0.15, 0.95], expo: [0.1, 0.9], lamp: [0.1, 0.9], win: [0.3, 0.72] },
+    any: { keyDir: [0.0, 0.8], key: [0.0, 0.8], ice: [0.1, 0.9], sky: [0.0, 0.85], wall: [0.0, 1.0], wcol: [0.05, 0.85], glow: [0.15, 0.95], expo: [0.1, 0.9], lamp: [0.1, 0.9], win: [0.05, 0.96] },
   },
   ramp: 0.12,        // a value only one set builds goes out over this much before the swap, and comes in after it
   // the shadow lengthens as after's sun comes down to it: its light's elevation (deg) at the swap
@@ -68,8 +77,8 @@ const GROUP = {
   uKeyDir: 'keyDir', uGlowDir: 'keyDir', uBandDir: 'keyDir',
   uKeyCol: 'key', uGlowCol: 'key', uGlowW: 'key', uBand: 'key', uBandK: 'key', uStreak: 'key', uStreakCol: 'key',
   uZenith: 'sky', uHorizon: 'sky', uAmbSky: 'sky', uAmbGround: 'sky', uFog: 'sky', uMist: 'sky', uWallHigh: 'sky',
-  uWallN: 'wall', uWallT: 'wall', uWallGeo: 'wall', uWallTop: 'wall', uWallCol: 'wall', uWallLit: 'wall', uFringe: 'wall', uUnder: 'wall',
-  uShelf: 'wall', uStrip: 'wall', uWallShape: 'wall', uWallHaze: 'wall', uBillow: 'wall', uShelf2: 'wall', uFace2: 'wall', uFace3: 'wall', uFace4: 'wall',
+  uWallN: 'wall', uWallT: 'wall', uWallGeo: 'wall', uWallTop: 'wall', uWallCol: 'wcol', uWallLit: 'wall', uFringe: 'wall', uUnder: 'wcol',
+  uShelf: 'wall', uStrip: 'wall', uWallShape: 'wall', uWallHaze: 'wcol', uBillow: 'wall', uShelf2: 'wall', uFace2: 'wall', uFace3: 'wall', uFace4: 'wall',
   uSheet0: 'glow', uSheet1: 'glow', uSheet2: 'glow', uSheet3: 'glow', uSheetCol: 'glow', uWallGlow: 'glow', uWallLDir: 'wall',
   uRiverO: 'glow', uRiverD: 'glow', uRiverA: 'glow', uRiverB: 'glow', uRain: 'glow', uBudVeil: 'glow',
   uIce: 'ice', uRipple: 'ice', uOpen: 'ice',
@@ -171,7 +180,7 @@ export const LIGHT = {
   version: 0,              // bumped whenever cur changes
 };
 
-const GROUPS = ['keyDir', 'key', 'sky', 'wall', 'glow', 'ice', 'expo', 'lamp'];
+const GROUPS = ['keyDir', 'key', 'sky', 'wall', 'wcol', 'glow', 'ice', 'expo', 'lamp'];
 function groupWeights(s) {
   const g = {};
   const P = LIGHT.plan, tgt = pure(LIGHT.target);
@@ -186,11 +195,13 @@ function groupWeights(s) {
 export function tick(dt) {
   const T = LIGHT_T, s = LIGHT.s;
   if (!LIGHT.lag) { LIGHT.q = LIGHT.reduced ? s : sstep(LIGHT.plan.wall[0], LIGHT.plan.wall[1], s); return; }
-  if (s < 1) { LIGHT.q = T.keyCap * sstep(T.keyWall[0], T.keyWall[1], s); LIGHT.qd = 0; return; }
+  // (light2: a change may set its own lag)
+  const kw = LIGHT.plan.keyWall || T.keyWall, cap = LIGHT.plan.keyCap ?? T.keyCap;
+  if (s < 1) { LIGHT.q = cap * sstep(kw[0], kw[1], s); LIGHT.qd = 0; return; }
   LIGHT.qd = Math.min(1, (LIGHT.qd || 0) + dt / T.keyDrift);
   // (it leaves at the speed it had and eases out: a cubic from the cap to 1)
   const x = LIGHT.qd, v0 = 0;
-  LIGHT.q = T.keyCap + (1 - T.keyCap) * (1 - (1 - x) * (1 - x) * (1 - x) * (1 - v0));
+  LIGHT.q = cap + (1 - cap) * (1 - (1 - x) * (1 - x) * (1 - x) * (1 - v0));
 }
 const dot3 = (w, f) => w[0] * f(NAMES[0]) + w[1] * f(NAMES[1]) + w[2] * f(NAMES[2]);
 
@@ -225,7 +236,7 @@ export function weights() {
 }
 // the change's own window and swap (fractions)
 export const win = () => LIGHT.plan.win;
-export const swapAt = () => (LIGHT.plan.win[0] + LIGHT.plan.win[1]) / 2;
+export const swapAt = () => LIGHT.plan.swap ?? (LIGHT.plan.win[0] + LIGHT.plan.win[1]) / 2;
 
 // ---- the drivers
 // (scene.js calls these; `drawnFrom` is the set on screen when the change begins)
