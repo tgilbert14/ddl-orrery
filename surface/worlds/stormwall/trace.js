@@ -51,7 +51,11 @@ export const TRACE = {
   trough: { half: 0.2, depth: 0.03, step: 0.25, shoulder: 0.25, downhill: 3.0, back: 0.3,
     // (trace3) its centre line wanders about the walker's path (m, over metres, fixed on the ground), and it takes only
     // where the snow is soft: the depth and shoulders scaled by patches of crust and drift (scale m) that leave gaps
-    wander: 0.08, wanderScale: 3.5, softScale: [11, 3.7] },
+    wander: 0.08, wanderScale: 3.5, softScale: [11, 3.7],
+    // (polish1) the youngest trail is clearest: within `young[0]` m of the walker the soft-snow factor is no lower than
+    // `youngFloor`, easing to its own value by `young[1]` m (the trail stamped with the floor is eased back as the walker
+    // leaves it, so nothing is left deeper than it would have been)
+    youngFloor: 0.6, young: [12, 20] },
   // the steps inside it: secondary, elongated along the heading, a small offset left and right, jittered (semi-axes m)
   print: { len: 0.15, wid: 0.06, depth: 0.022, side: 0.05, jitter: [0.05, 0.025, 0.15] },
   staff: { r: 0.05, depth: 0.005, tick: 0.09 },               // the staff's hole (barely: a row of holes read as dots) and its tick on bare ice
@@ -79,6 +83,8 @@ export function createTrace(renderer) {
   const uShift = uniform(new THREE.Vector2());   // (new centre - old centre) / size
   const uHeal = uniform(new THREE.Vector2());    // (e-foldings this pass, 1 if it heals)
   const uTC = uniform(new THREE.Vector2());      // world centre of the window being written (the trough's wander is fixed on the ground)
+  const uWk = uniform(new THREE.Vector4());      // (polish1) the walker now (x, z) and at the last pass (z, w), m from the new centre
+  const uWkOn = uniform(0);                      // 1 when the walker moved since the last pass (the young floor eases)
   const slotA = [], slotB = [], slotC = [];
   for (let i = 0; i < TRACE.slots; i++) {
     slotC.push(uniform(new THREE.Vector4()));  // trough: the ground's downhill slope (x, z)
@@ -109,7 +115,20 @@ export function createTrace(renderer) {
     const p = L.sub(0.5).mul(size).toVar();
     const PR = TRACE.print, TR = TRACE.trough;
     // (trace3) soft snow or crust at a ground point: patches some metres to tens of metres long, gaps where the crust held
-    const softAt = (w) => smoothstep(-0.35, 0.25, mx_noise_float(vec3(w.div(TR.softScale[0]), 13.7)).add(mx_noise_float(vec3(w.div(TR.softScale[1]), 17.9)).mul(0.45))).mul(0.8).add(0.2);
+    const softRaw = (w) => smoothstep(-0.35, 0.25, mx_noise_float(vec3(w.div(TR.softScale[0]), 13.7)).add(mx_noise_float(vec3(w.div(TR.softScale[1]), 17.9)).mul(0.45))).mul(0.8).add(0.2);
+    // (polish1) the floor near the walker: the soft factor as stamped, by the texel's distance from a walker position
+    const floorAt = (d) => float(TR.youngFloor).mul(float(1.0).sub(smoothstep(TR.young[0], TR.young[1], d)));
+    const softAt = (w) => max(softRaw(w), floorAt(length(p.sub(uWk.xy))));
+    // (polish1) the walker has moved: the trail already laid is eased from the floor it had to the one it has now
+    // (the ratio telescopes over passes; only where the floor changes, and only where there is relief)
+    If(uWkOn.greaterThan(0.5).and(abs(c.x).greaterThan(1e-5)), () => {
+      const dn = length(p.sub(uWk.xy)), dp = length(p.sub(uWk.zw));
+      If(min(dn, dp).lessThan(TR.young[1]), () => {
+        const s0 = softRaw(uTC.add(p)).toVar();
+        const r = max(s0, floorAt(dn)).div(max(s0, floorAt(dp)));
+        c.assign(vec4(c.x.mul(r), c.y, c.z, c.w));
+      });
+    });
     for (let i = 0; i < TRACE.slots; i++) {
       const A = slotA[i], B = slotB[i], C = slotC[i];
       // a step: an elongated soft dip pressed into the trough's floor (added to what is there, so it deepens the floor
@@ -244,6 +263,7 @@ export function createTrace(renderer) {
   let since = Infinity;    // e-foldings since the last stamp (the map is idle and cleared past TRACE.idle)
   let lastWalked = null;
   let lastT = null;        // (trace2) where the last trough capsule ended
+  let lastWk = null;       // (polish1) the walker at the last pass
   // (trace3) a smooth value noise in -1..1 on the ground (for the trough's wander)
   const h2 = (i, j) => { const v = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
   const vnoise2 = (x, z) => { const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j, sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
@@ -327,6 +347,12 @@ export function createTrace(renderer) {
     }
     if (stampNow) wait = 0;
     uTC.value.set(nx, nz);
+    // (polish1) the walker now and at the last pass (the young floor); without a walker position, the floor at the centre
+    const wkx = info && info.x !== undefined ? info.x : wx, wkz = info && info.x !== undefined ? info.z : wz;
+    const pw = lastWk || [wkx, wkz];
+    uWk.value.set(wkx - nx, wkz - nz, pw[0] - nx, pw[1] - nz);
+    uWkOn.value = pw[0] !== wkx || pw[1] !== wkz ? 1 : 0;
+    lastWk = [wkx, wkz];
     src.value = rts[cur].texture;
     const dst = 1 - cur;
     renderer.setRenderTarget(rts[dst]); renderer.render(scene, cam); renderer.setRenderTarget(null);
@@ -348,7 +374,7 @@ export function createTrace(renderer) {
     get stats() { return { ...stats, pend, since }; },
     target() { return rts[cur]; },
     texel,
-    clear: () => { clearAll(); initialised = false; queue.length = 0; uOn.value = 0; pend = 0; since = Infinity; wait = 0; },
+    clear: () => { clearAll(); initialised = false; lastWk = null; queue.length = 0; uOn.value = 0; pend = 0; since = Infinity; wait = 0; },
     dispose() { for (const rt of rts) rt.dispose(); update.dispose(); quad.geometry.dispose(); },
   };
 }
