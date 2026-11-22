@@ -35,7 +35,7 @@ screen), and a starting pitch of 4 degrees (`world.js VIEW`). The look test keep
 - **The world** (`world.js`) meets the contract in `engine/world.js`. `height` is the look test's verified
   `ground()[0]`; `heightD` is its slope over 0.35 m either side (a stride: a raft's edge a hand high is a step,
   not a wall). `figure: false`; `sound()` rejects (the engine shows "No sound"); the trace is a stand-in that
-  draws nothing (`trace-none.js`); `events: []`. The walker's limits for ice are the world's `walker` block,
+  draws nothing (`trace-none.js`; since trace1 the trace is `trace.js`, see "The walker's trace"); `events: []`. The walker's limits for ice are the world's `walker` block,
   which the engine lays over its `WALK` before it makes the walker (no slide below 34 degrees, no climb above
   38, no slip-face sink).
 - **Open water** (a lead, a melt pool, the open sea): `blocked(x, z)` is true at water and within 0.25 m of
@@ -621,3 +621,103 @@ Logs, scripts and sheets: `.claude/stormwall/work/edge2/` (`sheets/bank-before-a
   fine sparkle of far detail, not as a pop; judged on the clip, not proven invisible.
 - The first change to each time costs one long frame (65 to 100 ms) behind the cross-fade (now also the
   baking of its water's sky map).
+
+## The walker's trace (trace1, 21 Nov 2026: playbook step 4)
+
+Logs, scripts, frames and sheets: `.claude/stormwall/work/trace1/` (`sheets/trace-times.jpg`, `trace-surfaces.jpg`,
+`trace-age.jpg`, `trace-backends.jpg`, `trace-first.jpg`, `clip-trace-after.mp4`, `clip-trace-near.mp4`; `logs/`); the
+scripts are in `work/harness/` (its README). "Before" is edge2 (c4d56cc), served as `e2` from a worktree of its own.
+
+### What it is
+
+Where the Pilgrim walks, the snow remembers it for a while and the wind takes it back. At the follow camera's distance
+(boom 21 m) a print is a dozen pixels, so it is drawn as soft, wide, low paired dents with the hem's faint drag between
+them, seen by shading only (no vertex moves: `world.height` and the hem are untouched):
+
+- **On snow** (the drift, the hummock's flanks, the lee tails; wherever the ground's `snowM` is): the trail's slope is
+  added to the snow's normal; a dent's floor is darker by its depth (it takes less of the sky: the only way a print
+  reads under far's and near's overcast); trodden snow is packed (its grain and sastrugi evened out, a little greyer).
+  In after the dent's floor and near wall also lose the low key's share of the light, per channel, so what is left in
+  them is the sky's cold colour, and the far rims catch the warm light through the slope. Far: a slightly greyer,
+  flatter line of soft dots; near: barely there except in the lantern's pool and up close; after: dots with lit rims
+  and a band where the bright sastrugi streaks are pressed flat.
+- **On bare ice**: a faint dull, paler matte where feet and hem have scuffed it, and a faint pale tick where the staff
+  strikes (both small in the albedo; at the follow distance I could not see either).
+- **Never on water, within 2 to 3 cm of the water's level, on a steep face or on the sea bank's face** (masked in the
+  ground's shader by the same terms the bank's shading uses).
+- Per time (`params.js FIGURE[time].trace`): `relief`, `tone`, `ao`, `flat`, `shade` (after only; 0 builds nothing),
+  `scuff`, `tick`.
+
+### How it is stored and aged (`trace.js`)
+
+- Two half-float RGBA render targets, ping-pong (the Dust Sea's pattern; the same on WebGPU and WebGL2), 1280 x 1280
+  texels over 80 m (6.25 cm texels): R relief in metres, G trodden, B scuff, A staff tick. The window follows the
+  walker (the engine centres it 10 m behind along the way of travel in third person) and moves in whole texels.
+- Stamps (the walker's feet, the Pilgrim's hem drag and staff plants, a landing's skid) wait for a pass: at most 0.12 s
+  or 8 of them. Prints are ellipses (0.36 x 0.17 m, 3 cm deep) with a soft wall and a low rim pushed out toward the toe.
+- **The wind clock**: it runs at 1 / tau per second for the time on screen (tau: near 20 s, far 40 s, after 70 s).
+  Each time it gains 0.02 a pass blurs every texel a little toward its four neighbours (a pair of prints softens into
+  one groove) and decays it (relief e^-1 per tau, trodden e^-0.7, scuff e^-1.3, tick e^-2.2). A half float cannot hold
+  a per-frame decay; a 2 % step it can. **Under reduced motion the clock runs by distance walked** (1.6 m counts as a
+  second), so the trail forms as you walk and nothing changes while you stand. 9 e-foldings after the last stamp the
+  map is cleared and the ground's branch is off again.
+- **The cap**: the window is all the memory there is (2 x 1280^2 x 8 bytes = 26 MB of GPU memory, fixed). Trail more
+  than about 50 m behind the walker leaves the window and is gone (faded over the window's last 6.4 m); in practice
+  near's trail is a suggestion after a minute and gone after three. A device loss or a reload loses the trail.
+- **The ground** (`tsl-material.js`, opts.trace, built only in a walk started in third person, with the figure's
+  ground): one texture fetch per ground pixel in the window while anything is stamped; the slope's four more only where
+  there is relief. Every term is in a branch on the trace's own uniform (on once something is stamped), so an unwalked
+  ground is drawn exactly as before. Three things written the obvious way moved calm pixels by one level although they
+  sat in a branch that never ran (the compiler sharing terms with the calm path): the dent's shade taken off the lit
+  colour (3 pixels at the stand in after), and the scuff taken off the sheen (4 pixels on the hummock in after). Both
+  are now folded into the albedo. `?view=first` builds none of it (and runs no pass); V from a third-person start shows
+  the trail in first person.
+- **Engine changes** (optional, inert for the Dust Sea; its 16 stills byte-identical): `trace.update` takes a sixth
+  argument `{ time, reduced, walked }` (the Dust Sea's ignores it); `state().trace` includes a trace's `stats` if it has
+  them; a test-only `__walk.project(x, y, z)`. `trace-none.js` is gone. Scripts-only switches: `?prof=notrace` (scene.js:
+  no trace in the ground), `snowdbg`, `trdbg`, `trdbg2` (debug colours).
+
+### Gates (trace1, final code fb7581d; README in the next commit)
+
+- Byte-identical: look test 12 of 12 and Dust Sea 16 of 16 against `baseline-669ec0e/run1`; first person 6 of 6 against
+  `baseline-fp6-seam`; consoles empty on all 46 (`trace1/stills-final`).
+- Third person standing, no walking (stand, ledge, edge x far, near, after x both backends, `stills.mjs --set=tp18`):
+  16 of 18 byte-identical to edge2 rendered in the same session; the two that differ are WebGL2's not-repeatable ridge
+  band (rows 523 to 630; ledge-near-gl 6231 px, edge-far-gl 1027 px). edge2 itself differs from its own earlier render
+  on two WebGL2 stills in the same band (`tp18-e2` against `tp18-e2b`).
+- Frame time, 2880 x 1800, near, lowest of three, roots interleaved (`perftrace.mjs`; `logs/perf-final-*.txt`). Standing
+  where the 60 m walk stopped, the trail in view (camera behind / in front / left / right): WebGPU batched 5.21 / 5.97 /
+  5.65 / 4.91 (edge2 5.08 / 5.84 / 5.51 / 4.77: +0.13 to +0.14); WebGL2 synced median 6.0 / 6.8 / 6.6 / 5.7 (5.9 / 6.7 /
+  6.5 / 5.6: +0.1). The 60 m walk, synced: WebGPU mean 6.12, worst 7.9 (edge2 5.98 / 7.9); WebGL2 9.96 / 14.6 (9.95 /
+  14.1); no frame over 16.7 on either.
+- The long walk (`longwalk.mjs --plan='[[2.5,9999]]' --m=430`, a circle about 74 m across, 430 m, the trail crossing
+  itself): per 50 m the mean is flat, WebGPU 6.81 to 6.93 (edge2 the same path 6.65 to 6.77), worst 8.9 to 10.1;
+  WebGL2 7.35 to 7.48, worst 9.4 to 9.9; the JS heap wanders 88 to 115 MB with no trend; 3674 passes, the GPU memory
+  fixed. (The default plan meets water after 200 m and wanders: `logs/longwalk.txt`, also flat until then.)
+- Hem (`hem.mjs`) and the camera at the edge (`camera.mjs`, near and after): the same numbers as edge2 (hem: the 60 m
+  walk 1.7 cm over / 9.7 in, to the sea 0.8 / 8.9, along the bank -0.1 / 7.7; camera: never over water, lowest 3.29 m,
+  largest move 0.47 m).
+- Keys 1 to 3 and V on both backends, with and without reduced motion (`logs/gates-keys.jsonl`). Changing the time with
+  a trail on the ground re-lights it in the new light (`relight.mjs`, both backends; `trace1/relight/`).
+- `still.mjs`: fails without reduced motion and passes with it, with no trail and (`--walk=10`, the figure left 10 s to
+  settle) with a trail behind: WebGPU 0 pixels change, no trace pass between the grabs; WebGL2 the figure 0, the trace
+  0 passes, and 3969 pixels of far ice change (the worker's ridge mesh, as with no walk: 4079). Without reduced motion
+  4 heal passes run between the grabs (the trail ages while you stand), as it should.
+- Device loss (`loss.mjs`, both backends): the trail is lost, the map comes back empty, the next walk stamps it again;
+  console empty. Consoles were empty on every page this pass opened.
+- Trail on the right ground: by stills (`trace-surfaces.jpg`) and the debug view (`?prof=trdbg`): nothing on water or
+  the bank's face where the walk to the sea stops; bare ice near-clean at the follow distance.
+
+### Wrong or not done (trace1)
+
+- At the follow camera's distance the trail is subtle: in far a line of soft paired dots, in after dots and a pressed
+  band, in near nearly nothing outside the lantern's pool. In the 30 s clips at half size it is hard to see at all.
+- Up close (first person, the hummock's ramp) the prints are round soft dark blobs in two even columns, not footprints;
+  on the ramp in after they read a little like a dotted line. The hem's drag between them does not show.
+- The look back from above shows the oldest part (25 s) only as a faint suggestion; past 50 m the window drops it.
+- The scuff and the staff's tick on bare ice are too faint to see at the follow distance (by design, but unverified as
+  "read" at all).
+- The trace is the snow's: on the hummock it follows the drift, and where a slab face is snow-covered at a steep angle
+  the steep mask cuts it off.
+- Not checked: a phone; a running walk; a slide on the hummock (the groove stamp is untested visually); the figure
+  look test (`?figure=`).
