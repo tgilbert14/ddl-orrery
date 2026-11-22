@@ -45,6 +45,12 @@ export const FOLLOW = {
   // round to the nearest bearing that is dry, at most drySwing rad/s; the shortening eases in over dryIn s
   // and out over dryOut s. Inert where world.water is not given: the Dust Sea's camera is as it was)
   dryMargin: 1.6, dryMin: 0.45, drySwing: 1.4, dryIn: 0.18, dryOut: 1.2, dryStep: 0.5, dryPull: 9,
+  // (edge pass, both off by default: the camera as it was) dryHold: the boom's end stays on the stretch of dry
+  // ground it is on, along its bearing: it neither grows nor shortens across water to another stretch (the
+  // camera, trailing the end, crossed the water on the way), and where that stretch is too short it swings.
+  // drySlide: the player's orbit, turned toward the water, stops at the limit itself (searched along the turn)
+  // instead of where the frame before left it, and so slides along the limit as the limit moves
+  dryHold: false, drySlide: false,
 };
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -105,11 +111,32 @@ export function createFollow({ reduced = false } = {}) {
     }
     return top !== null ? Math.max(0, Math.min(reach, top - M)) : 0;
   }
+  // (world.water, dryHold) the stretch of dry ground along the bearing behind yaw that holds horizontal distance h
+  // from (x, z): [first, last] (m) dry, marched every dryStep/2 m out to lim; null if h is over water
+  function dryStretch(x, z, yaw, h, lim) {
+    const cx = -Math.cos(yaw), cz = -Math.sin(yaw), st = FOLLOW.dryStep * 0.5;
+    const wet = (d) => water(x + cx * d, z + cz * d);
+    if (wet(h)) return null;
+    let a = h, b = h;
+    while (a - st >= 0 && !wet(a - st)) a -= st;
+    if (a - st < 0 && a > 0) a = 0;
+    while (b + st <= lim && !wet(b + st)) b += st;
+    if (b + st > lim) b = Infinity;
+    return [a, b];
+  }
   // the dry bearing nearest yaw for a boom of horizontal length need (or null), searched every 5 degrees
-  function dryYawNear(x, z, yaw, need) {
+  // (dryHold: hc the boom's present horizontal length: the end, on dry ground at hc, has dry ground out to need without
+  // crossing water, so the boom can grow there without the camera passing over any)
+  function dryYawNear(x, z, yaw, need, hc = null) {
+    const M = FOLLOW.dryMargin;
+    const ok = (y) => {
+      if (hc === null) return dryReach(x, z, y, need) >= need;
+      const h = dryStretch(x, z, y, Math.min(hc, need), need + M);
+      return !!h && h[1] - M >= need && (h[0] === 0 || h[0] + M <= Math.min(hc, need));
+    };
     for (let k = 1; k <= 36; k++) for (const sg of [1, -1]) {
       const y = yaw + sg * k * 5 * Math.PI / 180;
-      if (dryReach(x, z, y, need) >= need) return wrapPi(y);
+      if (ok(y)) return wrapPi(y);
     }
     return null;
   }
@@ -196,8 +223,15 @@ export function createFollow({ reduced = false } = {}) {
         let dx = look.dx;
         if (water && dx) {
           const ce = Math.cos(s.elev), need = s.Lt * FOLLOW.dryMin * ce;
-          const r1 = dryReach(f.x, f.z, s.yaw + dx, need);
-          if (r1 < need - 0.01 && r1 < dryReach(f.x, f.z, s.yaw, need) - 0.01) dx = 0;
+          const r1 = dryReach(f.x, f.z, s.yaw + dx, need), r0 = dryReach(f.x, f.z, s.yaw, need);
+          if (r1 < need - 0.01 && r1 < r0 - 0.01) {
+            if (FOLLOW.drySlide && r0 >= need - 0.01) {
+              // (drySlide) as far along the turn as the boom's end stays over dry ground: the limit itself
+              let lo = 0, hi = 1;
+              for (let it = 0; it < 8; it++) { const m = (lo + hi) / 2; if (dryReach(f.x, f.z, s.yaw + dx * m, need) >= need - 0.01) lo = m; else hi = m; }
+              dx *= lo;
+            } else dx = 0;
+          }
         }
         s.yaw = wrapPi(s.yaw + dx); s.elev = clamp(s.elev - look.dy, FOLLOW.elevMin, FOLLOW.elevMax);
       }
@@ -243,19 +277,42 @@ export function createFollow({ reduced = false } = {}) {
     // (world.water) the boom's end over dry ground: shortened, and past dryMin swung round, both eased
     if (water && dt > 0) {
       const ce = Math.cos(s.elev), need = Lt * FOLLOW.dryMin * ce;
-      let reach = dryReach(f.x, f.z, s.yaw, Lt * ce);
+      // (dryHold) the stretch of dry ground the boom's end is on: it stays on it (it may not grow across water to the
+      // next, nor shorten across water to a nearer one); null while the end is over water (then as before)
+      // (the camera's own horizontal distance from the figure: it trails the boom's end on its spring, and it is the
+      // camera that must not cross the water)
+      const hc = Math.hypot(s.cam[0] - f.x, s.cam[2] - f.z);
+      const reachOf = () => {
+        if (!FOLLOW.dryHold) return dryReach(f.x, f.z, s.yaw, Lt * ce);
+        const h = dryStretch(f.x, f.z, s.yaw, hc, Lt * ce + FOLLOW.dryMargin);
+        if (!h) {
+          // (the end over water: the way out is in, to the dry ground nearer the figure, never out across the water)
+          const cx = -Math.cos(s.yaw), cz = -Math.sin(s.yaw);
+          for (let d = hc; d > 0; d -= FOLLOW.dryStep * 0.5) if (!water(f.x + cx * d, f.z + cz * d)) return Math.max(0, d - FOLLOW.dryMargin);
+          return 0;
+        }
+        const end = Math.min(Lt * ce, h[1] - FOLLOW.dryMargin);
+        // (a stretch shorter than the margin's two ends holds nothing)
+        return end - Math.max(0, h[0] > 0 ? h[0] + FOLLOW.dryMargin : 0) >= 0 ? end : 0;
+      };
+      let reach = reachOf();
       if (reach < need) {
         // swing toward the nearest dry bearing (searched a few times a second; the player's orbit can push
         // against it but the boom does not stay over the water)
         s.dryAge -= dt;
-        if (s.dryYaw === null || s.dryAge <= 0) { s.dryYaw = dryYawNear(f.x, f.z, s.yaw, need); s.dryAge = 0.25; }
+        if (s.dryYaw === null || s.dryAge <= 0) { s.dryYaw = dryYawNear(f.x, f.z, s.yaw, need, FOLLOW.dryHold ? hc : null); s.dryAge = 0.25; }
         if (s.dryYaw !== null) { const d = wrapPi(s.dryYaw - s.yaw); s.yaw = wrapPi(s.yaw + clamp(d * 4 * dt, -FOLLOW.drySwing * dt, FOLLOW.drySwing * dt)); }
-        reach = dryReach(f.x, f.z, s.yaw, Lt * ce);
+        reach = reachOf();
       } else s.dryYaw = null;
-      const capT = Math.min(Lt, reach / ce);
+      // (dryHold) nor shorter than the near end of its stretch (with the margin), where water lies nearer the figure:
+      // there the boom stays out past its length rather than draw the camera in over the water
+      let loH = 0;
+      if (FOLLOW.dryHold) { const h = dryStretch(f.x, f.z, s.yaw, hc, Lt * ce + FOLLOW.dryMargin); if (h && h[0] > 0) loH = (h[0] + FOLLOW.dryMargin) / ce; }
+      const capT = Math.min(Math.max(Lt, loH), loH > 0 ? Math.max(reach, loH * ce) / ce : reach / ce);
       if (!Number.isFinite(s.cap)) s.cap = capT;
       s.cap += (capT - s.cap) * (1 - Math.exp(-dt / (capT < s.cap ? FOLLOW.dryIn : FOLLOW.dryOut)));
       if (s.L > s.cap) s.L = s.cap;
+      if (loH > 0 && s.L < loH) s.L += (Math.min(loH, s.cap) - s.L) * (1 - Math.exp(-dt / FOLLOW.dryIn));
     }
     // the pivot: no bob, smoothed (faster across, slower in height). In a leap it follows the figure
     // itself, more slowly, so the drop shows in frame
