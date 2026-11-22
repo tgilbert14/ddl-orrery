@@ -298,7 +298,7 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       // the answer: under the staff, then a ring running out (only the fractures show it: the caller's structure)
       If(TU.answer.w.greaterThan(0.0), () => {
         const r = length(xz.sub(TU.answer.xy)).toVar();
-        const ring = exp(pow(r.sub(TU.answer.z).div(TU.answer2.y), 2.0).negate()).mul(exp(r.div(-14.0)));
+        const ring = exp(pow(r.sub(TU.answer.z).div(TU.answer2.y), 2.0).negate()).mul(exp(r.div(-16.0))).mul(3.0);
         const core = exp(r.mul(r).div(-0.9)).mul(TU.answer2.x);
         oy.assign(ring.add(core).mul(TU.answer.w));
       });

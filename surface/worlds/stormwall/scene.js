@@ -390,7 +390,7 @@ export async function makeGraphics(opts = {}) {
         for (const m of meshes) m.position.set(origin[0], 0, origin[1]);
       }
       // (events1) the veil follows the sky; deep in the squall the sky itself is not drawn
-      if (veil) { veil.position.copy(sky.position); veil.visible = TU.on.value > 0.5; sky.visible = !SW.has('nosky') && !(TU.skyGone.value > 0.5); }
+      if (veil) { veil.position.copy(sky.position); veil.visible = TU.on.value > 0.5; sky.visible = !SW.has('nosky') && !(TU.skyGone.value > 0.5 && !SW.has('keepsky')); }
       const L = looks[active];
       L.mats.set('uPxA', (2 * Math.tan((cam.fov * DEG) / 2)) / Math.max(1, renderer.domElement.height));
       cull();

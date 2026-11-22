@@ -177,7 +177,7 @@ function createTransit({ reduced, rnd, mode }) {
     const s = { F: 1e5, Tr: 1e5, El: T.El, Et: T.Et, H: T.H[0], presence: 0, sigma: T.sigma.core, haze: 0, windK: 0, runs: 0, flood: null,
       cEye: T.cEye, cUp: T.cUp, cFace: T.cFace, warm: 0, lift: 0, toward: null, heal: 1, camT: 0, inside: 0, time: 'near', bend: 0 };
     // reduced motion: the held states
-    if (reduced) t = { approach: D.approach * 0.55, front: D.front * 0.62, inside: 22, clearing: 11, after: 40, return: 0 }[phase];
+    if (reduced) t = { approach: D.approach * 0.55, front: D.front * 0.62, inside: 22, clearing: 7, after: 40, return: 0 }[phase];
     if (phase === 'approach') {
       s.F = knots(T.lead.approach, t); s.presence = sstep(0, 6, t); s.H = lerp(T.H[0], T.H[1], t / D.approach);
       s.haze = T.haze[0] * sstep(10, 40, t); s.windK = lerp(0.12, 0.42, sstep(0, D.approach, t)); s.runs = sstep(4, 20, t);
@@ -190,7 +190,7 @@ function createTransit({ reduced, rnd, mode }) {
     } else if (phase === 'inside') {
       s.F = -25 - 40 * t; s.presence = 1; s.H = T.H[2];
       const sg = t < 12 ? lerp(T.sigma.early, T.sigma.core, sstep(0, 12, t)) : t < 35 ? T.sigma.core : lerp(T.sigma.core, T.sigma.late, sstep(35, 45, t));
-      const g = ov.gust ?? gustAt(t);
+      const g = ov.gust ?? (reduced ? 0.5 : gustAt(t));
       s.sigma = sg * (1 + T.sigma.gust * (g - 0.5) * 2 * (reduced ? 0 : 1));
       s.windK = 0.95 + 0.05 * g; s.runs = 1 - sstep(0, 10, t);
       s.heal = T.heal.inside; s.camT = 1; s.inside = 1; s.gust = g;
@@ -242,7 +242,7 @@ function createTransit({ reduced, rnd, mode }) {
     TU.flood.value.set(fl ? fl.c : 0, fl ? fl.half : 40, fl ? fl.k * 1.0 : 0, runs * 0.55);
     TU.floodD.value.set(-nL[0], -nL[1], runsClock, fl ? fl.k * 0.8 : 0);
     TU.answer.value.set(answer ? answer.x : 0, answer ? answer.z : 0, aR, answer ? aK : 0);
-    TU.answer2.value.set(aCore / Math.max(aK, 1e-3), 1.1);
+    TU.answer2.value.set(aCore / Math.max(aK, 1e-3), 1.6);
     TU.glow.value = (fl && fl.k > 0) || runs > 0.001 || answer ? 1 : 0;
     if (!live) TU.org.value.set(org[0], ground, org[1]);
   }
@@ -324,7 +324,8 @@ function createTransit({ reduced, rnd, mode }) {
     wind() {
       if (!S) return null;
       const g = S.gust ?? 0.5;
-      const k = Math.max(S.windK, hold.k);
+      // (under reduced motion the squall's wind is the whole wind: steady, nothing of the engine's gusts left in it)
+      const k = reduced ? 1 : Math.max(S.windK, hold.k);
       return { strength: lerp(1.1, 0.04, hold.k), gust: lerp(g, 0.5, hold.k), mix: k,
         figure: { k: S.windK * (1 - hold.k), lamp: 1.6 * S.inside * S.presence, lampT: 1 - 0.45 * S.inside * S.presence } };
     },
