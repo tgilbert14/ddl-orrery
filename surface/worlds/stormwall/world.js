@@ -8,11 +8,13 @@
 // The figure is the engine's (pilgrim.js, follow.js); this world gives it its ground (the figure's hooks
 // in tsl-material.js), its light and tone (figure-light.js), its wind, lantern and camera boom (below,
 // from params.js FIGURE), and what the camera stays above (surface: the ice or the water).
-// (trace1) the walker's trace (trace.js). (sound1) the sound (sound.js). Not yet: events.
+// (trace1) the walker's trace (trace.js). (sound1) the sound (sound.js). (events1) the transit and the staff's hold
+// (transit.js, transit-shade.js).
 //
 // URL switches of this world's own (the engine's are in engine/main.js):
 //   start=stand|ledge|edge  where the walk starts (default stand): see starts() below
 //   fov=N                   the vertical field of view (default 48, the Dust Sea's first person; 66 portrait)
+//   transit=now|fast|off|<phase>   the transit (the engine's switch for an event, transit.js)
 
 import * as P from './params.js';
 import { ground, surface as iceOrWater, HUMMOCK_ON, SEA_BANK, openness, vnoise } from './height.js';

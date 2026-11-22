@@ -1,8 +1,8 @@
 // Stormwall walk: the transit's shading (events1). The wall's passage over the visitor (transit.js) is drawn
-// here, in the world's own materials (tsl-material.js opts.transit: the ground, the ridge mesh, the sky, the
-// towers and growths, the sparks and lights) and over the figure (the engine's event fog hook). Every term sits
-// behind a branch on its own uniform (TU.on for the squall, TU.glow for the light under the ice), so a calm frame
-// is drawn exactly as before.
+// here, in a second set of the world's materials (tsl-material.js opts.transit; scene.js draws that set only while the
+// squall or the light under the ice is, so a calm frame is drawn by the calm set exactly as before): over the ground
+// and the ridge mesh at the mesh's vertices, over the sky as a veil at half resolution, over the towers and growths
+// per pixel, the sparks and lights by its transmittance, and over the figure (the engine's event fog hook).
 //
 // The squall is a shaped body, not a simulation (the Dust Sea storm's method, storm.js): a slab of blown snow
 // standing across the plain. Its leading face is a plane across the wall's bearing (TU.n.xy, the way it comes
