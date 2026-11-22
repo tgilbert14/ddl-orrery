@@ -58,8 +58,13 @@ export const ICE = {
   // width w (m) (wFar m more per metre from the eye on the GPU only, past w / wFar m: CPU and GPU agree about
   // the walker), at a distance from the level line measured in metres (the openness's own slope, in closed form),
   // the line broken by jag: waves [kx, kz (rad/m), phase, amplitude m] for its long wander, and a value noise
-  // [wavelength m, amplitude m] for its broken run
-  seaBank: { w: 0.8, wFar: 0.012, jag: { waves: [[0.61, 0.33, 1.3, 1.4], [-0.21, 0.52, 4.1, 1.1]], noise: [4.3, 1.1] } },
+  // [wavelength m, amplitude m] for its broken run. (edge2) The jag's slope stays under 0.8 everywhere, so the line
+  // never folds back on itself (edge1's, up to 2.3, closed on itself in small rings of ice standing in the water).
+  // slump: along the margin the ice sags toward the water over shelf m inland of the bank, by up to max of its
+  // freeboard, in bands [k1 rad/m, bent by k2, phase] a dozen metres across: the bank's face tall in places, slumped
+  // to nothing in others
+  seaBank: { w: 0.8, wFar: 0.012, jag: { waves: [[0.19, 0.13, 1.3, 1.6], [-0.17, 0.33, 4.1, 0.6]], noise: [6.0, 0.4] },
+    slump: { k1: [0.43, -0.31], k2: [0.07, 0.11], ph: 1.7, max: 0.9, shelf: 2.5 } },
   windDeg: -40,            // the wind blows toward this heading (sastrugi, scour, drifts, blowing snow,
                            // rime): from behind the visitor's right, so the rimed faces look back at them
 };

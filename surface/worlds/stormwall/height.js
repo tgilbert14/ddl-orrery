@@ -182,8 +182,11 @@ export function floeLevel(C, qx, qy, o, bank = null) {
   if (h2 < ICE.pThin) L = ICE.thin;
   if (bank) {
     // (none where the openness is 0, in the pack: faded in over its first 0.02, so nothing jumps there)
+    // bank[3]: (edge2) the slump here, 0..max: the ice sags toward the bank over the shelf inland of it
     const m = (h2 - 1.04 + o * 1.1) / Math.max(bank[0] * 1.1, 1e-4) + bank[1];
-    L += (ICE.sea - L) * sstep(-bank[2], bank[2], m) * sstep(0, 0.02, o);
+    const of = sstep(0, 0.02, o);
+    L -= L * bank[3] * sstep(-bank[2] - ICE.seaBank.slump.shelf, -bank[2] * 0.3, m) * of;
+    L += (ICE.sea - L) * sstep(-bank[2], bank[2], m) * of;
   } else if (h2 > 1.04 - o * 1.1) L = ICE.sea;
   return L;
 }
@@ -197,6 +200,12 @@ export function seaJag(x, z) {
   for (const [ax, az, ph, A] of J.waves) { const a = x * ax + z * az + ph, c = Math.cos(a); j += A * Math.sin(a); jx += A * c * ax; jz += A * c * az; }
   const n = vnoiseD(x / J.noise[0] + 17.3, z / J.noise[0] - 9.1);
   return [j + J.noise[1] * n[0], jx + J.noise[1] * n[1] / J.noise[0], jz + J.noise[1] * n[2] / J.noise[0]];
+}
+// (edge2) the slump along the margin at (x, z), 0..ICE.seaBank.slump.max
+export function seaSlump(x, z) {
+  const S = ICE.seaBank.slump;
+  const a = x * S.k1[0] + z * S.k1[1] + S.ph + 0.9 * Math.sin(x * S.k2[0] + z * S.k2[1]);
+  return S.max * sstep(0.15, 0.85, 0.5 + 0.5 * Math.sin(a));
 }
 // the openness's slope (m^-1) at (x, z), in closed form (openness above): [|grad|, gx, gz]
 const sstD = (a, b, x) => { const t = (x - a) / (b - a); return t <= 0 || t >= 1 ? 0 : 6 * t * (1 - t) / (b - a); };
@@ -282,11 +291,15 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
   const o = openness(x, z);
   const less = E[4] === 1;
   // (edge pass) the sea bank, where the openness is not flat (in the pack and out on the open sea it is)
-  const bank = SEA_BANK.on ? (o > 0 ? [openGrad(x, z)[0], seaJag(x, z)[0], ICE.seaBank.w] : [0, 0, ICE.seaBank.w]) : null;
+  const bank = SEA_BANK.on ? (o > 0 ? [openGrad(x, z)[0], seaJag(x, z)[0], ICE.seaBank.w, seaSlump(x, z)] : [0, 0, ICE.seaBank.w, 0]) : null;
   const LA = floeLevel(less ? A : B, qx, qy, o, bank), LB = floeLevel(less ? B : A, qx, qy, o, bank);
   const d = E[0], s = E[1], kind = E[2], hq = E[3], u = Math.abs(d);
   // (round seven: a ridge faded out near the visitor ends in a drifted joint)
-  const jw = kind === 0 ? Math.max(rw, I.joint) : kind === 3 ? Math.max(rw, I.joint * (1 - ridgeClear(x, z))) : rw;
+  let jw = kind === 0 ? Math.max(rw, I.joint) : kind === 3 ? Math.max(rw, I.joint * (1 - ridgeClear(x, z))) : rw;
+  // (edge2, the sea bank) an edge against a floe gone to the sea steps down over the joint's width at least (a ridge's
+  // or a rafted plate's edge stepped down to the water within a few centimetres: a cut the grid drew as a dark
+  // stair-stepped line)
+  if (bank && Math.min(LA, LB) < 0) jw = Math.max(jw, I.joint);
   const side = sstep(-jw, jw, d);
   const Ls = LA + (LB - LA) * side;
   let h = Ls, ridge = 0;
