@@ -627,7 +627,7 @@ export async function start(world) {
     for (const e of events) {
       if (!e.noPrint) G.trace.stamp(e);
       // No step sound while sliding: the slide voice carries it, and the sound module's levels assume the two do not overlap.
-      if (e.type === 'foot') { API.events.foot++; if (!(e.slide > 0.5)) { try { sound?.step(e.strength); } catch { /* no sound */ } } }
+      if (e.type === 'foot') { API.events.foot++; if (!(e.slide > 0.5)) { try { sound?.step(e.strength, e); } catch { /* no sound */ } } }
       else if (e.type === 'land') { API.events.land++; API.lastLand = e; try { sound?.land?.(Math.min(1, Math.max(0.3, (Math.abs(e.vy) + 0.3 * e.speed) / 5.5))); } catch { /* no sound */ } }
       else if (e.type === 'leap') { API.events.leap++; API.lastLeap = e; }
       else API.events.slide++;
@@ -665,7 +665,11 @@ export async function start(world) {
     try {
       const wnd = walker.wind(simTime);
       const ce = G.camera.matrixWorld.elements;   // the listener faces where the camera does
+      // (sound1) and where the walker is, the time of day (and while it changes, where to and how far the blend is) and
+      // the view: a world's sound may read the ground and the time (Stormwall's does; the Dust Sea's ignores them)
+      const tfS = timeFade && timeFade.phase === 'fading' ? Math.min(1, timeFade.t / TIME_FADE) : 0;
       const si = { windSpeed: wnd.windSpeed, windDirRel: wnd.windDirRel, exposure: ws.exposure, walkerSpeed: ws.speed, sliding: ws.sliding, listenerYaw: Math.atan2(-ce[10], -ce[8]),
+        x: ws.x, z: ws.z, timeName: timeNow.name, timeTo: timeFade ? timeFade.to.name : null, timeF: tfS * tfS * (3 - 2 * tfS), view: viewMode,
         ...(director ? director.sound() : {}) };
       if (soundLog) API.lastSoundIn = si;   // ?soundlog=1: a script renders the same sound offline
       sound?.update({ dt, ...si });
