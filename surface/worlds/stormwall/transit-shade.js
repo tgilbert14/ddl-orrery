@@ -325,7 +325,7 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       const wob = tnoise(vec2(b.div(55.0), 2.3)).mul(0.6).add(tnoise(vec2(b.div(17.0), 6.1)).mul(0.25)).toVar();
       const q = a.sub(TU.flood.x).add(wob.mul(TU.flood.y).mul(0.6)).div(TU.flood.y).toVar();
       // (events2: its front brighter and sharper, a long fading tail behind it: it is seen arriving and passing)
-      const prof = select(q.greaterThan(0.0), exp(q.mul(q).mul(-2.2)), exp(q.div(1.6)).mul(0.8).add(exp(q.mul(q).negate()).mul(0.2)));
+      const prof = select(q.greaterThan(0.0), exp(q.mul(q).mul(-1.6)), exp(q.div(1.0)));
       const band = prof.mul(tnoise(vec2(a.div(31.0), b.div(23.0)).add(vec2(4.0, 1.0))).mul(0.35).add(0.8)).mul(TU.flood.z).toVar();
       // (parted round the dome: none inside it, a short wake behind it along the flow)
       If(TU.dome.w.greaterThan(0.0), () => {

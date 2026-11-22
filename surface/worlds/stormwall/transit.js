@@ -81,7 +81,7 @@ export const TRANSIT = {
   // the sheet light: gaps (s) per phase, how many swells, the towers' shade in it
   flashes: { front: [6, 10, 0.35], inside: [3, 7, 1], clearing: [8, 14, 0.4] },
   // the flood under the ice (inside): when it starts and ends (s), its half width (m), speed (m/s), start (m behind)
-  flood: { from: 12, to: 44, half: 48, speed: 9.5, start: -170 },
+  flood: { from: 12, to: 44, half: 22, speed: 9.5, start: -170 },   // (events3: a band some tens of metres deep: each stretch lit for a few seconds)
   // the runs before the front (pulses travelling toward the visitor, m/s)
   runs: 14,
   // the hold: the dome's radius (m), how long it takes to form and to let go (s)
