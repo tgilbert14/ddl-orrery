@@ -86,7 +86,12 @@ export const TRANSIT = {
   // the runs before the front (pulses travelling toward the visitor, m/s)
   runs: 14,
   // the hold: the dome's radius (m), how long it takes to form and to let go (s)
-  dome: { r: 4.5, rise: 0.8, fall: 1.2 },
+  dome: { r: 4.5, rise: 0.8, fall: 1.2,
+    // (polish1) from the follow camera: the boom eased back by `back` m while it holds (so the pocket's edge is in frame;
+    // none under reduced motion); the camera's own clear pocket `pocket` m, as without the hold (it was shrunk to 2.5 m:
+    // from 9.5 m off, the dome then sat behind 7 m of snow and the hold made the view murkier); the lantern's pool
+    // brighter by `lamp` at full hold (the engine's storm lamp multiplier; was 1.8)
+    back: 2.5, pocket: 7, lamp: 3.0 },
   // the trace fills in (heal rate multiplier) in the squall
   heal: { front: 3, inside: 12 },
 };
@@ -312,7 +317,7 @@ function createTransit({ reduced, rnd, mode }) {
       TU.n.value.set(nL[0], nL[1], nT[0], nT[1]);
       TU.front.value.set(S.F, S.Tr, S.El, S.Et);
       // (the camera's clear pocket shrinks while the dome holds, so the dome's clear air reads against the snow)
-      TU.med.value.set(S.sigma, view === 'first' ? T.pocket.first : lerp(T.pocket.third, 2.5, hold.k), S.H, S.presence);
+      TU.med.value.set(S.sigma, view === 'first' ? T.pocket.first : lerp(T.pocket.third, T.dome.pocket, hold.k), S.H, S.presence);
       const cu = (cam[0] - at.x) * nL[0] + (cam[2] - at.z) * nL[1], cv = (cam[0] - at.x) * nT[0] + (cam[2] - at.z) * nT[1];
       TU.med2.value.set(densAt(S, cu, cv) / Math.max(S.presence, 1e-3), S.haze, T.hazeLam, T.hazeH);
       TU.cEye.value.set(...S.cEye); TU.cUp.value.set(...S.cUp); TU.cFace.value.set(...S.cFace);
@@ -369,7 +374,7 @@ function createTransit({ reduced, rnd, mode }) {
       // (under reduced motion the squall's wind is the whole wind: steady, nothing of the engine's gusts left in it)
       const k = reduced ? 1 : Math.max(S.windK, hold.k);
       return { strength: lerp(1.1, 0.04, hold.k), gust: lerp(g, 0.5, hold.k), mix: k,
-        figure: { k: S.windK * (1 - hold.k), lamp: (1.6 + 1.8 * hold.k) * S.inside * S.presence, lampT: 1 - 0.45 * S.inside * S.presence } };
+        figure: { k: S.windK * (1 - hold.k), lamp: (1.6 + T.dome.lamp * hold.k) * S.inside * S.presence, lampT: 1 - 0.45 * S.inside * S.presence } };
     },
     walk() {
       if (!S || hold.k > 0.5 || S.windK < 0.05) return null;
@@ -379,7 +384,7 @@ function createTransit({ reduced, rnd, mode }) {
       if (!S || !pos) return null;
       // (events2: toward the bearing where the face takes the nearest towers (820 m at -21, 4.2 km at -60): two in view)
       const tw = S.toward === 'lead' ? [pos[0] + Math.cos(T.watchDeg * DEG) * 600, pos[1] + Math.sin(T.watchDeg * DEG) * 600, 'transit-lead'] : S.toward === 'trail' ? [pos[0] + nT[0] * 600, pos[1] + nT[1] * 600, 'transit-trail'] : null;
-      return { boom: T.boom, amount: camK, lift: S.lift, toward: tw, shake: S.inside ? 0.3 * (S.gust ?? 0.5) : 0, cutTo: reduced && tw ? tw : null };
+      return { boom: T.boom + T.dome.back * hold.k * (view === 'third' && !reduced ? 1 : 0), amount: camK, lift: S.lift, toward: tw, shake: S.inside ? 0.3 * (S.gust ?? 0.5) : 0, cutTo: reduced && tw ? tw : null };
     },
     trace() { return S ? { healMul: S.heal } : null; },
     figure() {

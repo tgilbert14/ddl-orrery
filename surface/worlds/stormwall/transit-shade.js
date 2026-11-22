@@ -166,8 +166,12 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       // the hold's dome: a sphere about the staff's foot with the snow taken out, a little more of it at its rim
       If(TU.dome.w.greaterThan(0.0), () => {
         // (a soft round hole: no edge to draw, the air clearing toward the staff; its middle 1.6 m up)
-        const c = vec3(TU.dome.x, org.y.add(1.6), TU.dome.y);
-        path.subAssign(gaussInt(ro, rd, c, TU.dome.z.mul(0.8), Lm).mul(1.3).mul(TU.dome.w));
+        const c = vec3(TU.dome.x, org.y.add(1.6), TU.dome.y).toVar();
+        // (polish1: clearer, 1.6 of the snow's mean taken out at its middle, was 1.3; the wall round it is the curtains')
+        // (on the ground it is worked out at the mesh's vertices: far off, where its triangles are long, a ray grazing the
+        // dome's middle drew bright rows at the horizon, so there it goes out by 16 to 30 m, where the snow hides the ground anyway)
+        const gD = kind === 'ground' ? smoothstep(30.0, 16.0, L) : float(1.0);
+        path.subAssign(gaussInt(ro, rd, c, TU.dome.z.mul(0.8), Lm).mul(1.6).mul(TU.dome.w).mul(gD));
       });
       const tau = max(path, 0.0).mul(sig).toVar();
       // the blown snow ahead of the face (outside it): its density falls off away from the face and with height
@@ -310,14 +314,44 @@ export function makeTransitShade({ tnoise, lamp = null }) {
             nz.mulAssign(float(1.0).sub(smoothstep(0.05, 0.45, rd.y).mul(0.85)));
             const inDome = select(TU.dome.w.greaterThan(0.0), smoothstep(TU.dome.z.mul(0.85), TU.dome.z.mul(1.3), sqrt(r2)), float(1.0));
             // (events2) just outside the dome the snow streams thicker, wrapping round it: the pocket reads by contrast
-            const rim = exp(pow(sqrt(r2).sub(TU.dome.z.mul(1.2)).div(TU.dome.z.mul(0.35)), 2.0).negate()).mul(TU.dome.w).toVar();
-            const k = nz.mul(rim.mul(1.5).add(1.0)).add(rim.mul(0.35)).mul(TU.curt.y).mul(dIn).mul(inDome).mul(float(1.0).sub(exp(sig.mul(TU.curt.w).mul(-0.5))));
+            // (polish1: thicker, wider and streaming harder, so it reads from the follow camera too)
+            const rim = exp(pow(sqrt(r2).sub(TU.dome.z.mul(1.25)).div(TU.dome.z.mul(0.45)), 2.0).negate()).mul(TU.dome.w).toVar();
+            const k = nz.mul(rim.mul(2.6).add(1.0)).add(rim.mul(0.55)).mul(TU.curt.y).mul(dIn).mul(inDome).mul(float(1.0).sub(exp(sig.mul(TU.curt.w).mul(-0.5))));
             const cS = cm.mul(1.35).add(TU.cLow.mul(0.4).div(expo));
             // (thinner: what lies behind the slice shows a little more: the snow beyond it over the surface)
             const behind = mix(cm, col0, exp(sig.mul(max(dist.sub(tk), 0.0)).negate()));
             col.assign(select(k.greaterThan(0.0), mix(col, cS, clamp(k, 0.0, 0.7)), mix(col, behind, clamp(k.negate().mul(0.6), 0.0, 0.5))));
           });
         }
+      });
+      // (polish1) the hold's wall: a standing wall of blown snow just outside the dome, streaming round it at eye level, where
+      // a ray leaves the dome's cylinder (its far side: never between the eye and the staff when the eye is outside it). Soft
+      // everywhere: thin where the ray grazes the cylinder, fading with height and toward the ground it meets, broken by noise
+      if (kind !== 'glass' && kind !== 'figure') If(TU.dome.w.greaterThan(0.01), () => {
+        const Rc = TU.dome.z.mul(1.3);
+        const oc = ro.xz.sub(TU.dome.xy).toVar();
+        const a2 = max(dot(rd.xz, rd.xz), 1e-4);
+        const bq = dot(oc, rd.xz), cq = dot(oc, oc).sub(Rc.mul(Rc));
+        const disc = bq.mul(bq).sub(a2.mul(cq)).toVar();
+        If(disc.greaterThan(0.0), () => {
+          const sq = sqrt(disc);
+          const tw = bq.negate().add(sq).div(a2).toVar();
+          const Q = ro.add(rd.mul(tw)).toVar();
+          const yq = Q.y.sub(org.y);
+          const dq = Q.xz.sub(TU.dome.xy);
+          // streaming round the dome (along its circumference, with the wind's sense), leaning, two octaves
+          const th = atan(dq.y, dq.x).mul(Rc);
+          const sp = dq.x.mul(-WD[1]).add(dq.y.mul(WD[0])).div(Rc);   // which way round the wind takes it here
+          const s1 = th.sub(TU.curt.x.mul(2.2).mul(sp)).toVar();
+          const nz = tnoise(vec2(s1.div(2.6), yq.div(1.4).add(s1.mul(0.12)).add(4.4))).mul(0.6).add(tnoise(vec2(s1.div(0.9).add(3.0), yq.div(0.6).add(9.7))).mul(0.4));
+          const graze = smoothstep(0.0, 0.55, sq.div(sqrt(a2).mul(Rc)));
+          const band = smoothstep(-0.4, 0.4, yq).mul(float(1.0).sub(smoothstep(2.2, 5.0, yq)));
+          const meet = smoothstep(tw.sub(2.5), tw.add(3.0), dist);
+          const k = nz.mul(0.35).add(0.32).mul(graze).mul(band).mul(meet).mul(TU.dome.w).mul(TU.med.w).toVar();
+          // lit from inside by the lantern a little, the squall's own light otherwise
+          const cW = cm.mul(1.5).add(TU.cLow.mul(0.4).div(expo));
+          col.assign(mix(col, cW, clamp(k, 0.0, 0.6)));
+        });
       });
       // the lantern's glow in the snow: the single-scattering integral of a point light along the ray (an atan),
       // dimmed by the snow between it and the eye
