@@ -1490,59 +1490,53 @@ Sheets, clip, logs and scripts: `.claude/stormwall/work/light2/` (`sheets/change
   slope above a low follow camera it could fall into the share.
 - Not checked: a phone; the clip by ear; the transit's own changes in strips (only its console).
 
-## The streak, the hummock, near's sky south (humm1, 22 Nov 2026, code 26f5281)
+## The streak, near's sky south; the hummock tried and reverted (humm1, 22 Nov 2026, code 3db1ecc)
 
-Sheets, frames, logs and scripts: `.claude/stormwall/work/humm1/` (`sheets/lantern-streak.jpg`, `hummock.jpg`, `near-sky-south.jpg`;
-`scripts/band.mjs`, `humframes.mjs`, `skyframes.mjs`, `humhem.mjs`, `prof.mjs`, `parts.mjs`, `sheets.sh`). "Before" is 1b005cc, served as
-`base` from the detached worktree `W/hummbase`.
+Sheets, frames, logs and scripts: `.claude/stormwall/work/humm1/` (`sheets/lantern-streak-b.jpg`, `near-sky-south-b.jpg` are of this
+code; `lantern-streak.jpg`, `near-sky-south.jpg`, `hummock.jpg` of 26f5281, with the hummock; `scripts/band.mjs`, `skyframes.mjs`,
+`humframes.mjs`, `humhem.mjs`, `prof.mjs`, `parts.mjs`, `sheets.sh`, `sheets-b.sh`). "Before" is 1b005cc.
 
 - **The band below the figure in the follow view** was not the lantern: with the glint switched off (`?prof=nofigglint`) under a
   pixel changed; with the trace off (`notrace`) it went. It is the trail's trough seen along its length from behind: its walls,
-  at relief gain 3, one lit (+20 levels) beside one shaded (-25), ruled to the frame's edge. Far's relief is now 0.9 (near 3,
-  after 1.3 unchanged) and the trough's soft-snow patches leave real gaps (`trace.js softAt`: the crust holds more often, a third
-  noise at 1.3 m), so the trail is broken. The lantern's highlight on bare ice (`FIGURE[time].glintIce`, `tsl-material.js`) is a
-  glitter, not a streak: only within 4.5 m of the lantern (all of it inside 1.2 m), in 9 cm facets lit in patches, only on ice
-  bare enough to be wet (`bareW` over 0.3); its lobe 0.09 across, 0.14 along; far's k 6 to 2. Near's warm column below the figure
-  on bare ice is gone.
-- **The hummock** (`params.js G.hummock.crest`, `height.js hummock`, the same maths in `tsl-material.js`): a wind-cut crest (a raised
-  edge 0.18 m along the drift's crest line, which wanders 0.35 m), a cornice on its lee (the drift drops by a fifth of itself over
-  0.45 m past the lip, scalloped along the crest), fluted lee faces (0.14 m, 1.6 m down the slope by 0.6 across), sastrugi grooves
-  on the windward slope along the wind (0.1 m, 0.75 m across). None along the way up the lee tail (|b| under 0.9 to 1.9 m), so the
-  ramp is as before (largest rise 0.54 m/m, `prof.mjs`). Where a slab stands through the drift near the top (over 1.2 m up and
-  sloping), its broken edge is bare, darker blue-grey ice: how far the slab stands through is carried out of the ground in the
-  water slot in eighths (-200 less the height less 10 m per eighth), so the edge is crisp. In the shader each new term is taken
-  only where it is not 0 (the same heights) and the noises along the crest are sums of two sines (`wav`).
+  at relief gain 3, one lit (+20 levels) beside one shaded (-25), ruled to the frame's edge. Far's relief is now 0.9 and after's
+  0.7 (near stays 3), and the trough's soft-snow patches leave real gaps (`trace.js softAt`: the crust holds more often, a third
+  noise at 1.3 m), so the trail is broken and faint. The lantern's highlight on bare ice (`FIGURE[time].glintIce`,
+  `tsl-material.js`) is a glitter, not a streak: only within 4.5 m of the lantern (all of it inside 1.2 m), in 9 cm facets lit in
+  patches, only on ice bare enough to be wet (`bareW` over 0.3); its lobe 0.09 across, 0.14 along; far's k 6 to 2. Near's warm
+  column below the figure on bare ice is gone.
 - **Near's sky south** (near's set only, `WALK_SKY.near.brk.vary.vary2` and `.base`): the shafts' lean (a share wandering along the
   horizon, some the other way), spacing (warped by a slower noise), width and strength vary; over bearings about 104 to 260 a heavy,
   low cloud base: dark masses hanging to uneven depths (3.2 to 7.5 degrees), ragged below, darkest low, with paler gaps where the
   horizon's light comes through; the masses thin where a shaft hangs.
+- **The hummock, tried and reverted** (cc4045f, 26f5281; backed out in 5d45f94, so it is 1b005cc's exactly): a wind-cut crest, a
+  scalloped cornice on the lee, fluted lee faces, sastrugi on the windward slope, and the slabs' broken edges bared near the top
+  (how far a slab stood through carried out of the ground in the water slot). At the follow distance the change was small, it cost
+  up to +0.24 ms on WebGPU and +0.7 on WebGL2 (the hummock is taken three times a pixel), and from the stand in near the bared edges
+  along its skyline read as one dark blue-grey cap. The draped look is still there.
 
-### Gates (code 26f5281)
+### Gates (code 3db1ecc)
 
 - Look test 12/12 and Dust Sea 16/16 byte-identical to `baseline-669ec0e/run1`. Stormwall stills re-baselined into
-  `work/baseline-humm1/` (`fp6/`, `tp18/`, difference images in `diffs-vs-light2/`; `baseline-light2` kept): first person 5 of 6
-  identical, near WebGPU 33 pixels by one level on the horizon row (520; the haze strip baked from near's sky); third person the
-  6 edge stills identical, the stand and ledge stills changed only on the hummock (stand: the camera's foreground is its lee flank).
-  Run to run as before: WebGPU first person near differed once by its sparks after a cold cache; WebGL2's ridge band.
-- **Not met: calm cost.** 2880 x 1800, lowest of three, interleaved with 1b005cc (`logs/perf-gpu3.log`, `perf-gl.log`). WebGPU
-  +0.06 to +0.24 ms (stand h0 7.17 / 6.93, ledge 6.49 / 6.29, far 6.67 / 6.55, after 7.34 / 7.14, edge o0 6.31 / 6.24); the walk
-  6.55 / 6.41 (worst 8.2 / 8.0). WebGL2 +0.1 to +0.7 (stand h0 8.8 / 8.2, ledge 8.2 / 7.6, far 8.4 / 7.7, after 9.1 / 8.4, edge o0
-  7.5 / 7.5); the walk 9.61 / 9.98 (worst 16.4 / 15.0, none over 16.7). The cost is the hummock (three evaluations a pixel, each
-  with its new terms) and, in near looking south, the cloud base.
-- Through a change while walking (`light2/scripts/walkchange.mjs`, one run each): WebGPU worst 9.8 / 10.2 / 10.1 ms, WebGL2 11.2 /
-  11.1 / 11.6; none over 16.7.
-- Hem on the hummock (`humhem.mjs`; WebGPU at 26f5281, `logs/humhem-final.log`; both backends gave the same at cc4045f): up the
-  ramp and over the crest 8.9 cm over / 13.7 in (before 8.7 / 13.7), top 3.08 m both; across from beside the same as before; at
-  the cornice either side of the way up 14.2 / 19.1 and 8.0 / 14.6 (before 14.1 / 19.2 and 7.6 / 14.6): up to 4 mm more over,
-  within the run's noise but not better. The camera's lowest over the ground 0.35 m in both (never under it).
-- Consoles empty: keys 1 to 3 and V, both backends, with and without reduced motion; `?transit=fast` with a hold (`polish1/
-  scripts/fasthold.mjs`), both backends, third and first person, every phase. `still.mjs` passes with reduced motion (WebGPU 0,
-  WebGL2 4492 far-ice pixels, the ridge band) and fails without it.
+  `work/baseline-humm1b/` (`fp6/`, `tp18/`, difference images in `diffs-vs-light2/`; `baseline-light2` kept;
+  `baseline-humm1-SUPERSEDED/` holds the reverted hummock's). First person 5/6 identical, near WebGPU 33 pixels by one level on the
+  horizon row (520: the haze strip baked from near's sky). Third person: the 6 edge stills identical but WebGL2 edge near (the
+  ridge band); stand and ledge WebGPU 9 to 128 pixels about the figure's feet (the glitter; rows 694 to 807) and a few on the
+  horizon in near; WebGL2 the same plus the ridge band (rows 522 to 630, not repeatable run to run, as before). Two runs: only
+  WebGL2's ridge band differs between them.
+- **Calm cost** (2880 x 1800, lowest of three, interleaved with 1b005cc; `logs/perf-b-gpu.log`, `perf-b-gl.log`): looking away
+  from the south within noise on both backends (WebGPU h0 6.98 / 6.97, h45 6.53 / 6.53, far 6.49 / 6.58, after 7.16 / 7.13).
+  Near's sky south costs: WebGPU h135 +0.06, h180 +0.07, h225 +0.07, h270 +0.11, edge o120 +0.13, o180 +0.10; WebGL2 h135 0, h180
+  +0.2, h225 +0.1, h270 +0.2, edge o120 +0.1, o180 +0.1 (timer steps of 0.1). The 60 m walk (bearing 240, inside its window):
+  WebGPU 6.53 / 6.32 (worst 8.5 / 8.1), WebGL2 9.69 / 9.92 (worst 15.1 / 15.2); no frame over 16.7. Accepted by the lead: every view
+  it touches stays well under 7.5 ms on both backends.
+- Through a change while walking (`light2/scripts/walkchange.mjs`, at 26f5281, whose sky is this one): WebGPU worst 9.8 / 10.2 / 10.1
+  ms, WebGL2 11.2 / 11.1 / 11.6; none over 16.7.
+- Consoles empty (`logs/gates-b.log`): keys 1 to 3 and V, both backends, with and without reduced motion; `?transit=fast` with a
+  hold (`polish1/scripts/fasthold.mjs`), both backends, third and first person, every phase. `still.mjs` passes with reduced motion
+  (WebGPU 0, WebGL2 4492 far-ice pixels, the ridge band) and fails without it.
 
 ### Wrong or not done (humm1)
 
-- The calm cost above.
-- After's trail from the follow camera still reads as a faint pale ruled line near the figure (relief 1.3 there was left).
+- The hummock still reads draped (above).
+- Near's sky south costs 0.1 to 0.2 ms where it shows (accepted).
 - The glitter is seldom seen: the walker mostly stands on snow; not looked at on a long bare-ice walk.
-- From the stand at eye height in near, the hummock's bared slab edges along its skyline read as one dark blue-grey cap.
-- The GPU's heights against the CPU's on the hummock not probed (no probe in the walk build); the hem test agrees with before.
