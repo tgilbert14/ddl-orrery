@@ -39,7 +39,7 @@ export const TRACE = {
   edge: 0.08,          // the window fades out over this fraction of its width at each side
   slots: 8,            // stamps per pass
   stampWait: 0.12,     // a stamp waits at most this long for a pass (s)
-  heal: { step: 0.02, blur: 1.6 },   // a heal pass per 0.02 of an e-folding; blur: how far a pass mixes toward the neighbours
+  heal: { step: 0.02, blur: 0.5 },   // a heal pass per 0.02 of an e-folding; blur: how far a pass mixes toward the neighbours
   // e-folding time of the trail (s) per time of day: near's strong wind takes it fastest, after's still air slowest
   tau: { far: 40, near: 20, after: 70 },
   decay: [1.0, 0.7, 1.3, 2.2],       // per channel (relief, trodden, scuff, tick): the trodden tone outlives the relief a little
