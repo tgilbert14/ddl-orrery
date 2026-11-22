@@ -408,7 +408,7 @@ export function riverOf(u) {
 //            slope in the snow's normal, 1 its true slope), tone (trodden snow this much darker: greyer), ao (a dent's
 //            floor this much darker at full depth: it takes less of the sky), flat (its
 //            sastrugi this much flatter where trodden), shade (how dark a dent's floor and near wall are toward the
-//            key, 0: none built), scuff (bare ice: the sheen taken off where it is scuffed), tick (bare ice: the
+//            key, 0: none built), scuff (bare ice: a faint dull, paler matte where scuffed), tick (bare ice: the
 //            staff's pale tick). How fast it goes is trace.js TRACE.tau (per time)
 export const FIGURE = {
   far: { shadow: { az: 125, elev: 34, from: 'key', k: 0, amb: 0, reach: 6, pen: 0.06 }, sky: { k: 0.6, r: 1.15, skewAz: 115, skew: 0.15 },

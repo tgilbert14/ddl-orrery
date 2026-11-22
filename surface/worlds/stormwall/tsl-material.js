@@ -1809,6 +1809,9 @@ export function createTslMaterials(values, tex, opts = {}) {
       alb.assign(mix(alb, vec3(0.776, 0.81, 0.844), clamp(trH.trodden, 0.0, 1.0).mul(TRc.flat * 0.5).mul(trS)));
       alb.mulAssign(float(1.0).sub(clamp(trH.trodden, 0.0, 1.0).mul(TRc.tone).add(smoothstep(0.0, 0.026, trH.relief.negate()).mul(TRc.ao)).mul(trS)));
       alb.assign(mix(alb, vec3(0.62, 0.67, 0.71), clamp(trH.tick, 0.0, 1.0).mul(TRc.tick).mul(trI)));
+      // (bare ice where feet and hem have scuffed it: a faint dull, paler matte, the glaze broken. Folded into the
+      // albedo: a branch taking the sheen off the lit colour moved a few calm pixels on the hummock by a level)
+      alb.assign(mix(alb, alb.mul(0.9).add(0.035), clamp(trH.scuff, 0.0, 1.0).mul(TRc.scuff).mul(trI)));
       // a dent's floor and near wall in its own shade from a low key (after's sun; built only where it casts): the
       // key's share of the light here taken off. (Folded into the albedo: taken off the lit colour below, the branch
       // alone moved three calm pixels by a level, the compiler's doing)
@@ -1983,10 +1986,6 @@ export function createTslMaterials(values, tex, opts = {}) {
     const toWall = smoothstep(-0.1, 0.35, dot(normalize(Rs.xz), U.uWallN));
     const skyR = mix(skyBase(Rs), fc.mul(1.1), toWall).toVar();
     col.addAssign(skyR.mul(fr).mul(float(1.0).sub(snowM.mul(0.9))).mul(float(1.0).sub(rough.mul(0.6))).mul(occ).mul(float(1.0).sub(inSC.mul(0.55))));
-    // (trace1) bare ice where feet and hem have scuffed it: its wet sheen broken, a little duller
-    if (TRc) If(trH.live, () => {
-      col.subAssign(skyR.mul(fr).mul(float(1.0).sub(snowM.mul(0.9))).mul(float(1.0).sub(rough.mul(0.6))).mul(occ).mul(float(1.0).sub(inSC.mul(0.55))).mul(clamp(trH.scuff, 0.0, 1.0).mul(TRc.scuff).mul(trI)));
-    });
     // (fig1) the lantern's highlight: a normalised Blinn-Phong lobe of the lamp (a point, 1/d^2) with
     // Schlick's Fresnel (F0 0.02), in a surface of normal nn and sharpness m, weight kk; within 25 m
     const glint = FIG ? (nn, m, kk) => {
