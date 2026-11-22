@@ -44,7 +44,7 @@ export const TRACE = {
   tau: { far: 40, near: 20, after: 70 },
   decay: [1.0, 0.7, 1.3, 2.2],       // per channel (relief, trodden, scuff, tick): the trodden tone outlives the relief a little
   walkRef: 1.6,        // reduced motion: metres walked that count as a second of wind
-  print: { len: 0.17, wid: 0.08, depth: 0.026, rim: 0.2 },   // semi-axes (m), depth (m), rim as a share of the depth
+  print: { len: 0.18, wid: 0.085, depth: 0.03, rim: 0.2 },   // semi-axes (m), depth (m), rim as a share of the depth
   hem: { half: 0.075, depth: 0.007 },                         // the hem's drag: a groove this wide either side, this deep
   staff: { r: 0.05, depth: 0.016, tick: 0.09 },               // the staff's hole and the radius of its tick on bare ice
   idle: 9,             // e-foldings after the last stamp: the map is then cleared and the ground's branch turned off

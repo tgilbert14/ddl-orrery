@@ -1726,8 +1726,8 @@ export function createTslMaterials(values, tex, opts = {}) {
     const gFace = tan.mul(sl(tZ).x.mul(0.3)).mul(float(1.0).sub(foreK)).mul(float(1.0).sub(humK.mul(0.8)));
     const bareW = float(1.0).sub(snowM).toVar();
     const gD = gI.mul(0.9).add(gF.mul(0.35)).mul(bareW.mul(bareW)).add(gS.mul(U.uIce.z).add(gF.mul(0.3)).mul(snowM)).mul(float(1.0).sub(steep.mul(0.6))).add(gFace.mul(steep)).toVar();
-    // (trace1) trodden snow: its sastrugi pressed flatter
-    if (TRc) If(trH.live, () => { gD.subAssign(gS.mul(U.uIce.z).mul(trS).mul(clamp(trH.trodden, 0.0, 1.0).mul(TRc.flat)).mul(float(1.0).sub(steep.mul(0.6)))); });
+    // (trace1) trodden snow: its sastrugi and frost grain pressed flatter
+    if (TRc) If(trH.live, () => { gD.subAssign(gS.mul(U.uIce.z).add(gF.mul(0.3)).mul(trS).mul(clamp(trH.trodden, 0.0, 1.0).mul(TRc.flat)).mul(float(1.0).sub(steep.mul(0.6)))); });
     // (round eight) the snow lies on the bare ice as a crust a couple of centimetres thick: its edge is a
     // small step, lit on one side and shaded on the other (its slope from the pixel quad's differences)
     // (walk 4: its slope from the snow's edge spread over a few pixels: an edge a pixel or two wide fell
@@ -1805,6 +1805,8 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (trace1) trodden snow a little greyer; on bare ice the staff's tick, pale frost in a small soft mark
     if (TRc) If(trH.live, () => {
       // (and a dent's floor takes less of the sky: darker by its depth, the only way a print reads under overcast)
+      // (packed: its grain evened out toward the drift's mean, then greyer)
+      alb.assign(mix(alb, vec3(0.776, 0.81, 0.844), clamp(trH.trodden, 0.0, 1.0).mul(TRc.flat * 0.5).mul(trS)));
       alb.mulAssign(float(1.0).sub(clamp(trH.trodden, 0.0, 1.0).mul(TRc.tone).add(smoothstep(0.0, 0.026, trH.relief.negate()).mul(TRc.ao)).mul(trS)));
       alb.assign(mix(alb, vec3(0.62, 0.67, 0.71), clamp(trH.tick, 0.0, 1.0).mul(TRc.tick).mul(trI)));
       // a dent's floor and near wall in its own shade from a low key (after's sun; built only where it casts): the

@@ -852,6 +852,8 @@ export async function start(world) {
   // orbit the camera as a script; holdS keeps it from swinging back behind the walker for that long
   API.orbit = (yawDeg, elevDeg, holdS = 0) => { if (!G || !G.follow) return; const F = G.follow.state; if (yawDeg !== undefined && yawDeg !== null) F.yaw = yawDeg * DEG; if (elevDeg !== undefined && elevDeg !== null) F.elev = elevDeg * DEG; F.sinceLook = -holdS; };
   API.meshOffset = (v) => { meshOff = v || [0, 0]; };
+  // (scripts) a world point on the canvas: CSS pixels from the top left, and whether it is in front of the camera
+  API.project = (x, y, z) => { if (!G) return null; const v = new G.THREE.Vector3(x, y, z).project(G.camera); return [(v.x + 1) / 2 * window.innerWidth, (1 - v.y) / 2 * window.innerHeight, v.z < 1]; };
   // (timing scripts) hide the figure's meshes while its ground (shadow, pool) stays as it is
   API.figureMeshes = (v) => { if (G && G.pil) for (const m of G.pil.meshes) m.visible = !!v; };
   API.release = () => input.release();
