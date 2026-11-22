@@ -458,6 +458,6 @@ export const FIGURE = {
     wind: { strength: 0.3, gust: 0.5 }, lamp: { pool: 0.4, body: 0.9, glow: 0.18 }, glint: 1,
     pool: { fall: 1.2, shade: 0.85, reach: 9 }, glintIce: { k: 15, across: 0.09, along: 0.14 },
     cloth: { amb: 1.0, sheen: 0.35, key: 0.06, rim: 5.0, lamp: 0.25, lampRim: 0.2, rime: 0.6, eyes: 0.5, haze: 0.003 },
-    trace: { relief: 1.3, tone: 0, ao: 0, flat: 0.25, shade: 0.4, scuff: 0.35, tick: 0.12, eye: 0.35 } },
+    trace: { relief: 0.7, tone: 0, ao: 0, flat: 0.25, shade: 0.4, scuff: 0.35, tick: 0.12, eye: 0.35 } },
 };
 export const figDir = (azDeg, elevDeg) => [Math.cos(elevDeg * DEG) * Math.cos(azDeg * DEG), Math.sin(elevDeg * DEG), Math.cos(elevDeg * DEG) * Math.sin(azDeg * DEG)];
