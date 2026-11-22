@@ -73,7 +73,7 @@ export const MIX = {
       iceMix: [0.32, 0.43, 0.25], lap: 0.8 },
     // near: heavy and low, gusts that lean on you; the wall a wide low roar behind the wind
     near: { body: 0.2, bodyF: 360, mid: 0.08, midF: [380, 900], hiss: 0.02, hissF: [2600, 6000], breathe: 0.15, gust: 0.9,
-      wallSub: 0.24, wallF: 52, wallHi: 0.02, roar: 0.14, roarF: 160, cloak: 1.0, iceGap: [8, 28], iceDist: [150, 1700],
+      wallSub: 0.24, wallF: 52, wallHi: 0.02, roar: 0.14, roarF: 160, cloak: 1.0, iceGap: [8, 28], iceDist: [300, 1800],
       iceMix: [0.42, 0.26, 0.32], lap: 1.2 },
     // after: washed out, falling away; the wall receding
     after: { body: 0.09, bodyF: 150, mid: 0.025, midF: [300, 650], hiss: 0.02, hissF: [2200, 4800], breathe: 0.6, gust: 0.15,
@@ -82,7 +82,7 @@ export const MIX = {
   },
   windRef: 1.05,          // near's FIGURE wind strength: the levels above are scaled by (strength / its own)^follow
   follow: { body: 1.2, mid: 1.8, hiss: 1.0 },
-  ice: { groan: 0.45, ping: 0.13, crack: 0.5, rev: 0.55 },   // the ice's voices at 300 m (peak gain); the reverb send
+  ice: { groan: 0.4, ping: 0.13, crack: 0.38, rev: 0.55 },   // the ice's voices at 300 m (peak gain); the reverb send
   water: { lap: 0.09, slosh: 0.06, swell: 0.05 },
   steps: { snow: 0.30, ice: 0.6, staffIce: 0.16, staffSnow: 0.12, creak: 0.012, chance: 0.12 },
   near: 0.5,              // the near bus (the walker is small)
@@ -90,7 +90,7 @@ export const MIX = {
   squall: { roar: 0.22, grit: 0.07, close: 1100, wind: 0.6 },  // the roar and grit at squall 1; the calm bus's lowpass (Hz) there
   flash: { boom: 0.5, hiss: 0.02, delay: [4.5, 10] },        // the boom's peak; the electrical hiss at flash 1; delay (s) if no distance
   under: { tone: 0.22, noise: 0.09, shimmer: 0.03, duck: 0.6 },   // duck: the calm bed's gain while it passes under (-4.4 dB)
-  dome: { duck: 0.05, lp: 320, ring: 0.004, press: 0.04 },       // the outer world at 5% (-26 dB) and under 320 Hz; the staff's ring
+  dome: { duck: 0.1, lp: 380, ring: 0.004, press: 0.04 },        // the outer world at 10% (-20 dB) and under 380 Hz; the staff's ring
 };
 
 // the wall's bearing per time: the look's wall relAz (deg, to the right of heading 0)
@@ -819,7 +819,7 @@ export function createSound(opts = {}) {
     return playIce(kind, dist, bearing);
   }
   function playIce(kind, dist, bearing) {
-    const A = MIX.ice[kind] * clamp(Math.pow(300 / dist, 0.6), 0.15, 1.4) * (1 - 0.8 * st.squall);
+    const A = MIX.ice[kind] * clamp(Math.pow(300 / dist, 0.6), 0.15, 1) * (1 - 0.8 * st.squall);
     const buf = kind === 'groan' ? groanBuffer(ctx, rndIce) : kind === 'ping' ? pingBuffer(ctx, rndIce, dist) : crackBuffer(ctx, rndIce, dist);
     const lp = kind === 'groan' ? 600 : 600 + 11000 * Math.exp(-dist / 1400);
     const pan = 0.85 * Math.sin(bearing - st.yaw);
