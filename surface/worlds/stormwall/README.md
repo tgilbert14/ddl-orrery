@@ -721,3 +721,57 @@ them, seen by shading only (no vertex moves: `world.height` and the hem are unto
   the steep mask cuts it off.
 - Not checked: a phone; a running walk; a slide on the hummock (the groove stamp is untested visually); the figure
   look test (`?figure=`).
+
+## The trace, second pass (trace2, 22 Nov 2026)
+
+The lead accepted trace1's storage, ageing, masking and gates but not its look: two even columns of round dark dots
+(first person, the hummock's ramp) read as paw prints, and at the follow distance nothing showed. The cause was the
+design (discrete round stamps darkened by albedo), so the marks were redesigned; storage, ageing, the cap and masking are
+as in trace1. Sheets, clips and logs: `.claude/stormwall/work/trace2/` (`sheets/trace-before-after.jpg`,
+`trace-follow.jpg`, `trace-age.jpg`, `trace-backends.jpg`, `clip-trace-after.mp4`, `clip-trace-near.mp4`); "before" is
+trace1 (fb7581d) served as `t1` from a worktree of its own.
+
+- **The trough is the main mark** (`trace.js TRACE.trough`). The trace lays it itself along the walker's path (the engine
+  now also passes the walker's x, z in the trace update's sixth argument), as overlapping capsules every 0.25 m, 0.3 m
+  behind the walker (the hem's place): about 0.55 m wide and 3 cm deep, its width wandering by noise fixed on the ground
+  (scales 1.6 and 0.4 m, up to about +-40 %) and its depth by +-35 %, so overlapping capsules agree and the edges are not
+  ruled. Soft shoulders of pushed-aside snow lie beside it, only on untouched snow, the downhill one stronger by the
+  ground's slope (`world.heightD` at each capsule). Its floor is pressed: the sastrugi and grain flattened about half
+  (`flat`), a little greyer (`tone`). The Pilgrim's own hem-drag stamps are dropped.
+- **Steps are secondary**: elongated soft dips (0.30 x 0.12 m, 1.6 to 2.8 cm) pressed into the trough's floor (added to
+  it, so they deepen it rather than cut holes), pulled in to 5 cm either side of its line, jittered along, across and in
+  turn by a hash of where they fell (the same walk lays the same steps). The staff's hole is barely there (5 mm).
+- **Read by relief**: the per-dent darkening is now a mild uniform floor tone (`ao` 0.06 to 0.1); the relief holds out to
+  a pixel of most of a metre (it was a decimetre). After's dent shade (the key's share off, per channel) now falls in the
+  trough's near wall and floor.
+
+### Gates (trace2, code ee5d5a2)
+
+- Byte-identical: look test 12/12, Dust Sea 16/16 (`baseline-669ec0e/run1`), first person 6/6 (`baseline-fp6-seam`);
+  consoles empty on all 46.
+- Third person standing, no walking (tp18): every WebGPU still byte-identical to edge2 in the same session; five WebGL2
+  stills differ only in the ridge band that WebGL2 does not repeat (rows 522 to 630, columns 761 on).
+- Frame time, 2880 x 1800, near, lowest of three, interleaved with edge2 (`perftrace.mjs`): standing after the 60 m walk,
+  camera behind / front / left / right, WebGPU 5.16 / 5.90 / 5.58 / 4.85 (edge2 5.02 / 5.76 / 5.45 / 4.72: +0.13 to
+  +0.14); WebGL2 6.0 / 6.8 / 6.6 / 5.7 (5.9 / 6.7 / 6.5 / 5.6: +0.1). The walk: WebGPU mean 6.04, worst 8.0 (5.90 / 8.1);
+  WebGL2 9.99 / 14.7 (9.91 / 14.7); no frame over 16.7.
+- The long walk (430 m on a circle 74 m across): per 50 m WebGPU 6.82 to 6.94 (edge2 6.66 to 6.78), WebGL2 7.39 to 7.52,
+  worst 9.0 / 9.9; JS heap 88 to 115 MB, no trend; GPU memory fixed.
+- Hem and camera at the edge: identical to edge2. Keys 1 to 3 and V on both backends with and without reduced motion.
+  Changing the time with a trail re-lights it (both backends). `still.mjs`: fails without reduced motion, passes with it
+  with and without a trail (WebGL2 with a trail: the figure 0 pixels and no trace pass between the grabs; 3969 far-ice
+  pixels change from the ridge mesh landing, as without a walk: 4079). Device loss: the trail is lost, nothing breaks.
+
+### Wrong or not done (trace2)
+
+- On a straight stretch the trough's edges still look fairly parallel at the follow distance; the wander shows more on a
+  curve and up close.
+- On the hummock's ramp the trough is faint (a thin line up the drift; in near barely there); the downhill shoulder's
+  asymmetry is not visible at that distance.
+- In near it is the faintest tonal band outside the lantern's pool; in the 30 s near clip at half size I can only just see
+  it while on snow. Over bare ice it is (by design) nothing.
+- Up close the steps hardly read; the trough's floor looks pressed and smooth rather than broken.
+- The trough is laid along the walker's path, so it follows the walker's centre, not the hem's sway.
+- Not checked: a phone; running; a slide on the hummock.
+- (Not mine, seen in the clips: a melt pool at the bottom of the follow view early in the clip path reads at half size like
+  a small dark hooded shape.)
