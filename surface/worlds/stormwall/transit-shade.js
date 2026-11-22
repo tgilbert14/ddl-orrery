@@ -19,10 +19,13 @@
 // integral of a point light along the ray). Colours are display values (the time's exposure is divided out), so
 // the squall looks the same whichever time's materials draw it.
 import * as THREE from 'three/webgpu';
-import { If, select, float, vec2, vec3, uniform, clamp, smoothstep, max, min, mix, abs, exp, pow, sqrt, atan, dot, length, normalize, cameraPosition } from 'three/tsl';
+import { If, select, float, vec2, vec3, uniform as uniform0, renderGroup, clamp, smoothstep, max, min, mix, abs, exp, pow, sqrt, atan, dot, length, normalize, cameraPosition } from 'three/tsl';
 import { ICE, DEG, POSES } from './params.js';
 import { SHARED_TOWERS } from './placements.js';
 
+// (events3) every uniform of the squall is uploaded once a render, not once an object drawn: in the object group (TSL's
+// default) the figure's materials carried ~35 of them, written for every draw, 0.35 ms a walking frame on WebGL2
+const uniform = (v) => uniform0(v).setGroup(renderGroup);
 const V2 = () => new THREE.Vector2(), V3 = () => new THREE.Vector3(), V4 = () => new THREE.Vector4();
 // The uniforms, shared by every time's materials and the figure (written by transit.js every frame while live)
 export const TU = {
@@ -118,7 +121,7 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       // (and whether the ray reaches the face at all: only then is the face's shape and look worked out; a ray looking
       // away from it met the face's plane millions of metres off, and its noises read there sampled the texture at random,
       // 3.4 ms a frame on WebGPU)
-      const meets = outside.and(ru.greaterThan(1e-4)).and(tE.lessThan(L.add(400.0))).toVar();
+      const meets = (kind === 'figure' ? float(0.0).greaterThan(1.0) : outside.and(ru.greaterThan(1e-4)).and(tE.lessThan(L.add(400.0)))).toVar();
       const sE = dot(rel, nP).add(dot(rd.xz, nP).mul(tE)).toVar();
       If(meets.and(TU.bend.x.greaterThan(0.0)), () => {
         const bnd = tnoise(vec2(sE.div(900.0), 3.7)).mul(0.7).add(tnoise(vec2(sE.div(260.0), 8.1)).mul(0.3));
@@ -133,7 +136,7 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       const RL = rampInt(u0.sub(F).div(El), ru.div(El), Lm);
       // (events2) the trailing face is torn along its length (rags of murk, a gap under them), where a ray crosses it
       const TrE = Tr.toVar();
-      If(TU.trag.greaterThan(0.0).and(rv.greaterThan(1e-4)).and(v0.lessThan(Tr)), () => {
+      if (kind !== 'figure') If(TU.trag.greaterThan(0.0).and(rv.greaterThan(1e-4)).and(v0.lessThan(Tr)), () => {
         const tT = min(Tr.sub(v0).div(rv), L).toVar();
         const sT = dot(rel, vec2(nT.y.negate(), nT.x)).add(dot(rd.xz, vec2(nT.y.negate(), nT.x)).mul(tT)).toVar();
         const yT = y0.add(rd.y.mul(tT));
@@ -152,7 +155,7 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       });
       const tau = max(path, 0.0).mul(sig).toVar();
       // the blown snow ahead of the face (outside it): its density falls off away from the face and with height
-      If(outside.and(TU.med2.y.greaterThan(0.0)), () => {
+      if (kind !== 'figure') If(outside.and(TU.med2.y.greaterThan(0.0)), () => {
         const lam = TU.med2.z, hH = TU.med2.w;
         const len = min(Lm, select(ru.greaterThan(1e-4), tE, float(1e9))).toVar();
         const b = ru.div(lam).sub(rd.y.div(hH)).toVar();
@@ -215,23 +218,38 @@ export function makeTransitShade({ tnoise, lamp = null }) {
           const dAl = dA.sub(tw.z.mul(k).mul(h(9.1).mul(0.35)));
           const across = dAl.div(tw.z).toVar();
           const topK = tnoise(vec2(across.mul(3.2).add(t2.y.mul(5.0)), 8.8)).mul(0.07).add(tnoise(vec2(across.mul(9.0), 2.2)).mul(0.03)).add(0.97);
-          const inW = float(1.0).sub(smoothstep(w.mul(0.9), w.mul(1.08), abs(dAl)));
-          const inH = float(1.0).sub(smoothstep(topK.sub(0.015), topK.add(0.015), k)).mul(smoothstep(t2.x.sub(t2.w), t2.x, elR));
+          // (events3: edges softer the further it is (t2.z: how dark it is, by distance), lit snow drifting across its lower third)
+          const soft = mix(float(0.22), float(0.05), t2.z);
+          const inW = float(1.0).sub(smoothstep(w.mul(float(1.0).sub(soft)), w.mul(float(1.0).add(soft)), abs(dAl)));
+          const inH = float(1.0).sub(smoothstep(topK.sub(soft.mul(0.2)), topK.add(soft.mul(0.2)), k)).mul(smoothstep(t2.x.sub(t2.w), t2.x, elR));
+          const drift = smoothstep(-0.2, 0.6, tnoise(vec2(across.mul(1.7).add(TU.curt.x.mul(0.004)), k.mul(7.0).add(t2.y)))).mul(float(1.0).sub(smoothstep(0.1, 0.35, k))).mul(0.5);
           // (its foot lost in the low snow: fading over the snow's height down into the ice's own murk, no lower edge)
           const foot = smoothstep(t2.x, t2.x.add(t2.w.mul(2.0)), elR);
-          shade.assign(max(shade, inW.mul(inH).mul(foot).mul(t2.z)));
+          shade.assign(max(shade, inW.mul(inH).mul(foot).mul(t2.z).mul(float(1.0).sub(drift))));
         }));
-        // (the low snow over the ice lit brightest, a band the towers' feet are lost in)
-        lit.addAssign(exp(pow(elR.div(0.035), 2.0).negate()).mul(0.45));
+        // (the low snow over the ice lit brightest, a layer the towers' feet are lost in: uneven along the horizon, thicker in
+        // places, gaps in others; never a ruled band)
+        const lay = tnoise(vec2(azR.mul(4.0), 1.9)).mul(0.6).add(tnoise(vec2(azR.mul(13.0), 5.2)).mul(0.4)).toVar();
+        const lh = lay.mul(0.03).add(0.035);
+        lit.addAssign(exp(pow(elR.add(0.004).div(max(lh, 0.008)), 2.0).negate()).mul(smoothstep(-0.45, 0.25, lay)).mul(0.4));
         // (the snow between you and them is lit; they stay dark)
         cm.addAssign(TU.flashCol.mul(TU.flash.x).mul(lit).mul(float(1.0).sub(shade.mul(TU.flash.w))));
         cm.mulAssign(float(1.0).sub(shade.mul(TU.flash.w).mul(TU.flash.x).mul(0.35)));
       });
       // the low warm light leaking in through the trailing edge (forward scattering about its direction)
-      If(TU.warm.x.greaterThan(0.001), () => {
+      if (kind !== 'figure') If(TU.warm.x.greaterThan(0.001), () => {
         const c = max(dot(rd, TU.warm.yzw), 0.0);
-        // (events2: a low bright gap at the sun's bearing, not a tint: narrow, low, overhead untouched)
-        cm.addAssign(TU.warmCol.mul(TU.warm.x).mul(pow(c, 14.0).mul(0.9).add(pow(c, 4.0).mul(0.05))).mul(smoothstep(0.22, -0.02, rd.y)));
+        // (events3: a gap on the horizon at the sun's bearing, wide and low, its top torn; the warm light raking along the ice
+        // toward the eye; nothing warm higher than a few degrees)
+        const hzW = rd.xz.div(max(length(rd.xz), 1e-4));
+        const wd = normalize(TU.warm.yw);
+        const az = max(dot(hzW, wd), 0.0);
+        const wide = pow(az, 3.0).mul(tnoise(vec2(atan(hzW.y, hzW.x).mul(5.0), 6.6)).mul(0.35).add(0.75)).toVar();
+        const el = atan(rd.y, length(rd.xz));
+        const topW = tnoise(vec2(atan(hzW.y, hzW.x).mul(9.0), 2.4)).mul(0.025).add(0.05);
+        const gap = wide.mul(float(1.0).sub(smoothstep(topW.mul(0.4), topW, el))).mul(smoothstep(-0.12, 0.0, el));
+        const rake = pow(az, 2.0).mul(smoothstep(0.0, -0.06, el)).mul(smoothstep(-0.5, -0.06, el)).mul(0.45);
+        cm.addAssign(TU.warmCol.mul(TU.warm.x).mul(gap.mul(0.9).add(rake)));
       });
       // (display values: the time's exposure taken out)
       cm.divAssign(expo);

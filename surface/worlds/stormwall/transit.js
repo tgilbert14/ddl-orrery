@@ -101,6 +101,8 @@ export const def = {
   graphics: (gctx) => {
     // the lantern's uniforms for the glow in the snow (scene.js builds the materials after this)
     TSTATE.lamp = gctx.lamp || null;
+    // (?prof=nofigfog, timing scripts only: no squall over the figure)
+    if (typeof location !== 'undefined' && (new URLSearchParams(location.search).get('prof') || '').split(',').includes('nofigfog')) return {};
     return {
       // over the figure's pixels (the engine's Pilgrim): the squall, softened so the figure stays readable; the
       // lantern's glass only a little
@@ -207,7 +209,7 @@ function createTransit({ reduced, rnd, mode }) {
       s.windK = lerp(0.9, 0.2, sstep(4, D.clearing, t)); s.heal = lerp(T.heal.inside, 1, sstep(8, 16, t));
       s.camT = 1 - sstep(9, 15, t); s.inside = 1 - sstep(10, 14, t); s.time = 'after';
       s.warm = sstep(0, 10, t) * (1 - sstep(14, 20, t) * 0.5); s.toward = t > 4 ? 'trail' : null; s.trag = T.trag;
-      s.cEye = lerp3(T.cEye, T.cEyeClear, sstep(4, 16, t)); s.cUp = lerp3(T.cUp, T.cEye, sstep(10, 18, t));
+      s.cEye = lerp3(T.cEye, T.cEyeClear, sstep(8, 18, t)); s.cUp = lerp3(T.cUp, T.cEye, sstep(14, 20, t));   // (events3: the murk overhead dark until it has thinned)
     } else if (phase === 'after') {
       s.F = -2000; s.Tr = -320 - 55 * t; s.presence = 1 - sstep(25, 50, t); s.H = T.H[2]; s.sigma = T.sigma.clearing; s.time = 'after'; s.trag = T.trag;
       s.cEye = T.cEyeClear; s.cUp = T.cEye; s.warm = 0.5 * (1 - sstep(10, 40, t));
@@ -325,7 +327,7 @@ function createTransit({ reduced, rnd, mode }) {
         const foot = Math.atan2(0.3 - cam[1], D);
         // (but never more than 50 degrees tall and 3.5 across at its foot: the 400 m one at 1.9 km became a wall)
         TU.tw[i].value.set(Math.atan2(dz, dx), Math.min(50 * DEG, Math.atan2(th * 9 - cam[1], D)), Math.min(3.5 * DEG, Math.atan2(tr * 4.5, D)), taken && fe.e > 0.001 ? 1 : 0);
-        TU.tw2[i].value.set(foot, i * 1.7 + 0.3, Math.min(1, Math.max(0.25, 1.25 - D / 2800)), Math.atan2(28, D));
+        TU.tw2[i].value.set(foot, i * 1.7 + 0.3, Math.min(0.82, Math.max(0.2, 1.15 - D / 2600)), Math.atan2(28, D));   // (events3: nearest dark, never black)
       });
       TU.flashCol.value.set(...T.flashCol);
       const kd = [Math.cos(T.trailDeg * DEG) * Math.cos(3 * DEG), Math.sin(3 * DEG), Math.sin(T.trailDeg * DEG) * Math.cos(3 * DEG)];
