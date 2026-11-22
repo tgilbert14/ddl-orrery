@@ -1188,13 +1188,9 @@ Sheets, clip and logs: `.claude/stormwall/work/events4/` (`sheets/events4-before
 Sheets and logs: `.claude/stormwall/work/polish1/` (`sheets/trace-floor.jpg`, `sheets/hold-pocket.jpg`). "Before" is 9abd7b1,
 served as `base` from the detached worktree `W/polishbase`.
 
-- **The trail clearest just behind the walker** (`trace.js`): trace3's soft-snow factor (0.2 to 1, ground-fixed noise) could
-  erase the first 10 m of trail where the walk began in a crust patch. Within `trough.young[0]` (12 m) of the walker the factor is
-  now no lower than `youngFloor` (0.6), easing to its own value by `young[1]` (20 m). The trail is stamped with the floored factor,
-  and every later pass eases the relief already laid by the ratio of the floor it has now to the one it had at the last pass
-  (the walker now and then, `uWk`), so the ratios telescope and nothing older than 20 m is deeper than trace3 left it. Relief
-  only: the trodden channel keeps the raw factor, no tone, no band. Under reduced motion standing still changes nothing (the
-  ratio is 1 while the walker does not move).
+- **The trail clearest just behind the walker** (`trace.js`, f2c9137): **reverted by the lead in 447dcf0.** It floored
+  trace3's soft-snow factor within 12 m of the walker; from the follow view that brought back a pale, even, ruled stripe over
+  the young trail. `trace.js` is as trace3 left it; `polish1/sheets/trace-floor.jpg` shows the reverted code.
 - **Hold your ground from the follow camera** (`transit.js`, `transit-shade.js`, the transit's material set only): events1 shrank
   the camera's clear pocket to 2.5 m while holding, so from 9.5 m off the dome sat behind 7 m of snow and the hold made the
   view murkier. Now the camera's pocket stays as it was (7 m); the dome takes out 1.6 of the snow's mean at its middle (was 1.3);
@@ -1230,3 +1226,55 @@ served as `base` from the detached worktree `W/polishbase`.
   `floeLevel`); a lead's bank is its own step (`iceGround`'s `inner`/`rimIn` over `rw`), in both the CPU height and the ground's
   shader, and widening it would change leads in the third-person calm stills that must stay byte-identical, plus the hem and
   the camera's water test: not cheap or safe in this pass.
+
+## Last pass (last1, 22 Nov 2026, code ec1d48b)
+
+Logs, frames, sheets and the clip: `.claude/stormwall/work/last1/` (`sheets/cost-before-after.jpg`, `phone-phases.jpg`,
+`clip-hold.mp4`). "Before" is 447dcf0, served as `base` from the detached worktree `W/lastbase`.
+
+- **Where the WebGL2 transit cost went** (2880 x 1800, synced frames, the median of 90, lowest of two, the parts switched off one
+  at a time by temporary switches: `last1/scripts/split-switches.patch`, not committed). Approach and clearing, toward the wall
+  and its left: the sky veil 0.3 to 0.5 ms, the ground's per-vertex squall 0.1 to 0.4, the light under the ice 0.3 to 0.4 in the
+  approach (it is off in the clearing), the curtains, the tower shades, the gap, the face, the lantern and the top's rag 0.1 or
+  under each (in the noise). All of them off together took about 1.0 ms; the rest of the event's extra over calm is the transit
+  set's own drawing (the ramps, the veil's extra pass), not one term.
+- **What changed** (transit materials only; nothing calm draws):
+  - the ground's squall at its vertices was worked out twice (over black and over white, to pass it as `col A + B`); now once,
+    over a vec4 whose fourth channel carries what white's red becomes (`murk(..., { wide: true })`: every colour mixed into it is
+    widened with its own red). The same arithmetic.
+  - the light under the ice: the flood's band (four noise taps and the dome's parting) is skipped while the flood's strength is
+    zero (the approach and the front), the runs while theirs is. Exact.
+- **Numbers** (WebGL2, worst of the four bearings, interleaved with `base` in one run; calm at the same view unchanged, 8.0 /
+  8.0): approach 10.2 to 9.2, front (6 s) 9.6 to 8.6, front (11 s) 9.6 to 8.5, inside (5 s) 8.2 to 7.8, the core 6.7 to 6.6,
+  clearing 10.1 to 9.0. A second run: approach 10.2 to 9.3, clearing 9.4 to 9.2. **The 9.0 target is not met in the approach
+  (9.2 to 9.3) and only just in the clearing (9.0 to 9.2)**, both toward the wall. WebGPU (batched, worst of four, one run): approach 7.83 to 7.64, front (6 s) 7.31 to 7.07, clearing 7.85 to 7.46, calm
+  6.90 / 6.87: not slower.
+- **Tried and dropped**: the half-resolution veil not worked out below -0.12 rad while the sky is drawn (deep in the squall the
+  veil takes the culled far ground's pixels, so it stays whole there): stills identical (at -0.03 rad, 11 to 15 pixels at the
+  frame's sides lost the veil, up to 60 levels), but no gain beyond the noise on a re-run, so not kept. A lower-resolution veil
+  was not tried (its curtains and torn top would soften: a visible change).
+- **No visible change**: the phase stills under reduced motion (the clocks frozen, so a pair compares byte for byte;
+  `last1/scripts/ph-list.json`, `phstills.sh`; without reduced motion two stills of one phase from one page differ anyway):
+  approach (two bearings), front 6 and 11, inside 5, the core, a flash and the clearing (two bearings), both backends. WebGL2: 7
+  identical, inside 5 one pixel at 1 level. WebGPU: 6 identical, 3 at 1 to 4 pixels of 1 level. The clearing toward the wall
+  changes by the ground's varying rounding: WebGL2 102 104 pixels at 1 level, 101 at 4 or more, 13 at 8 or more; WebGPU about
+  89 000 at 1 level, 151 at 4 or more, 41 at 8 or more, round the lantern and the figure's feet (rows 485 to 749). At 100% the
+  crop is indistinguishable.
+- **Phone portrait** (headless Chrome at 390 x 844, DPR 3, touch; nobody has a real phone here): `?transit=fast` to its end with a
+  hold by a scripted long press (CDP touch events, 700 ms) inside, both backends: every phase reached, the hold taken (state
+  `hold` 1), consoles empty, no blank frame in 100 / 107 canvas captures (the darkest mean 0.22). Seen: the towers fit (their tops
+  inside the frame), the front reads as a band in the upper third, the figure is small (about a tenth of the height) and inside
+  the squall the hold's pocket barely reads at that size. No framing change made.
+- **The hold, clipped** (`clip-hold.mp4`, 30 s, WebGPU, 1280 x 800, follow camera, sound by events4's offline method,
+  `last1/scripts/cliphold.mjs` then `events4/scripts/renderlog.mjs`; peak -4.9 dBFS, console empty): walking 8 s, standing, the
+  staff planted at 9 s (`W.strike()`, as F or Space), a flash 13 to 15.5 s while holding, walking on at 22 s (the hold lets go at
+  23.2 s).
+- Gates (code ec1d48b): look test 12/12 and Dust Sea 16/16 byte-identical against `baseline-669ec0e/run1`, first person 6/6
+  against `baseline-fp6-seam`; third person 10/12 against 447dcf0, all 6 WebGPU, the two WebGL2 that differ in the ridge band
+  (stand near and after: rows 522 to 598, columns 761 on). Calm cost (`harness/perf.mjs`, one run, interleaved): WebGPU within
+  0.02 ms on all 14 views, the walk 6.10 / 6.09; WebGL2 within 0.1 on all 14 (13 equal), the walk 10.13 / 10.03 (+0.10; the calm
+  code is unchanged, so noise, but at the limit). The sweep at 8x, six configurations (both backends third and first person, both
+  third person reduced): consoles empty. `still.mjs` fails without reduced motion and passes with it, calm and inside
+  (`still2.mjs ?transit=inside`), both backends (WebGL2 calm: 4079 pixels outside the figure, the ridge band's worker landing as
+  polish1 saw).
+- Not done: the 9.0 target in the approach; the clip on WebGL2; first person on the phone.
