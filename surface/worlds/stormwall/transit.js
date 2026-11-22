@@ -57,15 +57,16 @@ const densAt = (S, u, v) => clamp01((u - S.F) / S.El) * clamp01((S.Tr - v) / S.E
 
 export const TRANSIT = {
   phases: ['approach', 'front', 'inside', 'clearing', 'after', 'return'],
-  dur: { approach: 40, front: 12, inside: 45, clearing: 20, after: 60, return: 12 },
+  dur: { approach: 40, front: 12, inside: 45, clearing: 20, after: 60, return: 28 },
   firstMin: 60, firstMax: 90, gapMin: 180, gapMax: 420, nowDelay: 3,
   // where it comes from (near's wall, bearing -4) and where the clear air comes back from (after's low sun, 34)
-  leadDeg: -4, trailDeg: 34,
+  leadDeg: -4, trailDeg: 34, watchDeg: -30,
   // the leading face (m from the visitor along the lead's bearing): [t, m, m/s]
   lead: { approach: [[0, 3400, -30], [40, 1500, -80]], front: [[0, 1500, -80], [5, 640, -150], [9, 170, -80], [12, -25, -40]] },
   // the trailing face (m along the trail's bearing) in the clearing
-  trail: [[0, 720, -110], [8, 140, -45], [13, 0, -22], [20, -380, -80]],
-  El: 70, Et: 260,
+  // (events2: a narrower trailing edge, torn into rags along its length, so the clear air opens from one side)
+  trail: [[0, 420, -60], [8, 110, -30], [13, 0, -18], [20, -320, -80]],
+  El: 70, Et: 90, trag: 70,
   // the squall's top (m) as it comes, and as it passes
   H: [300, 380, 650],
   // inside: sigma (per m; visibility about 3 / sigma) by the inside's time: early, core, late; gusts +-share
@@ -75,7 +76,7 @@ export const TRANSIT = {
   // the blown snow ahead of the face: per m at it (approach, front), e-folding distance and height
   haze: [0.002, 0.02], hazeLam: 200, hazeH: 14,
   // light (display values: what is seen after the time's exposure)
-  cFace: [0.098, 0.1, 0.13], cEye: [0.034, 0.036, 0.047], cUp: [0.009, 0.0095, 0.013], cEyeClear: [0.085, 0.085, 0.105],
+  cFace: [0.098, 0.1, 0.13], cEye: [0.034, 0.036, 0.047], cUp: [0.009, 0.0095, 0.013], cEyeClear: [0.06, 0.062, 0.078],
   cLow: [0.07, 0.05, 0.16], flashCol: [0.34, 0.31, 0.52], warmCol: [0.95, 0.55, 0.3],
   // the sheet light: gaps (s) per phase, how many swells, the towers' shade in it
   flashes: { front: [6, 10, 0.35], inside: [3, 7, 1], clearing: [8, 14, 0.4] },
@@ -140,11 +141,11 @@ function createTransit({ reduced, rnd, mode }) {
 
   // the sheet light's envelope at the live time, and its bearing
   function flashEnv(dt, phase, t) {
-    if (ov.flash !== undefined) return { e: ov.flash, dir: dirOf(ov.flashDeg ?? T.leadDeg - 15), sh: 1 };
+    if (ov.flash !== undefined) return { e: ov.flash, dir: dirOf(ov.flashDeg ?? T.leadDeg - 15), sh: 1, dist: 3000 };
     if (reduced) {
       // one slow swell inside (3 s up, 4 s down, from 18 s)
       const e = phase === 'inside' ? sstep(18, 21, t) * (1 - sstep(21, 25, t)) * 0.7 : 0;
-      return { e, dir: dirOf(T.leadDeg - 20), sh: 1 };
+      return { e, dir: dirOf(T.leadDeg - 20), sh: 1, dist: 3500 };
     }
     const F = T.flashes[phase];
     if (F) {
@@ -155,20 +156,21 @@ function createTransit({ reduced, rnd, mode }) {
         const deg = T.leadDeg + (rnd() - 0.5) * (phase === 'inside' ? 220 : 90);
         const pulses = []; let o = 0;
         for (let i = 0; i < n; i++) { pulses.push([o, amp * (i === 0 ? 1 : 0.4 + 0.5 * rnd())]); o += 0.45 + 0.6 * rnd(); }
-        flashes.push({ t: 0, pulses, dir: dirOf(deg), sh: phase === 'inside' ? 1 : 0.6 });
+        // (how far off it is, for the sound: its boom arrives that much later; deep in the wall, a few kilometres)
+        flashes.push({ t: 0, pulses, dir: dirOf(deg), sh: phase === 'inside' ? 1 : 0.6, dist: (phase === 'front' ? 4000 : 1800) + rnd() * 5000 });
         nextFlash = F[0] + (F[1] - F[0]) * rnd();
       }
     }
-    let e = 0, dir = dirOf(T.leadDeg), sh = 1, best = 0;
+    let e = 0, dir = dirOf(T.leadDeg), sh = 1, best = 0, dist = 3000;
     for (const f of flashes) {
       f.t += dt;
       let v = 0;
       for (const [o, a] of f.pulses) { const s = f.t - o; if (s > 0) v += a * (s < 0.22 ? sstep(0, 0.22, s) : Math.exp(-(s - 0.22) / 0.7)); }
-      if (v > best) { best = v; dir = f.dir; sh = f.sh; }
+      if (v > best) { best = v; dir = f.dir; sh = f.sh; dist = f.dist; }
       e += v;
     }
     flashes = flashes.filter((f) => f.t < 8);
-    return { e: Math.min(1, e), dir, sh };
+    return { e: Math.min(1, e), dir, sh, dist };
   }
 
   // every value the squall takes at a phase and time (seconds at scale 1)
@@ -204,10 +206,10 @@ function createTransit({ reduced, rnd, mode }) {
       s.F = -2000; s.Tr = knots(T.trail, t); s.presence = 1; s.H = T.H[2]; s.sigma = T.sigma.clearing;
       s.windK = lerp(0.9, 0.2, sstep(4, D.clearing, t)); s.heal = lerp(T.heal.inside, 1, sstep(8, 16, t));
       s.camT = 1 - sstep(9, 15, t); s.inside = 1 - sstep(10, 14, t); s.time = 'after';
-      s.warm = sstep(0, 12, t) * (1 - sstep(14, 20, t) * 0.5); s.toward = t > 4 ? 'trail' : null;
-      s.cEye = lerp3(T.cEye, T.cEyeClear, sstep(2, 14, t)); s.cUp = lerp3(T.cUp, T.cEye, sstep(4, 16, t));
+      s.warm = sstep(0, 10, t) * (1 - sstep(14, 20, t) * 0.5); s.toward = t > 4 ? 'trail' : null; s.trag = T.trag;
+      s.cEye = lerp3(T.cEye, T.cEyeClear, sstep(4, 16, t)); s.cUp = lerp3(T.cUp, T.cEye, sstep(10, 18, t));
     } else if (phase === 'after') {
-      s.F = -2000; s.Tr = -380 - 55 * t; s.presence = 1 - sstep(25, 50, t); s.H = T.H[2]; s.sigma = T.sigma.clearing; s.time = 'after';
+      s.F = -2000; s.Tr = -320 - 55 * t; s.presence = 1 - sstep(25, 50, t); s.H = T.H[2]; s.sigma = T.sigma.clearing; s.time = 'after'; s.trag = T.trag;
       s.cEye = T.cEyeClear; s.cUp = T.cEye; s.warm = 0.5 * (1 - sstep(10, 40, t));
     } else if (phase === 'return') {
       s.time = 'far';
@@ -276,9 +278,15 @@ function createTransit({ reduced, rnd, mode }) {
       if (camK < 1e-3 && !S.camT) camK = 0;
       // the time of day this phase wants (the engine's own change)
       const want = S.time;
-      if (!ending && TSTATE.active && TSTATE.active !== want && asked !== want) {
+      // (events2) a change of time that is not under the squall (the first approach from far or after, the return to
+      // far) waits until the visitor stands, at most 12 s into the approach or 20 s into the return, and fades slower:
+      // the canvas's cross-fade ghosts the old frame over the new while the view moves
+      const exposed = P.phase === 'approach' || P.phase === 'return';
+      const still = speed < 0.25 || reduced;
+      const waitUp = P.phase === 'approach' ? P.t > 12 : P.phase === 'return' ? P.t > 20 : true;
+      if (!ending && TSTATE.active && TSTATE.active !== want && asked !== want && (!exposed || still || waitUp)) {
         asked = want;
-        if (P.phase === 'return') TSTATE.fadeNext = 6;
+        if (exposed) TSTATE.fadeNext = P.phase === 'return' ? 6 : 4;
         out.time = want;
       }
       // keys 1 to 3: end now, once the time's cross-fade has taken the frame with the squall in it
@@ -312,7 +320,11 @@ function createTransit({ reduced, rnd, mode }) {
       TOWERS.forEach(([tx, tz, th, tr], i) => {
         const dx = tx - cam[0], dz = tz - cam[2], D = Math.max(Math.hypot(dx, dz), 30);
         const taken = (tx - at.x) * nL[0] + (tz - at.z) * nL[1] > S.F || S.F < 0;
-        TU.tw[i].value.set(Math.atan2(dz, dx), Math.atan2(th * 6 - (cam[1] - at.ground), D), Math.atan2(tr * 5.5, D), taken && fe.e > 0.001 ? 1 : 0);
+        // (events2) far larger than they seemed: 9x their height (the nearest, at 820 m, cut off by the top of the frame
+        // from the stand), 4.5x their width at the foot; nearer ones darker, the furthest barely there
+        const foot = Math.atan2(0.3 - cam[1], D);
+        TU.tw[i].value.set(Math.atan2(dz, dx), Math.atan2(th * 9 - cam[1], D), Math.atan2(tr * 4.5, D), taken && fe.e > 0.001 ? 1 : 0);
+        TU.tw2[i].value.set(foot, i * 1.7 + 0.3, Math.min(1, Math.max(0.25, 1.25 - D / 2800)), Math.atan2(28, D));
       });
       TU.flashCol.value.set(...T.flashCol);
       const kd = [Math.cos(T.trailDeg * DEG) * Math.cos(3 * DEG), Math.sin(3 * DEG), Math.sin(T.trailDeg * DEG) * Math.cos(3 * DEG)];
@@ -320,8 +332,9 @@ function createTransit({ reduced, rnd, mode }) {
       TU.curt.value.set(clock, reduced ? 0.55 : 0.75, 0.32, 3 / Math.max(S.sigma, 0.02));
       TU.dome.value.set(hold.x, hold.z, T.dome.r, hold.k);
       TU.bend.value.set(S.bend, 0.5);
+      TU.trag.value = S.trag || 0;
       // (the light goes as the face comes: the shelf over the plain; none once inside, where the squall's own light is)
-      TU.dim.value = S.F > 0 && S.F < 1e4 ? 0.45 * sstep(1600, 150, S.F) * S.presence : 0;
+      TU.dim.value = S.F > 0 && S.F < 1e4 ? 0.5 * sstep(3600, 200, S.F) * S.presence : 0;   // (events2: from the shelf on, so its lit foot stands against dark ice)
       TU.expo.value = (LOOKS[TSTATE.active] || LOOKS.near).exposure;
       // deep inside, nothing of the sky gets through
       const deep = S.F < -S.El - 60 && S.Tr > S.Et + 80 && S.presence > 0.999 && S.sigma > 0.04;
@@ -337,7 +350,7 @@ function createTransit({ reduced, rnd, mode }) {
       // (under reduced motion the squall's wind is the whole wind: steady, nothing of the engine's gusts left in it)
       const k = reduced ? 1 : Math.max(S.windK, hold.k);
       return { strength: lerp(1.1, 0.04, hold.k), gust: lerp(g, 0.5, hold.k), mix: k,
-        figure: { k: S.windK * (1 - hold.k), lamp: 1.6 * S.inside * S.presence, lampT: 1 - 0.45 * S.inside * S.presence } };
+        figure: { k: S.windK * (1 - hold.k), lamp: (1.6 + 1.8 * hold.k) * S.inside * S.presence, lampT: 1 - 0.45 * S.inside * S.presence } };
     },
     walk() {
       if (!S || hold.k > 0.5 || S.windK < 0.05) return null;
@@ -345,7 +358,8 @@ function createTransit({ reduced, rnd, mode }) {
     },
     camera() {
       if (!S || !pos) return null;
-      const tw = S.toward === 'lead' ? [pos[0] + nL[0] * 600, pos[1] + nL[1] * 600, 'transit-lead'] : S.toward === 'trail' ? [pos[0] + nT[0] * 600, pos[1] + nT[1] * 600, 'transit-trail'] : null;
+      // (events2: toward the bearing where the face takes the nearest towers (820 m at -21, 4.2 km at -60): two in view)
+      const tw = S.toward === 'lead' ? [pos[0] + Math.cos(T.watchDeg * DEG) * 600, pos[1] + Math.sin(T.watchDeg * DEG) * 600, 'transit-lead'] : S.toward === 'trail' ? [pos[0] + nT[0] * 600, pos[1] + nT[1] * 600, 'transit-trail'] : null;
       return { boom: T.boom, amount: camK, lift: S.lift, toward: tw, shake: S.inside ? 0.3 * (S.gust ?? 0.5) : 0, cutTo: reduced && tw ? tw : null };
     },
     trace() { return S ? { healMul: S.heal } : null; },
@@ -368,13 +382,15 @@ function createTransit({ reduced, rnd, mode }) {
         camK: +camK.toFixed(3), active: TSTATE.active, want: S ? S.time : null, ending: ending ? ending.name : null };
     },
     sound() {
-      // (for the sound pass: no audio yet) wind 0..1, squall density 0..1, the sheet light's envelope, the light under
-      // the ice where the visitor stands 0..1, the dome 0..1
-      if (!S) return { transitWind: 0, transitSquall: 0, transitFlash: 0, transitUnder: 0, transitDome: hold.k, transitAnswer: answer ? 1 : 0 };
+      // the sound module's names (sound.js, the Stormwall README's "Sound"): squall, squallWind, flash (with flashYaw and
+      // flashDist, so its boom comes late), under (with underYaw: the way the flood is going), dome
+      if (!S) return { squall: 0, squallWind: 0, flash: 0, under: 0, dome: hold.k };
       const fl = S.flood, f0 = fl ? Math.exp(-((fl.c / fl.half) ** 2)) * fl.k : 0;
       const dens = pos ? densAt(S, projL(pos), projT(pos)) : 0;
-      return { transitWind: S.windK * (0.8 + 0.4 * (S.gust ?? 0.5)) * (1 - 0.85 * hold.k), transitSquall: dens * clamp01(S.sigma / T.sigma.core),
-        transitFlash: S.flash ? S.flash.e : 0, transitUnder: Math.max(f0, 0.4 * S.runs), transitDome: hold.k, transitAnswer: answer ? 1 : 0 };
+      const fd = S.flash ? S.flash.dir : dirOf(T.leadDeg);
+      return { squall: dens * clamp01(S.sigma / T.sigma.core), squallWind: S.windK * (1 - 0.85 * hold.k),
+        flash: S.flash ? S.flash.e : 0, flashYaw: Math.atan2(fd[1], fd[0]), flashDist: S.flash ? S.flash.dist : 3000,
+        under: Math.max(f0, 0.4 * S.runs * S.presence), underYaw: Math.atan2(-nL[1], -nL[0]), dome: hold.k };
     },
     prepare(o) {
       reset();

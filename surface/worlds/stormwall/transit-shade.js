@@ -53,7 +53,10 @@ export const TU = {
   dbgK: uniform(V4()),
   // the placed towers as the camera sees them this frame (transit.js): bearing (rad), elevation of their shade's top (rad),
   // its half width at the foot (rad), on (1 when the face has taken it)
-  tw: [0, 1, 2, 3, 4].map(() => uniform(V4())),       // (timing scripts only: x the face's texture, y the lantern's glow, z the top's rag off)
+  tw: [0, 1, 2, 3, 4].map(() => uniform(V4())),
+  // (events2) and: the elevation of its foot (rad), its seed, how dark (nearer darker), the low snow's height at its foot (rad)
+  tw2: [0, 1, 2, 3, 4].map(() => uniform(V4())),
+  trag: uniform(0),          // (events2) the trailing face's rags along its length (m)       // (timing scripts only: x the face's texture, y the lantern's glow, z the top's rag off)
   dim: uniform(0),           // the light going as the face comes: near surfaces (ice, towers, figure) this much darker       // 1 when no ray reaches the sky (the sky's own function is skipped)
 };
 // (calm values: nothing drawn)
@@ -128,7 +131,15 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       const Lm = max(min(L, tTop), 0.0).toVar();
       // the slab: the two ramps (inclusion and exclusion: they never overlap where either is under 1)
       const RL = rampInt(u0.sub(F).div(El), ru.div(El), Lm);
-      const RT = rampInt(Tr.sub(v0).div(Et), rv.negate().div(Et), Lm);
+      // (events2) the trailing face is torn along its length (rags of murk, a gap under them), where a ray crosses it
+      const TrE = Tr.toVar();
+      If(TU.trag.greaterThan(0.0).and(rv.greaterThan(1e-4)).and(v0.lessThan(Tr)), () => {
+        const tT = min(Tr.sub(v0).div(rv), L).toVar();
+        const sT = dot(rel, vec2(nT.y.negate(), nT.x)).add(dot(rd.xz, vec2(nT.y.negate(), nT.x)).mul(tT)).toVar();
+        const yT = y0.add(rd.y.mul(tT));
+        TrE.addAssign(tnoise(vec2(sT.div(150.0), yT.div(90.0).add(2.2))).mul(0.65).add(tnoise(vec2(sT.div(48.0), yT.div(30.0).add(6.6))).mul(0.35)).mul(TU.trag));
+      });
+      const RT = rampInt(TrE.sub(v0).div(Et), rv.negate().div(Et), Lm);
       const path = max(RL.add(RT).sub(Lm), 0.0).toVar();
       // the clear pocket about the camera: the density rises from none at the camera over DC metres
       const DC = TU.med.y, Lb = min(Lm, DC);
@@ -157,19 +168,20 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       // sheet light from within too
       If(meets.and(TU.dbgK.x.lessThan(0.5)), () => {
         const kOut = smoothstep(0.0, El.mul(0.6), F.sub(u0));
-        // (billowed, blotchy at several scales, the snow lifted off the ice dense and paler at its foot; a faint grain of
-        // falling snow leaning with the wind, never strokes)
-        const ss = sE.add(yE.mul(0.3)).toVar();
+        // (events2) a body and a foot. The body: a darker towering mass in the shelf's shade, large slow billows (two broad
+        // octaves, the largest lobes nearer, no fine streaks). The foot: a low, boiling, paler roll of snow blown off the ice,
+        // tens of metres high and uneven along the front, running ahead in tongues
+        const ss = sE.add(yE.mul(0.25)).toVar();
         const dr = TU.curt.x.mul(0.02);
-        const tex = tnoise(vec2(ss.div(240.0).add(dr.mul(0.01)), yE.div(150.0).add(1.7))).mul(0.5)
-          .add(tnoise(vec2(ss.div(85.0), yE.div(60.0).sub(dr.mul(0.02)).add(6.2))).mul(0.3))
-          .add(tnoise(vec2(ss.div(26.0), yE.div(22.0).add(3.3))).mul(0.14)).toVar();
-        const grain = tnoise(vec2(ss.div(7.0), yE.div(160.0).add(9.0))).mul(0.06);
-        const foot = exp(max(yE, 0.0).div(-35.0)).mul(0.45);
-        // (dark high up, in the shelf's shade; the pale snow lifted off the ice low down)
-        const near = smoothstep(500.0, 60.0, tE).toVar();
-        const big = tnoise(vec2(ss.div(45.0).add(dr.mul(0.03)), yE.div(38.0).add(2.9))).mul(near).mul(0.35);
-        const cF = TU.cFace.mul(mix(float(1.1), float(0.3), smoothstep(0.0, H.mul(0.7), yE))).mul(tex.mul(0.7).add(big).add(grain).add(foot).add(1.0)).mul(float(1.0).sub(near.mul(0.35)));
+        const bil = tnoise(vec2(ss.div(330.0).add(dr.mul(0.004)), yE.div(210.0).sub(dr.mul(0.003)).add(1.7))).mul(0.6)
+          .add(tnoise(vec2(ss.div(115.0), yE.div(80.0).sub(dr.mul(0.008)).add(6.2))).mul(0.4)).toVar();
+        const near = smoothstep(600.0, 80.0, tE).toVar();
+        const big = tnoise(vec2(ss.div(50.0).add(dr.mul(0.02)), yE.div(42.0).sub(dr.mul(0.01)).add(2.9))).mul(near).mul(0.3);
+        const body = TU.cFace.mul(mix(float(0.75), float(0.28), smoothstep(0.0, H.mul(0.7), yE))).mul(bil.mul(0.55).add(big).add(1.0));
+        const hr = tnoise(vec2(sE.div(70.0).add(dr.mul(0.01)), 4.1)).mul(16.0).add(tnoise(vec2(sE.div(23.0).sub(dr.mul(0.02)), 9.3)).mul(8.0)).add(26.0).toVar();
+        const roll = float(1.0).sub(smoothstep(hr.mul(0.55), hr.mul(1.35), yE)).toVar();
+        const boil = tnoise(vec2(sE.div(14.0).sub(dr.mul(0.05)), yE.div(9.0).add(dr.mul(0.02)))).mul(0.25).add(1.0);
+        const cF = mix(body, TU.cFace.mul(1.55).mul(boil), roll);
         cm.assign(mix(cm, cF, kOut));
       });
       // the sheet light: a broad swell from one bearing, brighter higher up; the placed towers stand in it (the ones
@@ -181,23 +193,42 @@ export function makeTransitShade({ tnoise, lamp = null }) {
         const shade = float(0.0).toVar();
         const azR = atan(rd.z, rd.x).toVar();
         const elR = atan(rd.y, length(rd.xz)).toVar();
-        // (one ragged edge for all, by elevation; each tower's numbers are the camera's, worked out on the CPU)
-        const ragT = tnoise(vec2(elR.mul(6.0), 3.3)).mul(0.22).add(tnoise(vec2(elR.mul(19.0), 7.1)).mul(0.08)).add(1.0).toVar();
-        for (const tw of TU.tw) If(tw.w.greaterThan(0.5), () => {
-          const dA = azR.sub(tw.x).toVar();
-          const dPhi = abs(dA.sub(float(2 * Math.PI).mul(dA.div(2 * Math.PI).add(0.5).floor())));
-          const k = clamp(elR.div(tw.y), 0.0, 1.0).toVar();
-          const w = tw.z.mul(pow(float(1.0).sub(k.mul(0.92)), 1.15)).mul(ragT);
-          // (soft: a darker depth in the lit snow, no edge, standing on the horizon; its top lost in the snow)
-          const sh = float(1.0).sub(smoothstep(w.mul(0.25), w.mul(1.5), dPhi)).mul(float(1.0).sub(smoothstep(0.45, 1.0, k))).mul(smoothstep(-0.2, -0.03, elR)).mul(0.55);
-          shade.assign(max(shade, sh));
-        });
+        // (events2) each tower as a structure, not a smudge: its own blocky, broken profile (a wide base, stepped shoulders,
+        // uneven left and right, a broken top, never a point), its edges firm, its foot on the ice and lost in the low snow;
+        // its numbers (bearing, size, foot, how dark) the camera's, worked out on the CPU each frame
+        TU.tw.forEach((tw, i) => If(tw.w.greaterThan(0.5), () => {
+          const t2 = TU.tw2[i];
+          const dA0 = azR.sub(tw.x).toVar();
+          const dA = dA0.sub(float(2 * Math.PI).mul(dA0.div(2 * Math.PI).add(0.5).floor())).toVar();
+          const k = elR.sub(t2.x).div(tw.y.sub(t2.x)).toVar();
+          const side = select(dA.lessThan(0.0), float(0.0), float(1.0));
+          const h = (c) => tnoise(vec2(t2.y.mul(7.0).add(c), side.mul(13.0).add(c * 3.0)));
+          // (the shoulders: three steps up its height, each side its own; the top broken across its width)
+          const s1 = h(1.1).mul(0.08).add(0.3), s2 = h(2.3).mul(0.1).add(0.58), s3 = h(3.7).mul(0.08).add(0.8);
+          const wf = mix(float(1.0), h(4.4).mul(0.08).add(0.74), smoothstep(s1.sub(0.012), s1.add(0.012), k))
+            .mul(mix(float(1.0), h(5.2).mul(0.1).add(0.72), smoothstep(s2.sub(0.012), s2.add(0.012), k)))
+            .mul(mix(float(1.0), h(6.8).mul(0.1).add(0.68), smoothstep(s3.sub(0.012), s3.add(0.012), k))).toVar();
+          // (its sides broken: jagged up its height at two scales, each side its own; a slight lean)
+          const jag = tnoise(vec2(k.mul(9.0).add(t2.y), side.mul(5.0).add(1.3))).mul(0.12).add(tnoise(vec2(k.mul(31.0).add(t2.y), side.mul(7.0).add(4.1))).mul(0.06)).add(1.0);
+          const w = tw.z.mul(wf).mul(jag);
+          const dAl = dA.sub(tw.z.mul(k).mul(h(9.1).mul(0.35)));
+          const across = dAl.div(tw.z).toVar();
+          const topK = tnoise(vec2(across.mul(3.2).add(t2.y.mul(5.0)), 8.8)).mul(0.07).add(tnoise(vec2(across.mul(9.0), 2.2)).mul(0.03)).add(0.97);
+          const inW = float(1.0).sub(smoothstep(w.mul(0.9), w.mul(1.08), abs(dAl)));
+          const inH = float(1.0).sub(smoothstep(topK.sub(0.015), topK.add(0.015), k)).mul(smoothstep(t2.x.sub(t2.w), t2.x, elR));
+          // (its foot lost in the low snow: fading over the snow's height down into the ice's own murk, no lower edge)
+          const foot = smoothstep(t2.x.sub(t2.w.mul(0.5)), t2.x.add(t2.w.mul(1.5)), elR).mul(0.8).add(0.2);
+          shade.assign(max(shade, inW.mul(inH).mul(foot).mul(t2.z)));
+        }));
+        // (the snow between you and them is lit; they stay dark)
         cm.addAssign(TU.flashCol.mul(TU.flash.x).mul(lit).mul(float(1.0).sub(shade.mul(TU.flash.w))));
+        cm.mulAssign(float(1.0).sub(shade.mul(TU.flash.w).mul(TU.flash.x).mul(0.35)));
       });
       // the low warm light leaking in through the trailing edge (forward scattering about its direction)
       If(TU.warm.x.greaterThan(0.001), () => {
         const c = max(dot(rd, TU.warm.yzw), 0.0);
-        cm.addAssign(TU.warmCol.mul(TU.warm.x).mul(pow(c, 8.0).mul(0.5).add(pow(c, 2.0).mul(0.035))).mul(smoothstep(0.5, -0.05, rd.y)));
+        // (events2: a low bright gap at the sun's bearing, not a tint: narrow, low, overhead untouched)
+        cm.addAssign(TU.warmCol.mul(TU.warm.x).mul(pow(c, 14.0).mul(0.9).add(pow(c, 4.0).mul(0.05))).mul(smoothstep(0.22, -0.02, rd.y)));
       });
       // (display values: the time's exposure taken out)
       cm.divAssign(expo);
@@ -236,7 +267,9 @@ export function makeTransitShade({ tnoise, lamp = null }) {
             // (the curtains are strongest about the eye's height and low; overhead the snow is an even dark)
             nz.mulAssign(float(1.0).sub(smoothstep(0.05, 0.45, rd.y).mul(0.85)));
             const inDome = select(TU.dome.w.greaterThan(0.0), smoothstep(TU.dome.z.mul(0.85), TU.dome.z.mul(1.3), sqrt(r2)), float(1.0));
-            const k = nz.mul(TU.curt.y).mul(dIn).mul(inDome).mul(float(1.0).sub(exp(sig.mul(TU.curt.w).mul(-0.5))));
+            // (events2) just outside the dome the snow streams thicker, wrapping round it: the pocket reads by contrast
+            const rim = exp(pow(sqrt(r2).sub(TU.dome.z.mul(1.2)).div(TU.dome.z.mul(0.35)), 2.0).negate()).mul(TU.dome.w).toVar();
+            const k = nz.mul(rim.mul(1.5).add(1.0)).add(rim.mul(0.35)).mul(TU.curt.y).mul(dIn).mul(inDome).mul(float(1.0).sub(exp(sig.mul(TU.curt.w).mul(-0.5))));
             const cS = cm.mul(1.35).add(TU.cLow.mul(0.4).div(expo));
             // (thinner: what lies behind the slice shows a little more: the snow beyond it over the surface)
             const behind = mix(cm, col0, exp(sig.mul(max(dist.sub(tk), 0.0)).negate()));
@@ -252,8 +285,9 @@ export function makeTransitShade({ tnoise, lamp = null }) {
         const h2 = max(dot(dv, dv).sub(tc.mul(tc)), 0.0025).toVar();
         const h = sqrt(h2);
         const I = atan(L.sub(tc).div(h), float(1.0)).sub(atan(tc.negate().div(h), float(1.0))).div(h);
-        const att = exp(sig.mul(max(tc, 0.0).add(h)).mul(-0.85));
-        col.addAssign(lamp.col.mul(lamp.pos.w).mul(I).mul(att).mul(sig).mul(0.12).mul(TU.med.w));
+        // (events2: a glow about the lantern, not a column: falls off fast away from it)
+        const att = exp(sig.mul(max(tc, 0.0)).mul(-0.85)).mul(exp(h.div(-1.6)));
+        col.addAssign(lamp.col.mul(lamp.pos.w).mul(I).mul(att).mul(sig).mul(0.3).mul(TU.med.w));
       });
     });
   }
@@ -287,7 +321,9 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       const a = dot(rel, fd).toVar(), b = dot(rel, vec2(fd.y.negate(), fd.x)).toVar();
       const wob = tnoise(vec2(b.div(55.0), 2.3)).mul(0.6).add(tnoise(vec2(b.div(17.0), 6.1)).mul(0.25)).toVar();
       const q = a.sub(TU.flood.x).add(wob.mul(TU.flood.y).mul(0.6)).div(TU.flood.y).toVar();
-      const band = exp(q.mul(q).negate()).mul(tnoise(vec2(a.div(31.0), b.div(23.0)).add(vec2(4.0, 1.0))).mul(0.35).add(0.8)).mul(TU.flood.z).toVar();
+      // (events2: its front brighter and sharper, a long fading tail behind it: it is seen arriving and passing)
+      const prof = select(q.greaterThan(0.0), exp(q.mul(q).mul(-2.2)), exp(q.div(1.6)).mul(0.8).add(exp(q.mul(q).negate()).mul(0.2)));
+      const band = prof.mul(tnoise(vec2(a.div(31.0), b.div(23.0)).add(vec2(4.0, 1.0))).mul(0.35).add(0.8)).mul(TU.flood.z).toVar();
       // (parted round the dome: none inside it, a short wake behind it along the flow)
       If(TU.dome.w.greaterThan(0.0), () => {
         const dd = xz.sub(TU.dome.xy).toVar();

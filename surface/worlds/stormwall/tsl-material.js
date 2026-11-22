@@ -2075,13 +2075,23 @@ export function createTslMaterials(values, tex, opts = {}) {
     if (TS) If(TS.U.glow.greaterThan(0.5), () => {
       const fl = TS.underAt(xz, rv0).toVar();
       const eK = isK(0.0).mul(0.9).add(isK(2.0)).add(isK(1.0).mul(0.7)).add(isK(4.0).mul(0.6)).add(isK(3.0).mul(0.35)).toVar();
-      const edgeL = exp(u.div(-0.55)).mul(eK).toVar();
+      // (events2) light in the ice, not a cast: bright veins along the joints between floes and a net of fractures (a
+      // noise's zero lines, never thinner than a few of the mesh's cells or pixels), a glow through thin ice, dark under
+      // thick ice and snow; strongest in the 30 m about the walker, where the fractures are resolved
+      const joint = exp(u.div(-0.32)).mul(eK).toVar();
+      const vq = xz.div(3.6).add(vec2(tnoise(xz.div(15.0)), tnoise(xz.div(15.0).add(vec2(5.0, 2.0)))).mul(0.9)).toVar();
+      const vw = max(fw.div(3.6).mul(3.0), 0.06).toVar();
+      const vein = float(1.0).sub(smoothstep(vw.mul(0.25), vw, abs(tnoise(vq)))).mul(smoothstep(-0.25, 0.35, tnoise(xz.div(13.0).add(vec2(3.0, 7.0))))).toVar();
       const thinL = smoothstep(0.35, 0.95, thin).mul(0.7).add(0.3);
-      const cover = float(1.0).sub(snowM.mul(0.6)).mul(float(1.0).sub(steep.mul(0.85))).mul(float(1.0).sub(humK)).toVar();
-      const spark = smoothstep(0.55, 0.95, tnoise(xz.mul(1.7).add(vec2(TS.U.floodD.z.mul(0.05), 3.0)))).mul(TS.U.floodD.w).mul(edgeL);
-      const sx = edgeL.mul(1.3).add(frac.mul(0.45)).add(tB.y.mul(0.3)).add(0.1).mul(thinL).mul(spark.mul(2.5).add(1.0));
-      const sy = edgeL.mul(1.6).add(frac.mul(0.45)).add(0.04);
-      col.addAssign(U.uSparkCol.mul(fl.x.mul(sx).add(fl.y.mul(sy)).mul(cover)).div(U.uExposure).mul(1.6));
+      const open = float(1.0).sub(steep.mul(0.85)).mul(float(1.0).sub(humK)).toVar();
+      const nearW = smoothstep(45.0, 10.0, length(xz.sub(TS.U.org.xz))).mul(1.8).add(0.5);
+      const lines = joint.mul(1.5).add(vein.mul(1.8)).add(frac.mul(0.3)).mul(float(1.0).sub(snowM.mul(0.6)));
+      const glowT = tB.y.mul(0.25).add(0.04).mul(thinL).mul(float(1.0).sub(snowM.mul(0.95)));
+      const spark = smoothstep(0.6, 0.95, tnoise(xz.mul(1.3).add(vec2(TS.U.floodD.z.mul(0.05), 3.0)))).mul(TS.U.floodD.w).mul(joint);
+      const sx = lines.add(glowT).mul(spark.mul(1.5).add(1.0)).mul(nearW);
+      const sy = joint.mul(1.6).add(vein.mul(0.6)).add(0.04).mul(float(1.0).sub(snowM.mul(0.6)));
+      const cover = open;
+      col.addAssign(U.uSparkCol.mul(fl.x.mul(sx).add(fl.y.mul(sy)).mul(cover)).div(U.uExposure).mul(2.2));
     });
     // (round seven) the light comes up through the floe's own fractures: the joints between floes (and
     // the seam a faded ridge leaves near the visitor) and the fine cracks in the ice. Most of it is a
