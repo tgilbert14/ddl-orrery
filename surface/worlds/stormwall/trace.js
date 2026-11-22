@@ -172,16 +172,22 @@ export function createTrace(renderer) {
       .mul(smoothstep(0.0, ed, L.y)).mul(smoothstep(0.0, ed, float(1.0).sub(L.y))).mul(uOn).toVar();
     const grad = vec2(0.0).toVar();      // the trail's slope (m per m), already eased off with the pixel's size
     const v = vec4(0.0).toVar();         // relief (m), trodden, scuff, tick (window-faded)
-    const live = inWin.greaterThan(0.0).toVar();
-    If(live, () => {
+    const hit = float(0.0).toVar();      // 1 where anything of the trail is here (the ground's own branches take it)
+    If(inWin.greaterThan(0.0), () => {
       const c = S(L).toVar();
       v.assign(c.mul(inWin));
-      // the slope over at least a texel and half a pixel: no shimmer far off, and the fine detail goes with distance
-      const e = max(1 / N, fw.mul(0.5 / size)).toVar();
-      const gx = S(L.add(vec2(e, 0.0))).x.sub(S(L.sub(vec2(e, 0.0))).x);
-      const gz = S(L.add(vec2(0.0, e))).x.sub(S(L.sub(vec2(0.0, e))).x);
-      grad.assign(vec2(gx, gz).div(e.mul(2.0 * size)).mul(inWin));
+      // (most of the window holds nothing: one fetch there, the slope's four only where there is relief)
+      If(abs(c.x).greaterThan(1e-4), () => {
+        // the slope over at least a texel and half a pixel: no shimmer far off, and the fine detail goes with distance
+        const e = max(1 / N, fw.mul(0.5 / size)).toVar();
+        const gx = S(L.add(vec2(e, 0.0))).x.sub(S(L.sub(vec2(e, 0.0))).x);
+        const gz = S(L.add(vec2(0.0, e))).x.sub(S(L.sub(vec2(0.0, e))).x);
+        grad.assign(vec2(gx, gz).div(e.mul(2.0 * size)).mul(inWin));
+        hit.assign(1.0);
+      });
+      hit.assign(max(hit, step(0.004, max(max(c.y, c.z), c.w))));
     });
+    const live = hit.greaterThan(0.5);
     // how much light a dent holds back from a low light Ld (unit, world): three taps toward it, 4 to 20 cm out;
     // 1 lit, toward 0 shaded (never black: the sky still reaches in). The caller gives the ground's own slope
     // along the light (a face turned to a low sun is lit nearly to the floor of a dent)
