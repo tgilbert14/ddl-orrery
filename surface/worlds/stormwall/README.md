@@ -797,3 +797,105 @@ trace2, ea6c69f, served as `t2`). trace2's trough read as a pale, even, ruled ba
 - Still wrong: where the walk starts in a crust patch the first metres behind the walker show nothing (first person
   looking back from 25 m on bearing 90); in after the sun-facing wall is a continuous pale line on curves, at about the
   sastrugi highlights' strength; in near it is nearly invisible at the follow distance.
+
+## Sound (sound1, 22 Nov 2026: playbook step 6)
+
+`sound.js`, generated in WebAudio: no samples, no music, no AudioWorklet, no ScriptProcessor. The Dust Sea's contract
+and handling (`createSound()`, `start()` from the visitor's first gesture, the "Sound on/off" button, `?mute=1`, the
+page hidden: faded and suspended, shown: resumed and faded in; a refused context is a silent no-op). Reduced motion
+does not change it; nothing in it has a sudden onset (see the numbers). `world.js` loads it and hands it the world's own
+queries: `ground` (height.js), `water` (the walker's wet test), `openness`, `vnoise`. The engine (`main.js`, additive)
+now also gives a world's sound `x`, `z`, `timeName`, `timeTo`, `timeF` and `view`, and `step(strength, e)` the foot
+event. A page drives every voice by hand: `/cur/surface/stormwall-sound/` (no picture, no GPU). Renders, spectrograms
+and scripts: `.claude/stormwall/work/sound1/` (`renders/`, `spectra/`, `scripts/render.html` and `render.mjs`, the
+offline renders; `analyze.mjs`, the numbers; `label.mjs`, the spectrograms).
+
+### No loops
+
+Every noise bed is a **scatter**: segments of 3 to 12 s taken at random offsets from a noise buffer, each at a slightly
+random rate (0.94 to 1.06), cross-faded at equal power; every slow movement (gusts, breathing, the wall's swells, the
+roar's band, the ice, the laps) is a seeded random process in JS. A layer at rest schedules nothing. Checked by the
+autocorrelation of the render's envelope (RMS per 50 ms; full band and under 200 Hz, 200 Hz to 2 kHz, over 2 kHz), its
+largest value past the envelope's own decay, out to a third of the render: in 240 s beds and 180 s holds of each event
+voice, at most 0.22 (far), 0.19 (near), 0.18 (after), 0.15 (squall), 0.21 (under), 0.21 (dome), at scattered lags: no
+repeat. The same measure finds the Dust Sea's 13.3 s noise loop at once (0.71 at 26.6 s under 200 Hz).
+
+### The voices (what makes each, what drives it)
+
+| voice | how it is made | driven by |
+|---|---|---|
+| wind, far | thin and high: white noise 4.2 to 9.5 kHz breathing (seconds-long random swells), a little low body and mid air | `timeName` and the time's `FIGURE.wind.strength` (params.js; the levels follow it, and a squall's wind on top, by powers); `windDirRel` (brighter in the face, panned to its side); `exposure` |
+| wind, near | heavy and low: stereo pink under 360 Hz, two mid bands (380 and 900 Hz) with their own gusts and flutter; gusts (1.3 to 1.65 x for 1.5 to 7 s, faster up than down) lean on it | the same |
+| wind, after | washed out, falling away: low and quiet, filters closed, few gusts | the same |
+| the wall | far: a sub-bass pressure (brown noise under 40 to 55 Hz) swelling irregularly, a faint 110 Hz band a laptop can play; near: also a wide low roar (stereo pink about 160 Hz, its band wandering); after: receding | `timeName` (blended by `timeF`); panned to the look's wall bearing against `listenerYaw` |
+| ice: groan | a buffer: 28 to 46 Hz with a slow pitch fall (to 0.62 to 0.84 of it) and partials 2.03, 3.07, 4.6 x; irregular stick-slip pulses of low noise (a creak); 4.5 to 9 s | its own seeded stream: far one every 15 to 50 s at 450 to 3200 m, near 8 to 28 s at 300 to 1800 m, after 30 to 95 s at 700 to 4200 m; groan / ping / crack shares per time; a random bearing, panned against `listenerYaw`; level and lowpass by distance; a generated 3.4 s reverb |
+| ice: ping | a dispersed impulse: flexural waves travel faster the higher they are, so f(t) = 1 / (t / k + 1 / sqrt(fHi))^2 sweeps down from 3.5 to 7.5 kHz to 110 to 260 Hz over 0.9 to 4 s; two or three paths (other floes), each more spread; roughened by a narrow noise | the same |
+| ice: crack | a short burst and 2 to 6 sub-cracks (the fracture running), a low thump, a long low tail (0.6 to 1.6 s decay); the top taken off by distance | the same |
+| water | laps: low noise swells (260 to 560 Hz) with a slap at their crest, every 0.9 to 3.8 s; sloshes under the edge: a falling resonant band (380 to 650 Hz down to half) and a gulp, every 2.5 to 11 s; the open sea's slow swell (under 260 Hz) | the nearest water within 13 m: the world's `water` probed in a ring of 8 bearings at 1.5, 3.5, 7, 13 m (one radius a frame), panned to it; the open sea where `openness` is not 0 at the water found (it is exactly 0 in the pack) |
+| steps | snow: a grain crunch with stick-slip squeaks (0.9 to 2.4 kHz, a few ms each); bare ice: a dull tick (lowpassed at 0.9 to 1.6 kHz, a 140 to 230 Hz body) and a short slip (2.5 to 4.5 kHz) | `step(strength, e)`; snow or ice from the ground under the foot (below); quieter in a squall |
+| the staff | every other step in third person, 20 to 60 ms after it: on ice a wooden knock (330 to 430, 880 to 1100, 1650 to 2150 Hz modes) with a faint ring (2.9 to 4.3 and 5.2 to 6.8 kHz, 0.1 to 0.35 s); in snow a soft stab; `strike()` the same, louder | `view`, the ground |
+| cloak | pink noise 550 to 1200 Hz fluttering (a 9 Hz control signal through its own scatter), quiet | the wind's strength, `walkerSpeed`, gusts; nearly gone in the dome |
+| lantern | the faintest metal creak on 12 % of staff plants (more running), at -50 dB under a step | steps |
+| squall | a gusting roar (100 to 500 Hz), grit of blown ice (3 to 4.2 kHz, fluttering at up to 40 Hz), the calm world's top closed to 1.1 kHz, the ice voices down | `squall`, `squallWind` |
+| flash | a faint electrical hiss (6.5 to 12 kHz, crackling) while the light is up; each rise past 0.15 is followed by a boom: 30 to 120 Hz noise and a 34 to 44 Hz glide, 0.9 to 1.6 s rise, 2 to 3 s fall, rolling irregularly; no thunderclap | `flash`; delay `flashDist / 343` s, or 4.5 to 10 s seeded; panned to `flashYaw` |
+| the light under the ice | a low tone 36, 104, 219 Hz (apart, so nothing beats: 36 with 49.7 Hz beat at 13.7 Hz, a growl), wide low noise left and right, a glassy shimmer (narrow noise bands at 2.3, 3.2, 4.4, 5.8 kHz, each swelling at random); a little higher and brighter rising, lower and darker going; the calm bed ducks 4.4 dB | `under`; panned to `underYaw`, or moving left to right over its pass |
+| the dome | the outer world down 20 dB and under 380 Hz (in 0.25 s, back in 0.6 s: a door), the cloak still, a faint ring from the staff (2967, 4411, 6229 Hz, each wandering a few hertz), a close low pressure; no ice voices | `dome` |
+
+**Snow or bare ice under a step**: bare where `ground()[3]` says new, refrozen or thin ice, on a pressure ridge's
+blocks in part, and in wind-cut patches on the floes (a JS value noise long along the wind, the shape of the shader's
+bare patches). The shader's patches are a baked texture with no CPU twin, so a step can sound like snow on a patch
+drawn bare, and the reverse; a JS port of the shader's large snow terms, or a readback, would fix it.
+
+### For the events: the names `update()` reads
+
+All optional, 0 at rest, merged from the director's `sound()` hook (engine `events.js`); each is eased in the module, so
+a value may jump:
+
+| name | range | meaning (transit.js today) |
+|---|---|---|
+| `squall` | 0..1 | the squall's density at the listener (`S.sigma` / presence) |
+| `squallWind` | 0..1 | its wind on top of the time's (`S.windK`) |
+| `flash` | 0..1 | the sheet light's envelope (`S.flash.e`); a boom follows each rise |
+| `flashYaw`, `flashDist` | rad, m | optional: the flash's world bearing (`S.flash.dir`), its distance |
+| `under` | 0..1 | the light under the ice at the listener (the flood) |
+| `underYaw` | rad | optional: the bearing it is going toward |
+| `dome` | 0..1 | the staff's hold (`hold.k`) |
+
+### Measured (offline: OfflineAudioContext 48 kHz stereo, update() at 30 Hz, seed 7; ffmpeg ebur128)
+
+| render | peak dBFS | integrated LUFS | LRA | largest onset (50 ms vs the second before) |
+|---|---|---|---|---|
+| bed-far (60 s, standing) | -14.6 | -32.4 | 3.9 | +6.8 dB |
+| bed-near | -12.3 | -26.7 | 3.7 | +6.2 |
+| bed-after | -19.8 | -36.3 | 1.9 | +5.9 |
+| Dust Sea calm bed, same way | -11.4 | -25.9 | 5.8 | +3.8 |
+| walk-snow-ice (20 s, far) | -13.0 | -32.2 | 1.3 | +6.8 |
+| water-edge (20 s, near) | -9.4 | -24.4 | 2.2 | +5.5 |
+| ice-voices (each twice, far) | -10.0 | -30.4 | 6.3 | +9.5 (a crack at 600 m) |
+| squall (40 s) | -11.0 | -24.3 | 4.0 | +5.4 |
+| flash (twice, half squall) | -9.0 | -24.2 | 4.7 | +7.5 (the boom) |
+| under-ice (passing) | -9.6 | -25.1 | 5.5 | +5.4 |
+| dome (in the squall) | -6.2 | -21.8 | 24.1 | +7.3 (the door opening, over 0.6 s) |
+| tour (90 s) | -6.0 | -24.5 | 15.2 | +7.2 |
+| worst case (every voice at once, 30 s) | -6.0 | | | |
+
+Every render: peaks at or under -6 dBFS (the soft clip's knee starts at -6 and holds at -4.2), DC under 3e-5. The
+three times sit 6 and 10 LU under near, near level with the Dust Sea's bed. Solo renders (`flash-solo`, `under-solo`,
+the voice without the calm bed) for the spectrograms. The loudest step's 50 ms: bare ice -35 to -37 dBFS, snow -40
+(no bed). Live (640 x 360, both backends, sound on and off): console empty; the output about -28 dB RMS in near with
+sound on, silent muted; hidden: suspended, shown: running; suspended and resumed from outside: running again.
+
+**Nodes**: 96 always (scatters, filters, panners, 6 oscillators, 2 convolvers, the clip), live peaks 135 to 159 in the
+renders, 196 with every voice at once; every one-shot disconnects itself at its end. The offline tour ran 21x faster
+than real time with the JS; buffer synthesis on a voice is a few milliseconds on the main thread (a groan or ping every
+8 s or more; a step's buffer each footfall, as on the Dust Sea).
+
+### Not heard, not done
+
+- **Nobody has heard any of it.** The numbers and spectrograms say levels, structure and no loops; they do not say it is
+  frightening, or not silly. Least sure: the light under the ice (a low tone of three sines could read as a synth), the
+  ping (real sea-ice chirps vary; this is one formula), the squall's grit (flutter could read as static), the dome's
+  ring (steady sines, if barely), and the water (laps by formula). Judge `tour.mp3` with the sound on.
+- The events are not connected: transit.js has no `sound()` yet; the names above are for that.
+- No real phone; the visibility and suspend paths were tried in headless Chrome only.
+- Snow or ice under a step is an approximation of the drawn snow (above).
