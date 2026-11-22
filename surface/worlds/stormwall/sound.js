@@ -83,8 +83,8 @@ export const MIX = {
   windRef: 1.05,          // near's FIGURE wind strength: the levels above are scaled by (strength / its own)^follow
   follow: { body: 1.2, mid: 1.8, hiss: 1.0 },
   ice: { groan: 0.4, ping: 0.13, crack: 0.38, rev: 0.55 },   // the ice's voices at 300 m (peak gain); the reverb send
-  water: { lap: 0.09, slosh: 0.06, swell: 0.05 },
-  steps: { snow: 0.30, ice: 0.6, staffIce: 0.16, staffSnow: 0.12, creak: 0.012, chance: 0.12 },
+  water: { lap: 0.22, slosh: 0.16, swell: 0.06 },
+  steps: { snow: 0.30, ice: 0.45, staffIce: 0.16, staffSnow: 0.12, creak: 0.012, chance: 0.12 },
   near: 0.5,              // the near bus (the walker is small)
   cloak: 0.022,
   squall: { roar: 0.22, grit: 0.07, close: 1100, wind: 0.6 },  // the roar and grit at squall 1; the calm bus's lowpass (Hz) there
@@ -301,12 +301,19 @@ function reverbBuffer(ctx, rnd, seconds) {
 // ---- water --------------------------------------------------------------------------------------------
 // A lap: low slack water against the ice edge, a slow swell of low noise.
 function lapBuffer(ctx, rnd) {
-  const sr = 12000, a = lerp(0.18, 0.5, rnd()), b = lerp(0.5, 1.4, rnd()), D = a + b * 3, n = Math.floor(sr * D);
+  const sr = 24000, a = lerp(0.18, 0.5, rnd()), b = lerp(0.5, 1.4, rnd()), D = a + b * 3, n = Math.floor(sr * D);
   const buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
   let y = 0;
   for (let i = 0; i < n; i++) { const t = i / sr; y = (y + 0.05 * uni(rnd)) * 0.996; d[i] = y * (t < a ? Math.pow(Math.sin(t / a * Math.PI / 2), 2) : Math.exp(-(t - a) / b)); }
-  const fc = lerp(160, 360, rnd());
-  bandpassVar(d, sr, (i) => fc * (1 + 0.5 * Math.exp(-i / (sr * a * 2))), 0.9);
+  const fc = lerp(260, 560, rnd());
+  bandpassVar(d, sr, (i) => fc * (1 + 0.6 * Math.exp(-i / (sr * a * 2))), 0.9);
+  // the slap where the swell meets the edge: a short burst of brighter noise near the crest
+  const i0 = Math.floor(a * sr * lerp(0.7, 1.0, rnd())), sl = new Float32Array(n), ts = lerp(0.008, 0.025, rnd());
+  for (let i = i0; i < Math.min(n, i0 + sr * 0.12); i++) sl[i] = gauss(rnd) * (1 - Math.exp(-(i - i0) / (sr * 0.002))) * Math.exp(-(i - i0) / (sr * ts));
+  bandpassVar(sl, sr, () => 1400, 0.8);
+  let pd = 0, ps = 0; for (let i = 0; i < n; i++) { pd = Math.max(pd, Math.abs(d[i])); ps = Math.max(ps, Math.abs(sl[i])); }
+  const ks = lerp(0.25, 0.6, rnd()) * (pd || 1) / (ps || 1);
+  for (let i = 0; i < n; i++) d[i] += sl[i] * ks;
   ends(d, sr, 0.01, 0.1); peakNorm(d, 1);
   return buf;
 }
@@ -316,7 +323,7 @@ function sloshBuffer(ctx, rnd) {
   const buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
   const att = lerp(0.06, 0.18, rnd());
   for (let i = 0; i < n; i++) { const t = i / sr; d[i] = gauss(rnd) * (1 - Math.exp(-t / att)) * Math.exp(-t / (D * 0.3)); }
-  const f0 = lerp(220, 330, rnd()), f1 = f0 * lerp(0.5, 0.7, rnd());
+  const f0 = lerp(380, 650, rnd()), f1 = f0 * lerp(0.45, 0.65, rnd());
   bandpassVar(d, sr, (i) => lerp(f0, f1, smooth(0, 1, i / n)), lerp(5, 9, rnd()));
   const ng = rnd() < 0.6 ? 1 : 2;
   for (let g = 0; g < ng; g++) {
@@ -394,24 +401,25 @@ function iceStep(ctx, rnd, s, run) {
   const sr = ctx.sampleRate, D = lerp(0.14, 0.24, rnd()), n = Math.floor(sr * D);
   const buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
   const click = new Float32Array(n), slip = new Float32Array(n);
-  const tc = lerp(0.0008, 0.002, rnd());
-  for (let i = 0; i < Math.min(n, sr * 0.02); i++) click[i] = gauss(rnd) * Math.exp(-i / (sr * tc));
-  onePole(click, sr, lerp(1800, 3200, rnd()));
+  const tc = lerp(0.0015, 0.004, rnd());
+  for (let i = 0; i < Math.min(n, sr * 0.03); i++) click[i] = gauss(rnd) * Math.exp(-i / (sr * tc));
+  const fl = lerp(900, 1600, rnd());
+  onePole(click, sr, fl); onePole(click, sr, fl * 1.4);   // dull: the tick's top taken off
   const f = lerp(140, 230, rnd());
   let ph = 0;
-  const s0 = lerp(0.015, 0.035, rnd()), sl = lerp(0.05, 0.12, rnd()) * (1 + 0.5 * run);
+  const s0 = lerp(0.015, 0.035, rnd()), sl = lerp(0.07, 0.16, rnd()) * (1 + 0.5 * run);
   for (let i = 0; i < n; i++) {
     const t = i / sr;
     ph += TAU * f / sr;
-    d[i] = click[i] * 1.2 + 0.5 * Math.sin(ph) * Math.exp(-t / 0.018) * (1 - Math.exp(-t / 0.001));
+    d[i] = click[i] * 2.5 + 0.9 * Math.sin(ph) * Math.exp(-t / 0.025) * (1 - Math.exp(-t / 0.001));
     slip[i] = t > s0 ? gauss(rnd) * Math.sin(Math.PI * clamp((t - s0) / sl)) : 0;
   }
   const fs = lerp(2500, 4500, rnd());
   bandpassVar(slip, sr, () => fs, 0.8);
   let p = 0; for (let i = 0; i < n; i++) p = Math.max(p, Math.abs(slip[i]));
-  const ms = lerp(0.12, 0.25, rnd()) * (0.6 + 0.4 * s);
+  const ms = lerp(0.35, 0.6, rnd()) * (0.6 + 0.4 * s);
   for (let i = 0; i < n; i++) d[i] += slip[i] * (ms / (p || 1));
-  ends(d, sr, 0.0005, 0.01); peakNorm(d, 0.8);
+  ends(d, sr, 0.0005, 0.01); normaliseRms(d, 0.2);
   return buf;
 }
 // The staff's foot: a wooden knock (a few damped modes of a stick) with a faint ring on ice; in snow a soft stab
@@ -850,7 +858,8 @@ export function createSound(opts = {}) {
         for (const f of W.found) if (f[0] <= best[0] + 2) { cx += Math.cos(f[1]); cz += Math.sin(f[1]); }
         W.dist = best[0]; W.yaw = Math.atan2(cz, cx);
         const sx = st.x + Math.max(best[0], 3) * Math.cos(W.yaw), sz = st.z + Math.max(best[0], 3) * Math.sin(W.yaw);
-        W.sea = typeof world.openness === "function" ? smooth(0.08, 0.45, world.openness(sx, sz)) : 0;
+        // (the openness is exactly 0 in the pack, so any at all is the open sea's margin: the floes there go at about 0.07)
+        W.sea = typeof world.openness === 'function' ? smooth(0.005, 0.06, world.openness(sx, sz)) : 0;
       } else { W.dist = 99; W.sea = 0; }
     }
   }
