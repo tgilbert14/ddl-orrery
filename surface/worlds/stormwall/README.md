@@ -1119,3 +1119,48 @@ Rebased onto the sound pass (bf662ad). Sheets, clips and logs: `.claude/stormwal
   the figure.
 - The dome is clearer than events1's from the follow camera, still not a strong pocket.
 - Not checked: a phone; the sound by ear.
+
+## The events, third pass (events3, 22 Nov 2026)
+
+Sheets, clips and logs: `.claude/stormwall/work/events3/` (`sheets/underice-before-after.jpg`, `towers-clearing-before-after.jpg`,
+`transit-phases.jpg`, `clip-transit.mp4` and `clip-transit-first.mp4` with sound by the offline method). "Before" is bf662ad (`base`).
+
+- **The light under the ice, seen through it**: along each fracture (the joints between floes; a net of a noise's zero lines within
+  90 m of the walker) a dim core and a soft glow a few times wider; lit in stretches at depths varying along it; strong through thin
+  and clear ice, faint through thicker ice (the ice's own thickness noise) and a tenth through snow; the surface's grain over it;
+  violet-white through a saturating curve (never clipping); the thin ice's own glow far below the fractures'. The flood a band 22 m
+  half-deep, its front soft and its tail fading over about 2 s. The bare-ice patches no longer flare; in a still it is a faint net.
+- **The WebGL2 calm cost** (events2: the walk +0.3 to +1.0 ms, standing +0.1 to +0.2): bisected on the 60 m walk, WebGL2, interleaved,
+  three runs (`work/events3/logs/walkperf*.jsonl`): base 9.87 to 10.00; ours 10.28 to 10.35; ours with `?events=off` 10.40 (so not
+  the event running); ours with `?prof=notransit` (no transit materials, no squall over the figure) 10.00; ours with
+  `?prof=nofigfog` (only the figure's squall off) 10.00 to 10.06. **The cause: the squall built into the figure's materials** (the
+  engine's event fog hook). Putting the squall's uniforms in the render group did not change it (10.34), nor a lean form of it
+  (10.30): any of it in the cloth's shaders costs the same. It is gone: the figure takes no squall (it stands in the camera's clear
+  pocket; it now reads as a black silhouette in the snow). `?prof=figfog` builds the lean form again (scripts only).
+- **Towers**: nearest dark but never black (0.82), further paler and softer-edged; lit snow drifting across their lower third; the
+  low layer at their feet uneven along the horizon (thicker in places, gaps), no ruled band.
+- **Clearing**: the warm light is a wide, low gap on the horizon at the sun's bearing, its top torn, raking along the ice toward the
+  eye; nothing warm higher than a few degrees; the murk overhead stays dark until late.
+- The dome: not touched.
+
+### Gates (events3, code 832a45c)
+
+- Byte-identical: look test 12/12, Dust Sea 16/16, first person 6/6; third person 16/18 against bf662ad (all 9 WebGPU), the two WebGL2
+  that differ in the ridge band (ledge near and after; laid again and held they were identical in events2 with the same calm code).
+- After a full transit: first person identical on both backends; third person 73 / 80 pixels of the figure's own outline.
+- Sweep at 8x, six configurations: empty. Sound on, `?transit=fast`, both backends: empty. Keys, V, F, Space, device loss: as before,
+  both backends and reduced. `still.mjs`: fails without reduced motion, passes with it, calm and inside, both backends. Hem and the
+  camera at the edge: as `base`; inside, never over water.
+- Cost (2880 x 1800): calm WebGPU within 0.03 ms on all 14 views (walk 6.09 / 6.10); calm WebGL2 equal on 13 views, +0.1 on far
+  (walk 10.05 / 9.95). Event WebGPU peak 8.05 (clearing); walking worst 8.0. **Event WebGL2 peak 9.9 (clearing, toward and right of
+  the light), approach 9.6, front 9.3: still over 9.0**; walking worst 16.4 (none over 16.7). Of the WebGL2 approach's extra (about
+  1.6 ms over calm at that view): the sky veil about 0.4, the curtains 0.2 to 0.4, the ground's per-vertex squall and its under-ice
+  light the rest (events1's splits); 9.0 would need the veil or the ground's light cut back further.
+
+### Wrong or not done (events3)
+
+- WebGL2 event cost above 9.0 in the approach and the clearing.
+- The light under the ice in the follow view is now very faint (in the dark core it is a few soft lines near the figure); in first
+  person a lit fracture can still run as a long soft curve.
+- The figure takes no squall: a pure black silhouette in the snow.
+- The dome's pocket from the follow camera: not reworked.
