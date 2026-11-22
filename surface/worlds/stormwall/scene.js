@@ -23,6 +23,7 @@ import { createFigureLight } from './figure-light.js';
 import { placeLook } from './placements.js';
 import { growthGeometry } from './growths.js';
 import { ground, SEA_BANK } from './height.js';
+import { makeTransitShade, TSTATE } from './transit-shade.js';
 
 // (?prof=a,b: shading terms switched off for timing, scripts only: nodeck, norefl, nowall1, nowater, nounder, nofore, noopen, interior, nofar, reflexact, skymap, showdiff, noscud, nolost)
 const PROF = new Set((typeof location !== 'undefined' ? new URLSearchParams(location.search).get('prof') || '' : '').split(','));
@@ -84,7 +85,8 @@ function buildRing(THREE) {
 }
 
 // the world's graphics (engine contract): materials made per time; the scene below
-export async function makeGraphics() {
+// opts.transit (events1): every time's materials carry the transit's shading (transit-shade.js)
+export async function makeGraphics(opts = {}) {
   const THREE = await import('three/webgpu');
   const { iceTextures } = await import('./ice-bake.js');
   const { Fn, vec4 } = await import('three/tsl');
@@ -107,7 +109,10 @@ export async function makeGraphics() {
       const figure = figHook ? { hook: figHook, ...FIGURE[name] } : undefined;
       // (trace1) the walker's trace (trace.js hook) with the figure's ground: a walk started in third person
       const trace = figure && traceHook && !PROF.has('notrace') ? traceHook : null;
-      looks[name] = { name, values, mats: createTslMaterials(values, ice, { walk: true, sky: WALK_SKY[name], prof: PROF, ...(figure ? { figure } : {}), ...(trace ? { trace } : {}) }), extras: null, compiled: false, fog: false };
+      // (events1) the transit's shading, with the lantern's uniforms (transit.js graphics() keeps them in TSTATE.lamp)
+      // (the last one made is kept for the figure's fog: the uniforms and the noise texture are shared by all)
+      const transit = opts.transit && !PROF.has('notransit') ? { transit: (fns) => (TSTATE.shade = makeTransitShade({ ...fns, lamp: TSTATE.lamp || null })) } : {};
+      looks[name] = { name, values, mats: createTslMaterials(values, ice, { walk: true, sky: WALK_SKY[name], prof: PROF, ...(figure ? { figure } : {}), ...(trace ? { trace } : {}), ...transit }), extras: null, compiled: false, fog: false };
     }
     return looks[name];
   }
@@ -115,6 +120,7 @@ export async function makeGraphics() {
   const IGNORE = new Set(['uTime', 'uGroundY', 'uShMix', 'uShC', 'uShCB', 'uShPA', 'uShPB', 'uBakeC', 'uBakeSun1', 'uBakeSun2', 'uBakeK', 'uFill', 'uFade']);
   function createMaterials(values, opts = {}) {
     active = values.name;
+    TSTATE.active = active;
     figHook = opts.walk?.figure || null;
     traceHook = opts.walk?.trace || null;
     const L = lookOf(active);
@@ -247,7 +253,7 @@ export async function makeGraphics() {
 
     // ---- the time on screen, and the change to another
     let want = active, busy = false;
-    const fade = { el: null, t: 0, dur: reduced ? 0.4 : 2.4 };
+    const fade = { el: null, t: 0, dur: reduced ? 0.4 : 2.4, cur: reduced ? 0.4 : 2.4 };
     function show(name) {
       const L = looks[name];
       for (const m of meshes) m.material = L.mats.ground;
@@ -256,6 +262,7 @@ export async function makeGraphics() {
       for (const o of Object.values(looks)) if (o.extras) o.extras.visible = o === L;
       if (towers.mesh) towers.mesh.material = L.towerMat;
       active = name;
+      TSTATE.active = name;
       figLight.setTime(L.values, L.name);
     }
     function prime(L) {
@@ -298,7 +305,9 @@ export async function makeGraphics() {
           }
           fade.el.width = c.width; fade.el.height = c.height;
           fade.el.getContext('2d').drawImage(c, 0, 0);
-          fade.t = fade.dur; fade.el.style.opacity = '1'; fade.el.style.display = '';
+          // (events1) an event may ask for a longer cross-fade once (TSTATE.fadeNext, s; not under reduced motion)
+          fade.cur = !reduced && TSTATE.fadeNext ? TSTATE.fadeNext : fade.dur; TSTATE.fadeNext = null;
+          fade.t = fade.cur; fade.el.style.opacity = '1'; fade.el.style.display = '';
         } catch { fade.t = 0; }
         show(name);
       }
@@ -380,7 +389,7 @@ export async function makeGraphics() {
       cull();
       if (!ridgeHold && !ridgeJob && (!ridgeInfo || Math.hypot(ex - stripO[0], ez - stripO[1]) > WALKGRID.RIDGE_RELAY)) askRidge([Math.round(ex / st) * st, Math.round(ez / st) * st]);
       streamTowers(ex, ez);
-      if (fade.t > 0) { fade.t = Math.max(0, fade.t - dt); fade.el.style.opacity = String(fade.t / fade.dur); if (fade.t === 0) fade.el.style.display = 'none'; }
+      if (fade.t > 0) { fade.t = Math.max(0, fade.t - dt); fade.el.style.opacity = String(fade.t / fade.cur); if (fade.t === 0) fade.el.style.display = 'none'; }
     }
 
     // ---- the start: the first time's materials, its placed things, the ridge mesh laid before the

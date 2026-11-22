@@ -195,6 +195,9 @@ export function createTslMaterials(values, tex, opts = {}) {
   const tnoiseH = (p) => texture(ntexH, p.add(0.5 / (TNH.N / TNH.P)).div(TNH.P)).level(0).x;
   // (at a whole lattice point tnoise reads one lattice value: a hash of the cell, -1..1)
   const thash = (c, k) => tnoise(vec2(c, k));
+  // (events1) the transit's shading (transit-shade.js; scene.js passes its factory in a walk): the squall over every
+  // surface, the light under the ice; every term behind a branch on the transit's own uniforms
+  const TS = WALK && opts.transit ? opts.transit({ tnoise }) : null;
   // rounded lobes hanging along a line, 0..1: one per cell of length L at most, each with its own
   // place, width and presence (so they never come in even rows), each a half-ellipse in profile
   const lobes = (x, L, k) => {
@@ -2053,6 +2056,20 @@ export function createTslMaterials(values, tex, opts = {}) {
       under.mulAssign(float(1.0).sub(inSC.mul(0.9)));
     });
     if (!PROF.has('nounder')) col.addAssign(WALK ? under.mul(float(1.0).sub(humK)) : under);
+    // (events1) the transit's light under the ice (its flood, the runs before the front, the strike's answer): through
+    // the fractures and the joints between floes and thin ice, not through snow or up a standing face. Its own terms,
+    // written apart from the calm light's above
+    if (TS) If(TS.U.glow.greaterThan(0.5), () => {
+      const fl = TS.underAt(xz, rv0).toVar();
+      const eK = isK(0.0).mul(0.9).add(isK(2.0)).add(isK(1.0).mul(0.7)).add(isK(4.0).mul(0.6)).add(isK(3.0).mul(0.35)).toVar();
+      const edgeL = exp(u.div(-0.55)).mul(eK).toVar();
+      const thinL = smoothstep(0.35, 0.95, thin).mul(0.7).add(0.3);
+      const cover = float(1.0).sub(snowM.mul(0.6)).mul(float(1.0).sub(steep.mul(0.85))).mul(float(1.0).sub(humK)).toVar();
+      const spark = smoothstep(0.55, 0.95, tnoise(xz.mul(1.7).add(vec2(TS.U.floodD.z.mul(0.05), 3.0)))).mul(TS.U.floodD.w).mul(edgeL);
+      const sx = edgeL.mul(1.3).add(frac.mul(0.9)).add(tB.y.mul(0.3)).add(0.1).mul(thinL).mul(spark.mul(2.5).add(1.0));
+      const sy = edgeL.mul(1.4).add(frac.mul(1.2)).add(0.05);
+      col.addAssign(U.uSparkCol.mul(fl.x.mul(sx).add(fl.y.mul(sy)).mul(cover)).div(U.uExposure).mul(1.6));
+    });
     // (round seven) the light comes up through the floe's own fractures: the joints between floes (and
     // the seam a faded ridge leaves near the visitor) and the fine cracks in the ice. Most of it is a
     // broad, soft, low glow inside the ice about the fracture (decimetres to a metre); a hairline shows
@@ -2185,11 +2202,15 @@ export function createTslMaterials(values, tex, opts = {}) {
       const fw2 = pow(float(1.0).sub(max(dot(nw, V), 0.0)), 5.0).mul(0.98).add(0.02);
       // the ocean under: near black, a trace of the light under the ice at the lead's edges
       const deep = vec3(0.0015, 0.0028, 0.0038).add(U.uSparkCol.mul(glowK).mul(rv).mul(exp(g.z.negate().div(1.2))).mul(0.25));
+      // (events1) the transit's light breaks out at the water's rim
+      const deepT = TS ? vec3(0.0).toVar() : null;
+      if (deepT) If(TS.U.glow.greaterThan(0.5), () => { deepT.assign(U.uSparkCol.mul(TS.underAt(xz, rv0).x).mul(exp(g.z.div(-0.9))).div(U.uExposure).mul(0.9)); });
       // (round six) the water reads black: what it mirrors no brighter than the haze is taken down to
       // under half, what is brighter (the wall's lit squall, the light) is kept, so the lead is a dark
       // body with the wall's light lying in it as a sharp band
       const rk = smoothstep(0.7, 1.5, luminance(refl).div(max(luminance(fc), 1e-4))).mul(0.6).add(0.4);
       const water = mix(deep, refl.mul(rk), fw2).toVar();
+      if (deepT) water.addAssign(deepT);
       // (round eight) the open sea, ruffled all over, mirrors no bright horizon: it reads near black, a dark
       // band at the foot of the sky where the pack ends
       water.assign(mix(water, min(water, fc.mul(0.3)).add(deep), sea.mul(0.85)));
@@ -2241,6 +2262,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     if (TRc && PROF.has('trdbg2')) return vec4(trH.relief.mul(-40.0), trH.trodden, length(trH.grad).mul(3.0), 1.0);
     if (TRc && PROF.has('trdbg')) return vec4(trS, trR, trH.relief.mul(-30.0).add(trH.trodden.mul(0.3)), 1.0);
     if (PROF.has('showdiff')) return vec4(select(interior, float(0.0), float(1.0)), select(onHum ?? interior, float(0.6), float(0.0)), kind.div(4.0), 1.0);
+    if (TS) TS.murk(outc, { rd, dist, expo: U.uExposure, kind: 'ground' });
     return vec4(finish(outc), 1.0);
   })();
   return groundMat;
@@ -2254,7 +2276,12 @@ export function createTslMaterials(values, tex, opts = {}) {
   skyMat.fragmentNode = Fn(() => {
     const rd = normalize(positionWorld.sub(cameraPosition)).toVar();
     if (WS && PROF.has('skymap')) return vec4(finish(reflMapped(rd)), 1.0);
-    return vec4(finish(skyColor(rd, 2)), 1.0);
+    if (!TS) return vec4(finish(skyColor(rd, 2)), 1.0);
+    // (events1) the squall over the sky. (Skipping the sky's own function deep in the squall, in an If/Else, moved
+    // calm first-person pixels on WebGPU by up to 172 levels: the calm sky must be built exactly as it was)
+    const c = skyColor(rd, 2).toVar();
+    TS.murk(c, { rd, dist: float(1e5), expo: U.uExposure, kind: 'sky' });
+    return vec4(finish(c), 1.0);
   })();
 
   // ---------------------------------------------------------------- lights: sparks and bud lights
@@ -2286,7 +2313,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       const core = exp(r2.mul(-2.2)).mul(k.mul(k)).toVar();
       const halo = exp(r2.mul(-0.6)).mul(0.03).mul(k).mul(float(1.0).sub(smoothstep(1.2, 1.95, sqrt(r2))));
       const c = mix(U.uSparkCol, U.uBudCol, D.z);
-      const fogT = exp(dist.mul(U.uFog.x).negate());
+      const fogT = TS ? exp(dist.mul(U.uFog.x).negate()).mul(TS.trans(normalize(P.sub(cameraPosition)), dist)) : exp(dist.mul(U.uFog.x).negate());
       return srgbEncode(tone(c.mul(D.y).mul(core.add(halo)).mul(fogT)));
     })();
     mat.opacityNode = float(1.0);
@@ -2337,9 +2364,11 @@ export function createTslMaterials(values, tex, opts = {}) {
     const vAlong = varying(c0.x, 'vAlong');
     const vK = varying(d0.x.div(hw), 'vK');
     const vS = varying(d0.y.mul(exp(dist.mul(U.uFog.x).negate())), 'vS');
+    const vTrW = TS ? varying(mirror ? onWater(vCorner, d0.z).Q : vCorner, 'vTrW') : null;
     mat.colorNode = Fn(() => {
       const core = exp(vAcross.mul(vAcross).mul(-1.6)).mul(vK);
       const along = pow(smoothstep(0.0, 0.9, vAlong), 1.6).mul(float(1.0).sub(smoothstep(0.9, 1.0, vAlong).mul(0.5)));
+      if (TS) { const tw = vTrW.sub(cameraPosition).toVar(); return srgbEncode(tone(U.uSparkCol.mul(vS).mul(core).mul(along).mul(TS.trans(normalize(tw), length(tw))))); }
       return srgbEncode(tone(U.uSparkCol.mul(vS).mul(core).mul(along)));
     })();
     mat.opacityNode = float(1.0);
@@ -2426,6 +2455,7 @@ export function createTslMaterials(values, tex, opts = {}) {
           col.assign(mix(col, reflMapped(rd), lost));
         });
       }
+      if (TS) TS.murk(col, { rd, dist, expo: U.uExposure, kind: 'thing' });
       return vec4(finish(col), 1.0);
     })();
     return m;

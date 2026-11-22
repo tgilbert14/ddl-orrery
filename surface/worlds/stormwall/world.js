@@ -150,7 +150,9 @@ export function starts() {
 
 export async function graphics() {
   const { makeGraphics } = await import('./scene.js');
-  const G = await makeGraphics();
+  // (events1) the transit (transit.js), unless the URL turns every event off: its shading in every time's materials
+  const transit = await import('./transit.js');
+  const G = await makeGraphics({ transit: true });
   return {
     createMaterials: G.createMaterials,
     createScene: G.createScene,
@@ -158,7 +160,7 @@ export async function graphics() {
     trace: await import('./trace.js'),
     // (no snow puffs yet: an inert stand-in for the engine's calls)
     pour: null, puffs: { createPuffs: () => ({ live: 0, sprite: { visible: false }, clear() {}, land() {}, foot() {}, update() {} }) }, air: null,
-    events: [],
+    events: [transit.def],
   };
 }
 

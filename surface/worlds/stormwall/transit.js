@@ -1,0 +1,392 @@
+// Stormwall walk: the transit (events1, playbook step 5). The wall's passage: the three held looks (far, near,
+// after) are its stages, and this is the passage itself. Every several minutes the wall comes over the visitor:
+// the light comes (near), the leading edge crosses the plain swallowing the towers, the squall closes to tens of
+// metres, sheet light deep in it shows the towers as vast dark shapes for a moment, the light under the ice floods
+// past beneath the feet, and the murk thins from one side into after's low warm light. Much later the air settles
+// back to far for the next wall. The staff (F or Space, a long press on touch, only standing) holds a dome of
+// stillness inside the squall; outside it the light under the ice answers the strike once.
+//
+// Phases (seconds at scale 1; ?transit=fast runs every phase and the schedule at 4x):
+//   approach 40  from the time on screen toward near (the engine's own change of time: a cross-fade of the canvas,
+//                at once if the time is not near); the leading face comes out from under the shelf (3.4 km) to
+//                1.5 km; the wind rises; the light under the ice runs past in pulses, from the wall toward and past
+//   front    12  the leading face crosses the last 1.5 km, slowing over its last 200 m: the far ice goes first,
+//                the placed towers one by one, the blown snow ahead of it thickening; the view lifts toward it
+//   inside   45  the squall: visibility 50 m at first, 15 to 20 m at the core, gusting; curtains of blown snow
+//                drifting and leaning; darker overhead; the lantern the main light (its pool brighter, its glow in
+//                the snow). Sheet light every 3 to 7 s (one to three slow swells each, never more than about two a
+//                second); the light under the ice floods past from about 12 s; the time goes to after under the
+//                murk 4 s before the end
+//   clearing 20  the trailing edge comes from bearing 34 (after's low sun): the murk thins from that side, the warm
+//                light leaks in under it first, then the squall goes away behind
+//   after    60  the squall recedes as a wall going away and is gone by about 50 s; after's own calm look
+//   return   12  the air settles back to far (a slow cross-fade, 6 s), ready for the next wall
+// Schedule: the first 60 to 90 s after ready, then 180 to 420 s after the last one ended (a wall every 6 to 10
+// minutes, start to start). ?transit=now: the approach 3 s after ready; ?transit=inside (or any phase): straight
+// there; ?transit=off: never. With ?test=1 nothing is scheduled unless the URL asks.
+// Keys 1 to 3 (and the buttons) while it is live: the transit ends cleanly and the time changes to the one asked
+// for (the squall is in the cross-fade's first frame and gone under it; asked for the time already on screen, the
+// squall eases out over 1.2 s).
+// Reduced motion: five held states (approach, front, inside, clearing, after) cut and cross-faded at each phase's
+// start; nothing streams, nothing shakes; one sheet-light swell inside (3 s up, 4 s down, from 18 s); the light under
+// the ice is a still glow; the dome only clears the air.
+import { cameraPosition } from 'three/tsl';
+import { TU, TSTATE } from './transit-shade.js';
+import { LOOKS, DEG } from './params.js';
+
+const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+const lerp3 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+const dirOf = (deg) => [Math.cos(deg * DEG), Math.sin(deg * DEG)];
+// Hermite through knots [t, value, rate]
+function knots(K, t) {
+  if (t <= K[0][0]) return K[0][1] + (t - K[0][0]) * K[0][2];
+  for (let i = 0; i < K.length - 1; i++) {
+    const [t0, p0, m0] = K[i], [t1, p1, m1] = K[i + 1];
+    if (t <= t1) {
+      const h = t1 - t0, s = (t - t0) / h, s2 = s * s, s3 = s2 * s;
+      return (2 * s3 - 3 * s2 + 1) * p0 + (s3 - 2 * s2 + s) * h * m0 + (-2 * s3 + 3 * s2) * p1 + (s3 - s2) * h * m1;
+    }
+  }
+  const L = K[K.length - 1];
+  return L[1] + (t - L[0]) * L[2];
+}
+// the integral-free share of the squall at a point u (along the leading normal), v (along the trailing one)
+const densAt = (S, u, v) => clamp01((u - S.F) / S.El) * clamp01((S.Tr - v) / S.Et) * S.presence;
+
+export const TRANSIT = {
+  phases: ['approach', 'front', 'inside', 'clearing', 'after', 'return'],
+  dur: { approach: 40, front: 12, inside: 45, clearing: 20, after: 60, return: 12 },
+  firstMin: 60, firstMax: 90, gapMin: 180, gapMax: 420, nowDelay: 3,
+  // where it comes from (near's wall, bearing -4) and where the clear air comes back from (after's low sun, 34)
+  leadDeg: -4, trailDeg: 34,
+  // the leading face (m from the visitor along the lead's bearing): [t, m, m/s]
+  lead: { approach: [[0, 3400, -30], [40, 1500, -80]], front: [[0, 1500, -80], [5, 640, -150], [9, 170, -80], [12, -25, -40]] },
+  // the trailing face (m along the trail's bearing) in the clearing
+  trail: [[0, 720, -110], [8, 140, -45], [13, 0, -22], [20, -380, -80]],
+  El: 70, Et: 260,
+  // the squall's top (m) as it comes, and as it passes
+  H: [300, 380, 650],
+  // inside: sigma (per m; visibility about 3 / sigma) by the inside's time: early, core, late; gusts +-share
+  sigma: { early: 0.06, core: 0.175, late: 0.15, clearing: 0.13, gust: 0.22 },
+  pocket: { third: 7, first: 1.1 },
+  boom: 9.5,
+  // the blown snow ahead of the face: per m at it (approach, front), e-folding distance and height
+  haze: [0.002, 0.02], hazeLam: 200, hazeH: 14,
+  // light (display values: what is seen after the time's exposure)
+  cFace: [0.098, 0.1, 0.13], cEye: [0.034, 0.036, 0.047], cUp: [0.009, 0.0095, 0.013], cEyeClear: [0.085, 0.085, 0.105],
+  cLow: [0.07, 0.05, 0.16], flashCol: [0.34, 0.31, 0.52], warmCol: [0.95, 0.55, 0.3],
+  // the sheet light: gaps (s) per phase, how many swells, the towers' shade in it
+  flashes: { front: [6, 10, 0.35], inside: [3, 7, 1], clearing: [8, 14, 0.4] },
+  // the flood under the ice (inside): when it starts and ends (s), its half width (m), speed (m/s), start (m behind)
+  flood: { from: 12, to: 44, half: 48, speed: 9.5, start: -170 },
+  // the runs before the front (pulses travelling toward the visitor, m/s)
+  runs: 14,
+  // the hold: the dome's radius (m), how long it takes to form and to let go (s)
+  dome: { r: 4.5, rise: 0.8, fall: 1.2 },
+  // the trace fills in (heal rate multiplier) in the squall
+  heal: { front: 3, inside: 12 },
+};
+
+export const def = {
+  name: 'transit',
+  phases: TRANSIT.phases,
+  dur: TRANSIT.dur,
+  schedule: { firstMin: TRANSIT.firstMin, firstMax: TRANSIT.firstMax, gapMin: TRANSIT.gapMin, gapMax: TRANSIT.gapMax, nowDelay: TRANSIT.nowDelay },
+  call: { cooldown: 0 },     // (it is never called: the staff holds the dome inside it and is answered outside it)
+  quiet: 0,
+  create: (ctx) => createTransit(ctx),
+  graphics: (gctx) => {
+    // the lantern's uniforms for the glow in the snow (scene.js builds the materials after this)
+    TSTATE.lamp = gctx.lamp || null;
+    return {
+      // over the figure's pixels (the engine's Pilgrim): the squall, softened so the figure stays readable; the
+      // lantern's glass only a little
+      // (TSTATE.shade: the shading scene.js made with the world's noise, before the figure is built)
+      fog: (col, P, lampArg) => {
+        if (!TSTATE.shade) return;
+        const d = P.sub(cameraPosition).toVar();
+        const dist = d.length().toVar();
+        TSTATE.shade.murk(col, { rd: d.div(dist), dist, expo: TU.expo, kind: lampArg ? 'figure' : 'glass' });
+      },
+    };
+  },
+};
+
+function createTransit({ reduced, rnd, mode }) {
+  const T = TRANSIT;
+  const nL = dirOf(T.leadDeg), nT = dirOf(T.trailDeg);
+  const ph = [rnd() * 6.28, rnd() * 6.28, rnd() * 6.28];
+  const gustAt = (t) => clamp01(0.5 + 0.32 * Math.sin(0.71 * t + ph[0]) * Math.sin(0.23 * t + ph[1]) + 0.2 * Math.sin(1.9 * t + ph[2] + Math.sin(0.4 * t)));
+  // live state
+  let S = null;                 // the frame's values (stateAt)
+  let clock = 0, runsClock = 0;  // curtains (m advected along the wind), runs (m)
+  let flashes = [], nextFlash = 2;
+  let hold = { k: 0, on: false, x: 0, z: 0 };
+  let answer = null;            // { x, z, t }
+  let ending = null;            // { name, t }
+  let asked = null;             // the time last asked for
+  let camK = 0;                 // the camera's push, eased
+  let rIdx = -1;                // reduced motion: the held state shown
+  let view = 'third', pos = null, speed = 0, ground = 0;
+  const ov = {};                // scripts (stills): fixed values
+  let last = { phase: 'none', t: 0 };
+
+  function reset() {
+    flashes = []; nextFlash = 2 + rnd() * 2; asked = null; ending = null; rIdx = -1;
+    hold = { k: 0, on: false, x: 0, z: 0 };
+  }
+
+  // the sheet light's envelope at the live time, and its bearing
+  function flashEnv(dt, phase, t) {
+    if (ov.flash !== undefined) return { e: ov.flash, dir: dirOf(ov.flashDeg ?? T.leadDeg - 15), sh: 1 };
+    if (reduced) {
+      // one slow swell inside (3 s up, 4 s down, from 18 s)
+      const e = phase === 'inside' ? sstep(18, 21, t) * (1 - sstep(21, 25, t)) * 0.7 : 0;
+      return { e, dir: dirOf(T.leadDeg - 20), sh: 1 };
+    }
+    const F = T.flashes[phase];
+    if (F) {
+      nextFlash -= dt;
+      if (nextFlash <= 0) {
+        const n = 1 + Math.floor(rnd() * (phase === 'inside' ? 3 : 1.6));
+        const amp = F[2] * (0.55 + 0.45 * rnd());
+        const deg = T.leadDeg + (rnd() - 0.5) * (phase === 'inside' ? 220 : 90);
+        const pulses = []; let o = 0;
+        for (let i = 0; i < n; i++) { pulses.push([o, amp * (i === 0 ? 1 : 0.4 + 0.5 * rnd())]); o += 0.45 + 0.6 * rnd(); }
+        flashes.push({ t: 0, pulses, dir: dirOf(deg), sh: phase === 'inside' ? 1 : 0.6 });
+        nextFlash = F[0] + (F[1] - F[0]) * rnd();
+      }
+    }
+    let e = 0, dir = dirOf(T.leadDeg), sh = 1, best = 0;
+    for (const f of flashes) {
+      f.t += dt;
+      let v = 0;
+      for (const [o, a] of f.pulses) { const s = f.t - o; if (s > 0) v += a * (s < 0.22 ? sstep(0, 0.22, s) : Math.exp(-(s - 0.22) / 0.7)); }
+      if (v > best) { best = v; dir = f.dir; sh = f.sh; }
+      e += v;
+    }
+    flashes = flashes.filter((f) => f.t < 8);
+    return { e: Math.min(1, e), dir, sh };
+  }
+
+  // every value the squall takes at a phase and time (seconds at scale 1)
+  function stateAt(phase, t, dt) {
+    const D = T.dur;
+    const s = { F: 1e5, Tr: 1e5, El: T.El, Et: T.Et, H: T.H[0], presence: 0, sigma: T.sigma.core, haze: 0, windK: 0, runs: 0, flood: null,
+      cEye: T.cEye, cUp: T.cUp, cFace: T.cFace, warm: 0, lift: 0, toward: null, heal: 1, camT: 0, inside: 0, time: 'near', bend: 0 };
+    // reduced motion: the held states
+    if (reduced) t = { approach: D.approach * 0.55, front: D.front * 0.62, inside: 22, clearing: 11, after: 40, return: 0 }[phase];
+    if (phase === 'approach') {
+      s.F = knots(T.lead.approach, t); s.presence = sstep(0, 6, t); s.H = lerp(T.H[0], T.H[1], t / D.approach);
+      s.haze = T.haze[0] * sstep(10, 40, t); s.windK = lerp(0.12, 0.42, sstep(0, D.approach, t)); s.runs = sstep(4, 20, t);
+      s.toward = 'lead'; s.bend = 150;
+    } else if (phase === 'front') {
+      s.F = knots(T.lead.front, t); s.presence = 1; s.H = lerp(T.H[1], T.H[2], sstep(6, D.front, t));
+      s.haze = lerp(T.haze[0], T.haze[1], sstep(0, D.front, t)); s.windK = lerp(0.45, 0.95, sstep(4, D.front, t)); s.runs = 1 - sstep(8, 12, t) * 0.5;
+      s.lift = 1; s.toward = 'lead'; s.heal = lerp(1, T.heal.front, sstep(8, 12, t)); s.bend = Math.max(25, Math.min(150, 0.12 * Math.max(s.F, 0)));
+      s.camT = sstep(9.5, 12, t); s.sigma = T.sigma.early;
+    } else if (phase === 'inside') {
+      s.F = -25 - 40 * t; s.presence = 1; s.H = T.H[2];
+      const sg = t < 12 ? lerp(T.sigma.early, T.sigma.core, sstep(0, 12, t)) : t < 35 ? T.sigma.core : lerp(T.sigma.core, T.sigma.late, sstep(35, 45, t));
+      const g = ov.gust ?? gustAt(t);
+      s.sigma = sg * (1 + T.sigma.gust * (g - 0.5) * 2 * (reduced ? 0 : 1));
+      s.windK = 0.95 + 0.05 * g; s.runs = 1 - sstep(0, 10, t);
+      s.heal = T.heal.inside; s.camT = 1; s.inside = 1; s.gust = g;
+      const F0 = T.flood;
+      if (t > F0.from && t < F0.to + 2) {
+        const c = reduced ? 0 : (ov.flood ?? F0.start + (t - F0.from) * F0.speed);
+        s.flood = { c, half: F0.half, k: (reduced ? 0.55 : 1) * sstep(F0.from, F0.from + 4, t) * (1 - sstep(F0.to - 4, F0.to + 2, t)) };
+      }
+      if (t >= D.inside - 4) s.time = 'after';
+    } else if (phase === 'clearing') {
+      s.F = -2000; s.Tr = knots(T.trail, t); s.presence = 1; s.H = T.H[2]; s.sigma = T.sigma.clearing;
+      s.windK = lerp(0.9, 0.2, sstep(4, D.clearing, t)); s.heal = lerp(T.heal.inside, 1, sstep(8, 16, t));
+      s.camT = 1 - sstep(9, 15, t); s.inside = 1 - sstep(10, 14, t); s.time = 'after';
+      s.warm = sstep(0, 12, t) * (1 - sstep(14, 20, t) * 0.5); s.toward = t > 4 ? 'trail' : null;
+      s.cEye = lerp3(T.cEye, T.cEyeClear, sstep(2, 14, t)); s.cUp = lerp3(T.cUp, T.cEye, sstep(4, 16, t));
+    } else if (phase === 'after') {
+      s.F = -2000; s.Tr = -380 - 55 * t; s.presence = 1 - sstep(25, 50, t); s.H = T.H[2]; s.sigma = T.sigma.clearing; s.time = 'after';
+      s.cEye = T.cEyeClear; s.cUp = T.cEye; s.warm = 0.5 * (1 - sstep(10, 40, t));
+    } else if (phase === 'return') {
+      s.time = 'far';
+    }
+    return s;
+  }
+
+  // the staff: the dome inside the squall, the answer outside it
+  function strike(e) {
+    const local = S && pos ? densAt(S, projL(pos), projT(pos)) : 0;
+    if (last.phase !== 'none' && local > 0.3 && S.sigma > 0.04) { hold = { k: hold.k, on: true, x: e.x, z: e.z }; return false; }
+    answer = { x: e.x, z: e.z, t: 0 };
+    return false;
+  }
+  const projL = (p) => (p[0] - org[0]) * nL[0] + (p[1] - org[1]) * nL[1];
+  const projT = (p) => (p[0] - org[0]) * nT[0] + (p[1] - org[1]) * nT[1];
+  let org = [0, 0];
+
+  // the light under the ice (flood, runs, the answer): written live or not
+  function writeGlow(dt) {
+    let aK = 0, aR = 0, aCore = 0;
+    if (answer) {
+      answer.t += dt;
+      const t = answer.t;
+      if (reduced) { aCore = sstep(0, 1, t) * (1 - sstep(1.5, 4, t)) * 1.4; aK = 1; aR = -5; }
+      else { aK = sstep(0, 0.6, t) * (1 - sstep(3.2, 4.6, t)); aR = 0.4 + Math.max(0, t - 0.8) * 7; aCore = (sstep(0, 0.8, t) * (1 - sstep(1.4, 3, t))) * 1.6; }
+      if (t > 4.6) answer = null;
+    }
+    const live = last.phase !== 'none' && S;
+    const fl = live && S.flood ? S.flood : null;
+    const runs = live ? S.runs * S.presence : 0;
+    TU.flood.value.set(fl ? fl.c : 0, fl ? fl.half : 40, fl ? fl.k * 1.0 : 0, runs * 0.55);
+    TU.floodD.value.set(-nL[0], -nL[1], runsClock, fl ? fl.k * 0.8 : 0);
+    TU.answer.value.set(answer ? answer.x : 0, answer ? answer.z : 0, aR, answer ? aK : 0);
+    TU.answer2.value.set(aCore / Math.max(aK, 1e-3), 1.1);
+    TU.glow.value = (fl && fl.k > 0) || runs > 0.001 || answer ? 1 : 0;
+    if (!live) TU.org.value.set(org[0], ground, org[1]);
+  }
+
+  const ev = {
+    update(dt, P) {
+      const env = P.env;
+      if (env) {
+        if (pos) speed = Math.hypot(env.x - pos[0], env.z - pos[1]) / Math.max(dt, 1e-3);
+        pos = [env.x, env.z]; org = pos; ground = env.ground; view = env.view || 'third';
+      }
+      last = { phase: P.phase, t: P.t };
+      const out = {};
+      if (!P.live) { S = null; writeGlow(dt); return out; }
+      const sdt = dt * P.scale;
+      if (!reduced && ov.clock === undefined) { clock += sdt * 13 * (S ? S.windK : 0.5); runsClock += sdt * T.runs; }
+      if (ov.clock !== undefined) clock = ov.clock;
+      S = stateAt(P.phase, P.t, sdt);
+      const fe = flashEnv(sdt, P.phase, P.t);
+      S.flash = fe;
+      // reduced motion: a cut at each held state
+      if (reduced) { const R = T.phases.indexOf(P.phase); if (R !== rIdx) { if (rIdx >= 0) out.cut = true; rIdx = R; } }
+      // the hold: lasts while the visitor stands where the staff went in, inside the squall
+      if (hold.on && pos) {
+        const moved = Math.hypot(pos[0] - hold.x, pos[1] - hold.z);
+        const local = densAt(S, projL(pos), projT(pos));
+        if (moved > 0.5 || speed > 0.35 || local < 0.15) hold.on = false;
+      }
+      hold.k = hold.on ? Math.min(1, hold.k + dt / T.dome.rise) : Math.max(0, hold.k - dt / T.dome.fall);
+      camK += ((view === 'third' ? S.camT : 0) - camK) * (1 - Math.exp(-dt / 2.5));
+      if (camK < 1e-3 && !S.camT) camK = 0;
+      // the time of day this phase wants (the engine's own change)
+      const want = S.time;
+      if (!ending && TSTATE.active && TSTATE.active !== want && asked !== want) {
+        asked = want;
+        if (P.phase === 'return') TSTATE.fadeNext = 6;
+        out.time = want;
+      }
+      // keys 1 to 3: end now, once the time's cross-fade has taken the frame with the squall in it
+      if (ending) {
+        ending.t += dt;
+        if (ending.same) { S.presence *= Math.max(0, 1 - ending.t / 1.2); if (ending.t > 1.2) out.end = true; }
+        else if (TSTATE.active === ending.name || ending.t > 4) out.end = true;
+      }
+      writeGlow(dt);
+      return out;
+    },
+    uniforms(base, at, cam) {
+      if (!S) return;
+      org = [at.x, at.z];
+      TU.on.value = S.presence > 0.001 ? 1 : 0;
+      TU.org.value.set(at.x, at.ground, at.z);
+      TU.n.value.set(nL[0], nL[1], nT[0], nT[1]);
+      TU.front.value.set(S.F, S.Tr, S.El, S.Et);
+      // (the camera's clear pocket shrinks while the dome holds, so the dome's clear air reads against the snow)
+      TU.med.value.set(S.sigma, view === 'first' ? T.pocket.first : lerp(T.pocket.third, 2.5, hold.k), S.H, S.presence);
+      const cu = (cam[0] - at.x) * nL[0] + (cam[2] - at.z) * nL[1], cv = (cam[0] - at.x) * nT[0] + (cam[2] - at.z) * nT[1];
+      TU.med2.value.set(densAt(S, cu, cv) / Math.max(S.presence, 1e-3), S.haze, T.hazeLam, T.hazeH);
+      TU.cEye.value.set(...S.cEye); TU.cUp.value.set(...S.cUp); TU.cFace.value.set(...S.cFace);
+      // the light under the ice from below, by the flood where the visitor stands
+      const fl = S.flood;
+      const f0 = fl ? Math.exp(-((fl.c / fl.half) ** 2)) * fl.k : 0;
+      TU.cLow.value.set(...T.cLow.map((c) => c * (0.25 + 0.8 * f0 + 0.3 * S.runs)));
+      const fe = S.flash;
+      TU.flash.value.set(fe.e, fe.dir[0], fe.dir[1], fe.sh);
+      TU.flashCol.value.set(...T.flashCol);
+      const kd = [Math.cos(T.trailDeg * DEG) * Math.cos(3 * DEG), Math.sin(3 * DEG), Math.sin(T.trailDeg * DEG) * Math.cos(3 * DEG)];
+      TU.warm.value.set(S.warm, kd[0], kd[1], kd[2]); TU.warmCol.value.set(...T.warmCol);
+      TU.curt.value.set(clock, reduced ? 0.55 : 0.75, 0.32, 3 / Math.max(S.sigma, 0.02));
+      TU.dome.value.set(hold.x, hold.z, T.dome.r, hold.k);
+      TU.bend.value.set(S.bend, 0.5);
+      // (the light goes as the face comes: the shelf over the plain; none once inside, where the squall's own light is)
+      TU.dim.value = S.F > 0 && S.F < 1e4 ? 0.45 * sstep(1600, 150, S.F) * S.presence : 0;
+      TU.expo.value = (LOOKS[TSTATE.active] || LOOKS.near).exposure;
+      // deep inside, nothing of the sky gets through
+      const deep = S.F < -S.El - 60 && S.Tr > S.Et + 80 && S.presence > 0.999 && S.sigma > 0.04;
+      TU.skyGone.value = deep ? 1 : 0;
+    },
+    wind() {
+      if (!S) return null;
+      const g = S.gust ?? 0.5;
+      const k = Math.max(S.windK, hold.k);
+      return { strength: lerp(1.1, 0.04, hold.k), gust: lerp(g, 0.5, hold.k), mix: k,
+        figure: { k: S.windK * (1 - hold.k), lamp: 1.6 * S.inside * S.presence, lampT: 1 - 0.45 * S.inside * S.presence } };
+    },
+    walk() {
+      if (!S || hold.k > 0.5 || S.windK < 0.05) return null;
+      return { k: S.windK * (1 - hold.k), gust: S.gust ?? 0.5, intoWind: 0.45, withWind: 0.15, nudge: 0.35, runCap: 1.4 };
+    },
+    camera() {
+      if (!S || !pos) return null;
+      const tw = S.toward === 'lead' ? [pos[0] + nL[0] * 600, pos[1] + nL[1] * 600, 'transit-lead'] : S.toward === 'trail' ? [pos[0] + nT[0] * 600, pos[1] + nT[1] * 600, 'transit-trail'] : null;
+      return { boom: T.boom, amount: camK, lift: S.lift, toward: tw, shake: S.inside ? 0.3 * (S.gust ?? 0.5) : 0, cutTo: reduced && tw ? tw : null };
+    },
+    trace() { return S ? { healMul: S.heal } : null; },
+    figure() {
+      if (!S || !pos) return null;
+      return { look: S.toward === 'lead' ? [pos[0] + nL[0] * 600, pos[1] + nL[1] * 600] : null, brace: hold.k };
+    },
+    strike,
+    timeKey(name) { if (!ending) ending = { name, t: 0, same: name === TSTATE.active }; },
+    announce: () => 'The wall is coming.',
+    lineDone: () => last.phase !== 'approach',
+    readout() {
+      if (!S) return '';
+      const vis = S.inside > 0.5 ? `vis ${(3 / Math.max(S.sigma, 1e-3)).toFixed(0)} m` : `front ${S.F < 1e4 ? S.F.toFixed(0) + ' m' : '-'}`;
+      return `${vis}, flash ${(S.flash?.e ?? 0).toFixed(2)}${hold.k > 0 ? `, hold ${hold.k.toFixed(2)}` : ''}`;
+    },
+    state() {
+      return { F: S ? +S.F.toFixed(1) : null, Tr: S ? +S.Tr.toFixed(1) : null, sigma: S ? +S.sigma.toFixed(4) : 0, presence: S ? S.presence : 0,
+        flash: S ? +(S.flash?.e ?? 0).toFixed(3) : 0, flood: S && S.flood ? +S.flood.c.toFixed(1) : null, hold: +hold.k.toFixed(3), answer: answer ? +answer.t.toFixed(2) : null,
+        camK: +camK.toFixed(3), active: TSTATE.active, want: S ? S.time : null, ending: ending ? ending.name : null };
+    },
+    sound() {
+      // (for the sound pass: no audio yet) wind 0..1, squall density 0..1, the sheet light's envelope, the light under
+      // the ice where the visitor stands 0..1, the dome 0..1
+      if (!S) return { transitWind: 0, transitSquall: 0, transitFlash: 0, transitUnder: 0, transitDome: hold.k, transitAnswer: answer ? 1 : 0 };
+      const fl = S.flood, f0 = fl ? Math.exp(-((fl.c / fl.half) ** 2)) * fl.k : 0;
+      const dens = pos ? densAt(S, projL(pos), projT(pos)) : 0;
+      return { transitWind: S.windK * (0.8 + 0.4 * (S.gust ?? 0.5)) * (1 - 0.85 * hold.k), transitSquall: dens * clamp01(S.sigma / T.sigma.core),
+        transitFlash: S.flash ? S.flash.e : 0, transitUnder: Math.max(f0, 0.4 * S.runs), transitDome: hold.k, transitAnswer: answer ? 1 : 0 };
+    },
+    prepare(o) {
+      reset();
+      // (a skip lands in the phase's look at once: the camera's push is not eased in)
+      if (o.how === 'skip') camK = ['inside'].includes(o.phase) || (o.phase === 'clearing') ? 1 : 0;
+    },
+    release() {
+      S = null; hold = { k: 0, on: false, x: 0, z: 0 }; ending = null; asked = null; camK = 0; rIdx = -1; flashes = [];
+      TU.on.value = 0; TU.skyGone.value = 0; TU.dim.value = 0;
+      TU.front.value.set(1e5, 1e5, T.El, T.Et);
+      TU.med.value.set(T.sigma.core, T.pocket.third, T.H[0], 0);
+      TU.med2.value.set(0, 0, T.hazeLam, T.hazeH);
+      TU.flash.value.set(0, 1, 0, 0); TU.warm.value.set(0, 0, 1, 0);
+      TU.dome.value.set(0, 0, T.dome.r, 0); TU.bend.value.set(0, 0.5);
+      TU.flood.value.set(0, 40, 0, 0);
+      TU.glow.value = answer ? 1 : 0;
+    },
+    api: {
+      // (scripts, stills) fix values: { flash: 0..1, flashDeg, gust: 0..1, clock: m, flood: m } (undefined: live)
+      pose(o = {}) { for (const k of ['flash', 'flashDeg', 'gust', 'clock', 'flood']) { if (k in o) { if (o[k] === null) delete ov[k]; else ov[k] = o[k]; } } return { ...ov }; },
+      info: () => ({ mode, reduced, active: TSTATE.active }),
+      TU,   // (scripts: the uniforms, for checks)
+    },
+  };
+  return ev;
+}

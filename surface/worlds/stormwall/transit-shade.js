@@ -1,0 +1,307 @@
+// Stormwall walk: the transit's shading (events1). The wall's passage over the visitor (transit.js) is drawn
+// here, in the world's own materials (tsl-material.js opts.transit: the ground, the ridge mesh, the sky, the
+// towers and growths, the sparks and lights) and over the figure (the engine's event fog hook). Every term sits
+// behind a branch on its own uniform (TU.on for the squall, TU.glow for the light under the ice), so a calm frame
+// is drawn exactly as before.
+//
+// The squall is a shaped body, not a simulation (the Dust Sea storm's method, storm.js): a slab of blown snow
+// standing across the plain. Its leading face is a plane across the wall's bearing (TU.n.xy, the way it comes
+// from) F metres from the visitor; its trailing face a plane across another bearing (TU.n.zw, the side the clear
+// air comes back from), Tr metres off; each has a soft edge (El, Et) over which the snow thickens; it has a top
+// (H, its outline dissolving by alpha). Opacity is a closed-form integral of the two clamped ramps along the view
+// ray (no marching); a clear pocket about the camera (third person: the figure stays readable), the hold's dome
+// (a soft round hole about the staff, a Gaussian's integral along the ray) and the blown snow ahead of the face (an exponential in distance
+// from it and in height) are closed forms too. Inside, the snow has structure: four slices along the ray at fixed
+// depths, each a noise in the wind's frame drifting with the wind and leaning, add slanting curtains with
+// parallax. The light in it: darker overhead than at eye level, the light under the ice from below, the sheet
+// light (a broad swell from one bearing) with the placed towers standing in it as dark shapes far larger than
+// they are, the low warm light leaking in through the trailing edge, and the lantern's glow (the single-scattering
+// integral of a point light along the ray). Colours are display values (the time's exposure is divided out), so
+// the squall looks the same whichever time's materials draw it.
+import * as THREE from 'three/webgpu';
+import { If, select, float, vec2, vec3, uniform, clamp, smoothstep, max, min, mix, abs, exp, pow, sqrt, atan, dot, length, normalize, cameraPosition } from 'three/tsl';
+import { ICE, DEG, POSES } from './params.js';
+import { SHARED_TOWERS } from './placements.js';
+
+const V2 = () => new THREE.Vector2(), V3 = () => new THREE.Vector3(), V4 = () => new THREE.Vector4();
+// The uniforms, shared by every time's materials and the figure (written by transit.js every frame while live)
+export const TU = {
+  on: uniform(0),            // 1 while any of the squall is drawn (the shaders' branch)
+  org: uniform(V3()),        // the visitor: x, ground y, z
+  n: uniform(V4()),          // the leading face's normal (x, z: toward where it comes from), the trailing face's (z, w)
+  front: uniform(V4()),      // F, Tr (m along each normal from the visitor), El, Et
+  med: uniform(V4()),        // sigma inside (per m), the clear pocket's reach about the camera (m), the top H (m), presence 0..1
+  med2: uniform(V4()),       // density share at the camera (for the pocket), blown snow ahead of the face (per m at it), its e-folding (m), height (m)
+  cEye: uniform(V3()),       // the squall's light at eye level (display values)
+  cUp: uniform(V3()),        // ... overhead
+  cLow: uniform(V3()),       // ... from below (the light under the ice)
+  cFace: uniform(V3()),      // the leading face seen from outside
+  flash: uniform(V4()),      // the sheet light: envelope 0..1, its bearing (x, z), tower shadow strength
+  flashCol: uniform(V3()),
+  warm: uniform(V4()),       // the low warm light through the trailing edge: strength, its direction (x, y, z)
+  warmCol: uniform(V3()),
+  curt: uniform(V4()),       // curtains: clock (m advected), contrast, slant, slice scale (m)
+  dome: uniform(V4()),       // the hold: x, z, radius (m), strength 0..1
+  bend: uniform(V2()),       // the leading face's bend along its length: amplitude (m), figure softening (share of tau over the figure)
+  glow: uniform(0),          // 1 while the light under the ice (flood, runs or the strike's answer) is drawn
+  flood: uniform(V4()),      // the flood under the ice: centre (m along floodD from the visitor), half width (m), strength, runs' strength
+  floodD: uniform(V4()),     // its direction (x, z), runs' clock (m), sparkle 0..1
+  answer: uniform(V4()),     // the strike's answer outside the squall: x, z, ring radius (m), strength
+  answer2: uniform(V2()),    // its core glow, ring width (m)
+  expo: uniform(1.0),        // the time's exposure (the figure's materials do not carry it)
+  skyGone: uniform(0),
+  dim: uniform(0),           // the light going as the face comes: near surfaces (ice, towers, figure) this much darker       // 1 when no ray reaches the sky (the sky's own function is skipped)
+};
+// (calm values: nothing drawn)
+TU.front.value.set(1e5, 1e5, 80, 260);
+TU.med.value.set(0.17, 7, 600, 0);
+TU.dome.value.set(0, 0, 3.5, 0);
+
+// state shared with scene.js (which time is on screen, and the next cross-fade's length) and transit.js
+export const TSTATE = { active: null, fadeNext: null };
+
+// the placed towers (placements.js SHARED_TOWERS: [bearing, distance, height, ...] from the standing point): x, z,
+// height, base radius (the spire's is about 0.18 of its height)
+const TOWERS = SHARED_TOWERS.map(([az, r, h]) => [POSES.stand.x + Math.cos(az * DEG) * r, POSES.stand.z + Math.sin(az * DEG) * r, h, 0.18 * h]);
+// the wind (the world's: sastrugi, blowing snow), and across it
+const WD = [Math.cos(ICE.windDeg * DEG), Math.sin(ICE.windDeg * DEG)];
+// the depths of the curtain slices, as shares of TU.curt.w
+const SLICES = [0.28, 0.62, 1.15, 2.1];
+
+// fns: { tnoise(vec2) -> -1..1 (the world's baked value noise, one lattice cell per unit), vnoise }
+// lamp: { pos: vec4 uniform (x, y, z, pool intensity), col: vec3 uniform } or null
+export function makeTransitShade({ tnoise, lamp = null }) {
+  // the integral of clamp(a + b t, 0, 1) for t in [0, L] (no large numbers cancel: the ramp's own interval)
+  const rampInt = (a, b, L) => {
+    const sb = select(abs(b).lessThan(1e-6), float(1e-6), b).toVar();
+    const t0 = a.negate().div(sb), t1 = float(1.0).sub(a).div(sb);
+    const lo = clamp(min(t0, t1), 0.0, L).toVar(), hi = clamp(max(t0, t1), 0.0, L).toVar();
+    const ones = select(sb.greaterThan(0.0), L.sub(hi), lo);
+    return ones.add(hi.sub(lo).mul(a.add(sb.mul(lo.add(hi)).mul(0.5))));
+  };
+  // erf, closely enough (Winitzki: |error| under 2e-4)
+  const erf = (x) => { const x2 = x.mul(x).toVar(); return sqrt(float(1.0).sub(exp(x2.negate().mul(x2.mul(0.147).add(4 / Math.PI)).div(x2.mul(0.147).add(1.0))))).mul(select(x.lessThan(0.0), float(-1.0), float(1.0))); };
+  // the integral along a ray (from o, unit d, up to L) of a soft round hole of the snow about c: exp(-r^2 / R^2)
+  const gaussInt = (o, d, c, R, L) => {
+    const oc = c.sub(o).toVar();
+    const tc = dot(oc, d).toVar();
+    const h2 = max(dot(oc, oc).sub(tc.mul(tc)), 0.0);
+    return exp(h2.div(R.mul(R)).negate()).mul(R).mul(Math.sqrt(Math.PI) / 2).mul(erf(L.sub(tc).div(R)).sub(erf(tc.negate().div(R))));
+  };
+  const nL = TU.n.xy, nT = TU.n.zw;
+  const nP = vec2(nL.y.negate(), nL.x);   // along the leading face
+
+  // The squall over col (a vec3 var, changed in place) for a view ray from ro along unit rd ending at dist.
+  // o.expo: the time's exposure node; o.kind: 'ground' | 'sky' | 'thing' | 'figure' | 'glass'
+  function murk(col, { ro = cameraPosition, rd, dist, expo, kind = 'thing' }) {
+    If(TU.on.greaterThan(0.5), () => {
+      const org = TU.org;
+      const L = min(dist, 30000.0).toVar();
+      const rel = ro.xz.sub(org.xz).toVar();
+      const u0 = dot(rel, nL).toVar(), ru = dot(rd.xz, nL).toVar();
+      const v0 = dot(rel, nT).toVar(), rv = dot(rd.xz, nT).toVar();
+      const y0 = ro.y.sub(org.y).toVar();
+      const F = TU.front.x.toVar(), Tr = TU.front.y, El = TU.front.z, Et = TU.front.w;
+      const H = TU.med.z;
+      const sig = TU.med.x.mul(TU.med.w).toVar();
+      // outside the leading face, looking toward it: where the ray enters it (its bend taken there)
+      const tE = F.sub(u0).div(max(ru, 1e-4)).toVar();
+      const outside = u0.lessThan(F).toVar();
+      const sE = dot(rel, nP).add(dot(rd.xz, nP).mul(tE)).toVar();
+      If(outside.and(ru.greaterThan(1e-4)).and(TU.bend.x.greaterThan(0.0)), () => {
+        const bnd = tnoise(vec2(sE.div(900.0), 3.7)).mul(0.7).add(tnoise(vec2(sE.div(260.0), 8.1)).mul(0.3));
+        F.addAssign(bnd.mul(TU.bend.x));
+        tE.assign(F.sub(u0).div(max(ru, 1e-4)));
+      });
+      const yE = y0.add(rd.y.mul(tE)).toVar();
+      // the top: a ray rising leaves the squall at its top
+      const tTop = select(rd.y.greaterThan(1e-4), H.sub(y0).div(max(rd.y, 1e-4)), float(1e9));
+      const Lm = max(min(L, tTop), 0.0).toVar();
+      // the slab: the two ramps (inclusion and exclusion: they never overlap where either is under 1)
+      const RL = rampInt(u0.sub(F).div(El), ru.div(El), Lm);
+      const RT = rampInt(Tr.sub(v0).div(Et), rv.negate().div(Et), Lm);
+      const path = max(RL.add(RT).sub(Lm), 0.0).toVar();
+      // the clear pocket about the camera: the density rises from none at the camera over DC metres
+      const DC = TU.med.y, Lb = min(Lm, DC);
+      path.subAssign(TU.med2.x.mul(Lb.sub(Lb.mul(Lb).div(DC.mul(2.0)))));
+      // the hold's dome: a sphere about the staff's foot with the snow taken out, a little more of it at its rim
+      If(TU.dome.w.greaterThan(0.0), () => {
+        // (a soft round hole: no edge to draw, the air clearing toward the staff; its middle 1.6 m up)
+        const c = vec3(TU.dome.x, org.y.add(1.6), TU.dome.y);
+        path.subAssign(gaussInt(ro, rd, c, TU.dome.z.mul(0.8), Lm).mul(1.3).mul(TU.dome.w));
+      });
+      const tau = max(path, 0.0).mul(sig).toVar();
+      // the blown snow ahead of the face (outside it): its density falls off away from the face and with height
+      If(outside.and(TU.med2.y.greaterThan(0.0)), () => {
+        const lam = TU.med2.z, hH = TU.med2.w;
+        const len = min(Lm, select(ru.greaterThan(1e-4), tE, float(1e9))).toVar();
+        const b = ru.div(lam).sub(rd.y.div(hH)).toVar();
+        const bl = b.mul(len).toVar();
+        const gI = select(abs(bl).lessThan(1e-3), len.mul(bl.mul(0.5).add(1.0)), exp(min(bl, 8.0)).sub(1.0).div(select(abs(b).lessThan(1e-9), float(1e-9), b)));
+        tau.addAssign(TU.med2.y.mul(TU.med.w).mul(max(gI, 0.0)).mul(exp(min(u0.sub(F).div(lam).sub(y0.div(hH)), 4.0))));
+      });
+      if (kind === 'figure') tau.mulAssign(TU.bend.y);
+      // its light: darker overhead, the light under the ice from below
+      const up = smoothstep(0.02, 0.75, rd.y);
+      const cm = mix(TU.cEye, TU.cUp, up).add(TU.cLow.mul(smoothstep(0.12, -0.45, rd.y))).toVar();
+      // outside, the face: grey-white, paler and denser low, curtains in it leaning with the wind; it is lit by the
+      // sheet light from within too
+      If(outside, () => {
+        const kOut = smoothstep(0.0, El.mul(0.6), F.sub(u0));
+        // (billowed, blotchy at several scales, the snow lifted off the ice dense and paler at its foot; a faint grain of
+        // falling snow leaning with the wind, never strokes)
+        const ss = sE.add(yE.mul(0.3)).toVar();
+        const dr = TU.curt.x.mul(0.02);
+        const tex = tnoise(vec2(ss.div(240.0).add(dr.mul(0.01)), yE.div(150.0).add(1.7))).mul(0.5)
+          .add(tnoise(vec2(ss.div(85.0), yE.div(60.0).sub(dr.mul(0.02)).add(6.2))).mul(0.3))
+          .add(tnoise(vec2(ss.div(26.0), yE.div(22.0).add(3.3))).mul(0.14)).toVar();
+        const grain = tnoise(vec2(ss.div(7.0), yE.div(160.0).add(9.0))).mul(0.06);
+        const foot = exp(max(yE, 0.0).div(-35.0)).mul(0.45);
+        // (dark high up, in the shelf's shade; the pale snow lifted off the ice low down)
+        const near = smoothstep(500.0, 60.0, tE).toVar();
+        const big = tnoise(vec2(ss.div(45.0).add(dr.mul(0.03)), yE.div(38.0).add(2.9))).mul(near).mul(0.35);
+        const cF = TU.cFace.mul(mix(float(1.1), float(0.3), smoothstep(0.0, H.mul(0.7), yE))).mul(tex.mul(0.7).add(big).add(grain).add(foot).add(1.0)).mul(float(1.0).sub(near.mul(0.35)));
+        cm.assign(mix(cm, cF, kOut));
+      });
+      // the sheet light: a broad swell from one bearing, brighter higher up; the placed towers stand in it (the ones
+      // the face has taken) as dark shapes far larger than they are
+      If(TU.flash.x.greaterThan(0.001), () => {
+        const hz = rd.xz.div(max(length(rd.xz), 1e-4)).toVar();
+        const sp = dot(hz, TU.flash.yz).mul(0.5).add(0.5);
+        const lit = sp.mul(sp).mul(0.7).add(0.3).mul(smoothstep(-0.25, 0.55, rd.y).mul(0.3).add(0.7)).toVar();
+        const shade = float(0.0).toVar();
+        const azR = atan(rd.z, rd.x).toVar();
+        const elR = atan(rd.y, length(rd.xz)).toVar();
+        for (const [tx, tz, th, tr] of TOWERS) {
+          const dx = float(tx).sub(ro.x), dz = float(tz).sub(ro.z);
+          const D = max(length(vec2(dx, dz)), 30.0).toVar();
+          const taken = dot(vec2(tx, tz).sub(org.xz), nL).greaterThan(F).or(u0.greaterThan(F));
+          const dA = atan(dz, dx).sub(azR).toVar();
+          const dPhi = abs(atan(dA.sin(), dA.cos()));
+          const top = atan(float(th * 6.0).sub(y0), D).toVar();
+          const k = clamp(elR.div(top), 0.0, 1.0).toVar();
+          const w = atan(float(tr * 5.5), D).mul(pow(float(1.0).sub(k.mul(0.92)), 1.15)).mul(tnoise(vec2(elR.mul(6.0), tx * 0.01)).mul(0.22).add(tnoise(vec2(elR.mul(19.0), tz * 0.01)).mul(0.08)).add(1.0));
+          // (soft: a darker depth in the lit snow, no edge, standing on the horizon; its top lost in the snow)
+          const s = float(1.0).sub(smoothstep(w.mul(0.25), w.mul(1.5), dPhi)).mul(float(1.0).sub(smoothstep(0.45, 1.0, k))).mul(smoothstep(-0.2, -0.03, elR)).mul(0.55);
+          shade.assign(max(shade, select(taken, s, float(0.0))));
+        }
+        cm.addAssign(TU.flashCol.mul(TU.flash.x).mul(lit).mul(float(1.0).sub(shade.mul(TU.flash.w))));
+      });
+      // the low warm light leaking in through the trailing edge (forward scattering about its direction)
+      If(TU.warm.x.greaterThan(0.001), () => {
+        const c = max(dot(rd, TU.warm.yzw), 0.0);
+        cm.addAssign(TU.warmCol.mul(TU.warm.x).mul(pow(c, 8.0).mul(0.5).add(pow(c, 2.0).mul(0.035))).mul(smoothstep(0.5, -0.05, rd.y)));
+      });
+      // (display values: the time's exposure taken out)
+      cm.divAssign(expo);
+      // the sheet light reaches what is near, too (the ice, the towers, the figure)
+      if (kind !== 'sky' && kind !== 'glass') col.mulAssign(TU.flash.x.mul(0.7).add(1.0).mul(float(1.0).sub(TU.dim)));
+      const col0 = col.toVar();
+      const a = float(1.0).sub(exp(tau.negate())).toVar();
+      // the face's top: dissolved by alpha (a broken outline, never a mix to the sky's colour)
+      If(outside, () => {
+        const rag = tnoise(vec2(sE.div(340.0), 5.0)).mul(0.6).add(tnoise(vec2(sE.div(95.0), 9.0)).mul(0.25));
+        a.mulAssign(float(1.0).sub(smoothstep(H.mul(0.5), H.mul(1.02), yE.add(rag.mul(H).mul(0.3)))));
+      });
+      // (where the sky is not worked out, nothing of it may show: grazing rays at the horizon came out a hair thin)
+      if (kind === 'sky') a.assign(max(a, TU.skyGone));
+      col.assign(mix(col, cm, a));
+      // the curtains: slices of the snow near the eye, each a noise in the wind's frame (drifting along it, leaning
+      // with height), more snow or less than the mean; deflected round the hold's dome and absent inside it
+      if (kind !== 'glass') If(TU.curt.y.greaterThan(0.0), () => {
+        const dIn = clamp(u0.sub(F).div(El), 0.0, 1.0).mul(clamp(Tr.sub(v0).div(Et), 0.0, 1.0)).mul(TU.med.w).toVar();
+        for (let i = SLICES.length - 1; i >= 0; i--) {
+          const tk = TU.curt.w.mul(SLICES[i]).toVar();
+          If(L.greaterThan(tk).and(dIn.greaterThan(0.01)), () => {
+            const Q = ro.add(rd.mul(tk)).toVar();
+            const qx = Q.xz.toVar();
+            const dd = qx.sub(TU.dome.xy).toVar();
+            const r2 = max(dot(dd, dd), 0.01);
+            const R2 = TU.dome.z.mul(TU.dome.z).mul(TU.dome.w);
+            qx.addAssign(dd.mul(R2.div(r2)).mul(1.6));
+            const yq = Q.y.sub(org.y).toVar();
+            const al = dot(qx, vec2(WD[0], WD[1])).sub(TU.curt.x), ac = dot(qx, vec2(-WD[1], WD[0])).add(yq.mul(TU.curt.z));
+            const nz = tnoise(vec2(ac.div(3.4), al.div(9.0).add(yq.div(16.0)).add(i * 7.3))).mul(0.65).add(tnoise(vec2(ac.div(1.4).add(5.0), al.div(4.0).sub(yq.div(7.0)).add(i * 3.1))).mul(0.35)).toVar();
+            // (the curtains are strongest about the eye's height and low; overhead the snow is an even dark)
+            nz.mulAssign(float(1.0).sub(smoothstep(0.05, 0.45, rd.y).mul(0.85)));
+            const inDome = select(TU.dome.w.greaterThan(0.0), smoothstep(TU.dome.z.mul(0.85), TU.dome.z.mul(1.3), sqrt(r2)), float(1.0));
+            const k = nz.mul(TU.curt.y).mul(dIn).mul(inDome).mul(float(1.0).sub(exp(sig.mul(TU.curt.w).mul(-0.5))));
+            const cS = cm.mul(1.35).add(TU.cLow.mul(0.4).div(expo));
+            // (thinner: what lies behind the slice shows a little more: the snow beyond it over the surface)
+            const behind = mix(cm, col0, exp(sig.mul(max(dist.sub(tk), 0.0)).negate()));
+            col.assign(select(k.greaterThan(0.0), mix(col, cS, clamp(k, 0.0, 0.7)), mix(col, behind, clamp(k.negate().mul(0.6), 0.0, 0.5))));
+          });
+        }
+      });
+      // the lantern's glow in the snow: the single-scattering integral of a point light along the ray (an atan),
+      // dimmed by the snow between it and the eye
+      if (lamp && kind !== 'glass' && kind !== 'figure') If(lamp.pos.w.greaterThan(0.0), () => {
+        const dv = lamp.pos.xyz.sub(ro).toVar();
+        const tc = dot(dv, rd).toVar();
+        const h2 = max(dot(dv, dv).sub(tc.mul(tc)), 0.0025).toVar();
+        const h = sqrt(h2);
+        const I = atan(L.sub(tc).div(h), float(1.0)).sub(atan(tc.negate().div(h), float(1.0))).div(h);
+        const att = exp(sig.mul(max(tc, 0.0).add(h)).mul(-0.85));
+        col.addAssign(lamp.col.mul(lamp.pos.w).mul(I).mul(att).mul(sig).mul(0.12).mul(TU.med.w));
+      });
+    });
+  }
+
+  // the squall's transmittance alone (additive lights and sparks: what is left of them through the snow)
+  function trans(rd, dist, ro = cameraPosition) {
+    const T = float(1.0).toVar();
+    If(TU.on.greaterThan(0.5), () => {
+      const org = TU.org;
+      const rel = ro.xz.sub(org.xz).toVar();
+      const L = min(dist, 30000.0);
+      const y0 = ro.y.sub(org.y);
+      const tTop = select(rd.y.greaterThan(1e-4), TU.med.z.sub(y0).div(max(rd.y, 1e-4)), float(1e9));
+      const Lm = max(min(L, tTop), 0.0).toVar();
+      const u0 = dot(rel, nL), ru = dot(rd.xz, nL), v0 = dot(rel, nT), rv = dot(rd.xz, nT);
+      const p = max(rampInt(u0.sub(TU.front.x).div(TU.front.z), ru.div(TU.front.z), Lm).add(rampInt(TU.front.y.sub(v0).div(TU.front.w), rv.negate().div(TU.front.w), Lm)).sub(Lm), 0.0);
+      T.assign(exp(p.mul(TU.med.x).mul(TU.med.w).negate()));
+    });
+    return T;
+  }
+
+  // The light under the ice at a ground point xz (a float, 0 when nothing runs): the flood (a broad soft band moving
+  // one way, its edges and strength wandering, parted round the hold's dome with a short wake), the runs before the
+  // front (pulses travelling from the wall toward and past the visitor, along the river rv), and the strike's answer
+  // (a glow under the staff, then a ring running out). x: flood and runs, y: the answer
+  function underAt(xz, rv) {
+    const ox = float(0.0).toVar(), oy = float(0.0).toVar();
+    If(TU.glow.greaterThan(0.5), () => {
+      const rel = xz.sub(TU.org.xz).toVar();
+      const fd = TU.floodD.xy;
+      const a = dot(rel, fd).toVar(), b = dot(rel, vec2(fd.y.negate(), fd.x)).toVar();
+      const wob = tnoise(vec2(b.div(55.0), 2.3)).mul(0.6).add(tnoise(vec2(b.div(17.0), 6.1)).mul(0.25)).toVar();
+      const q = a.sub(TU.flood.x).add(wob.mul(TU.flood.y).mul(0.6)).div(TU.flood.y).toVar();
+      const band = exp(q.mul(q).negate()).mul(tnoise(vec2(a.div(31.0), b.div(23.0)).add(vec2(4.0, 1.0))).mul(0.35).add(0.8)).mul(TU.flood.z).toVar();
+      // (parted round the dome: none inside it, a short wake behind it along the flow)
+      If(TU.dome.w.greaterThan(0.0), () => {
+        const dd = xz.sub(TU.dome.xy).toVar();
+        const da = dot(dd, fd), db = dot(dd, vec2(fd.y.negate(), fd.x));
+        const R = TU.dome.z;
+        const hole = smoothstep(R.mul(0.75), R.mul(1.35), length(dd));
+        const wake = float(1.0).sub(exp(db.mul(db).div(R.mul(R).mul(0.8)).negate()).mul(smoothstep(0.0, R, da.negate())).mul(exp(da.div(R.mul(3.0)))).mul(0.85));
+        const rim = exp(pow(length(dd).sub(R.mul(1.3)).div(R.mul(0.35)), 2.0).negate()).mul(0.5);
+        band.assign(band.mul(mix(float(1.0), hole.mul(wake).add(rim), TU.dome.w)));
+      });
+      // the runs: pulses of light along the current, travelling away from the wall
+      const pr = dot(rel, nL).add(TU.floodD.z).toVar();
+      const pul = pow(tnoise(vec2(pr.div(38.0), b.div(70.0).add(9.0))).mul(0.5).add(0.5), 3.0);
+      const runs = pul.mul(rv.add(0.2)).mul(TU.flood.w);
+      ox.assign(band.add(runs));
+      // the answer: under the staff, then a ring running out (only the fractures show it: the caller's structure)
+      If(TU.answer.w.greaterThan(0.0), () => {
+        const r = length(xz.sub(TU.answer.xy)).toVar();
+        const ring = exp(pow(r.sub(TU.answer.z).div(TU.answer2.y), 2.0).negate()).mul(exp(r.div(-14.0)));
+        const core = exp(r.mul(r).div(-0.9)).mul(TU.answer2.x);
+        oy.assign(ring.add(core).mul(TU.answer.w));
+      });
+    });
+    return vec2(ox, oy);
+  }
+
+  return { U: TU, murk, trans, underAt };
+}
