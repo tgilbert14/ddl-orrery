@@ -1432,7 +1432,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     const rdV = toV.div(dV).toVar();
     // (last1: one pass, not two: xyz over black, w what white's red becomes)
     const bw = vec4(0.0, 0.0, 0.0, 1.0).toVar();
-    TS.murk(bw, { rd: rdV, dist: dV, expo: U.uExposure, kind: 'ground', wide: true });
+    TS.murk(bw, { rd: rdV, dist: dV, expo: U.uExposure, kind: 'ground', wide: true, glow: false });
     return vec4(bw.xyz, bw.w.sub(bw.x));
   })(), 'vMurk') : null;
   groundMat.fragmentNode = Fn(() => {
@@ -2299,7 +2299,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     if (TRc && PROF.has('trdbg2')) return vec4(trH.relief.mul(-40.0), trH.trodden, length(trH.grad).mul(3.0), 1.0);
     if (TRc && PROF.has('trdbg')) return vec4(trS, trR, trH.relief.mul(-30.0).add(trH.trodden.mul(0.3)), 1.0);
     if (PROF.has('showdiff')) return vec4(select(interior, float(0.0), float(1.0)), select(onHum ?? interior, float(0.6), float(0.0)), kind.div(4.0), 1.0);
-    if (TS) outc.assign(outc.mul(vMurk.w).add(vMurk.xyz));
+    if (TS) { outc.assign(outc.mul(vMurk.w).add(vMurk.xyz)); TS.lampGlow(outc, { rd, dist }); }
     return vec4(finish(outc), 1.0);
   })();
   return groundMat;

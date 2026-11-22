@@ -122,7 +122,7 @@ export function makeTransitShade({ tnoise, lamp = null }) {
   // (last1) wide: col is a vec4 whose w carries what a white surface's red becomes (the ground's vertices: one pass where
   // there were two, for col 0 and col 1; the squall is affine in the colour under it); every colour mixed or added into
   // col is widened with its own red
-  function murk(col, { ro = cameraPosition, rd, dist, expo, kind = 'thing', alphaOut = null, wide = false }) {
+  function murk(col, { ro = cameraPosition, rd, dist, expo, kind = 'thing', alphaOut = null, wide = false, glow = kind !== 'glass' && kind !== 'figure' }) {
     if (kind === 'figure') return murkFig(col, { ro, rd, dist, expo });
     const X = wide ? (v) => vec4(v, v.x) : (v) => v;
     If(TU.on.greaterThan(0.5), () => {
@@ -254,8 +254,13 @@ export function makeTransitShade({ tnoise, lamp = null }) {
         // (the low snow over the ice lit brightest, a layer the towers' feet are lost in: uneven along the horizon, thicker in
         // places, gaps in others; never a ruled band)
         const lay = tnoise(vec2(azR.mul(4.0), 1.9)).mul(0.6).add(tnoise(vec2(azR.mul(13.0), 5.2)).mul(0.4)).toVar();
-        const lh = lay.mul(0.03).add(0.035);
-        lit.addAssign(exp(pow(elR.add(0.004).div(max(lh, 0.008)), 2.0).negate()).mul(smoothstep(-0.45, 0.25, lay)).mul(0.4));
+        // (micro1: lower and softer, on the ice below the horizon, its top torn at two scales across the bearing and its
+        // strength broken in patches: it had been a ruler-straight pale bar at the lantern's height)
+        const lh = lay.mul(0.03).add(0.045);
+        const torn = tnoise(vec2(azR.mul(29.0), elR.mul(60.0).add(3.1))).mul(0.6).add(tnoise(vec2(azR.mul(71.0), elR.mul(140.0).add(8.4))).mul(0.4)).toVar();
+        const lc = elR.add(0.03).sub(torn.mul(0.012)).toVar();
+        const top = select(lc.greaterThan(0.0), lc.div(max(lh.mul(0.45), 0.006)), lc.div(max(lh, 0.008)));
+        lit.addAssign(exp(top.mul(top).negate()).mul(smoothstep(-0.45, 0.25, lay)).mul(smoothstep(-0.7, 0.5, torn).mul(0.6).add(0.4)).mul(0.3));
         // (the snow between you and them is lit; they stay dark)
         cm.addAssign(TU.flashCol.mul(TU.flash.x).mul(lit).mul(float(1.0).sub(shade.mul(TU.flash.w))));
         cm.mulAssign(float(1.0).sub(shade.mul(TU.flash.w).mul(TU.flash.x).mul(0.35)));
@@ -315,7 +320,9 @@ export function makeTransitShade({ tnoise, lamp = null }) {
             const nz = (i === 0 ? tnoise(vec2(ac.div(3.4), al.div(9.0).add(yq.div(16.0)).add(i * 7.3))).mul(0.65).add(tnoise(vec2(ac.div(1.4).add(5.0), al.div(4.0).sub(yq.div(7.0)).add(i * 3.1))).mul(0.35))
               : tnoise(vec2(ac.div(3.4), al.div(9.0).add(yq.div(16.0)).add(i * 7.3))).mul(0.85)).toVar();
             // (the curtains are strongest about the eye's height and low; overhead the snow is an even dark)
-            nz.mulAssign(float(1.0).sub(smoothstep(0.05, 0.45, rd.y).mul(0.85)));
+            // (micro1: gone by about 9 degrees up: higher, a slice at a fixed depth drew one curtain's sheet across the sphere
+            // about the eye as a pale arch over the figure)
+            nz.mulAssign(float(1.0).sub(smoothstep(0.0, 0.16, rd.y)));
             const inDome = select(TU.dome.w.greaterThan(0.0), smoothstep(TU.dome.z.mul(0.85), TU.dome.z.mul(1.3), sqrt(r2)), float(1.0));
             // (events2) just outside the dome the snow streams thicker, wrapping round it: the pocket reads by contrast
             // (polish1: thicker, wider and streaming harder, so it reads from the follow camera too)
@@ -349,7 +356,10 @@ export function makeTransitShade({ tnoise, lamp = null }) {
           const s1 = th.sub(TU.curt.x.mul(2.2).mul(sp)).toVar();
           const nz = tnoise(vec2(s1.div(2.6), yq.div(1.4).add(s1.mul(0.12)).add(4.4))).mul(0.6).add(tnoise(vec2(s1.div(0.9).add(3.0), yq.div(0.6).add(9.7))).mul(0.4));
           const graze = smoothstep(0.0, 0.55, sq.div(sqrt(a2).mul(Rc)));
-          const band = smoothstep(-0.4, 0.4, yq).mul(float(1.0).sub(smoothstep(2.2, 5.0, yq)));
+          // (micro1: its top torn along the circumference, 1 to 4.5 m, not level: a level top stood at the lantern's height
+          // from the follow camera and in a flash drew a straight pale bar right across the frame)
+          const topH = tnoise(vec2(s1.div(3.3).add(1.7), 7.9)).mul(0.65).add(tnoise(vec2(s1.div(1.1).add(4.2), 2.6)).mul(0.35)).mul(1.7).add(2.6).toVar();
+          const band = smoothstep(-0.4, 0.4, yq).mul(float(1.0).sub(smoothstep(topH.mul(0.45), topH, yq)));
           const meet = smoothstep(tw.sub(2.5), tw.add(3.0), dist);
           const k = nz.mul(0.35).add(0.32).mul(graze).mul(band).mul(meet).mul(TU.dome.w).mul(TU.med.w).toVar();
           // lit from inside by the lantern a little, the squall's own light otherwise
@@ -357,18 +367,31 @@ export function makeTransitShade({ tnoise, lamp = null }) {
           col.assign(mix(col, X(cW), clamp(k, 0.0, 0.6)));
         });
       });
-      // the lantern's glow in the snow: the single-scattering integral of a point light along the ray (an atan),
-      // dimmed by the snow between it and the eye
-      if (lamp && kind !== 'glass' && kind !== 'figure') If(lamp.pos.w.greaterThan(0.0).and(TU.dbgK.y.lessThan(0.5)), () => {
-        const dv = lamp.pos.xyz.sub(ro).toVar();
-        const tc = dot(dv, rd).toVar();
-        const h2 = max(dot(dv, dv).sub(tc.mul(tc)), 0.0025).toVar();
-        const h = sqrt(h2);
-        const I = atan(L.sub(tc).div(h), float(1.0)).sub(atan(tc.negate().div(h), float(1.0))).div(h);
-        // (events2: a glow about the lantern, not a column: falls off fast away from it)
-        const att = exp(sig.mul(max(tc, 0.0)).mul(-0.85)).mul(exp(h.div(-1.6)));
-        col.addAssign(X(lamp.col.mul(lamp.pos.w).mul(I).mul(att).mul(sig).mul(0.3).mul(TU.med.w)));
-      });
+      // the lantern's glow in the snow (lampGlow below); over the ground not here at the mesh's vertices but per pixel
+      // (micro1: far off, the mesh's long triangles interpolated its sharp peak along their rows into a bright horizontal
+      // streak through the lantern)
+      if (glow) lampGlow(col, { ro, rd, dist: L, X });
+    });
+  }
+
+  // the lantern's glow in the snow: the single-scattering integral of a point light along the ray (an atan), dimmed by
+  // the snow between it and the eye; a soft round halo, a little uneven about the lantern (one slow noise round it).
+  // Called inside murk, and by the ground's fragment shader on its own (micro1)
+  function lampGlow(col, { ro = cameraPosition, rd, dist, X = (v) => v }) {
+    if (!lamp) return;
+    If(TU.on.greaterThan(0.5).and(lamp.pos.w.greaterThan(0.0)).and(TU.dbgK.y.lessThan(0.5)), () => {
+      const L = min(dist, 30000.0);
+      const sig = TU.med.x.mul(TU.med.w);
+      const dv = lamp.pos.xyz.sub(ro).toVar();
+      const tc = dot(dv, rd).toVar();
+      const h2 = max(dot(dv, dv).sub(tc.mul(tc)), 0.0025).toVar();
+      const h = sqrt(h2).toVar();
+      const I = atan(L.sub(tc).div(h), float(1.0)).sub(atan(tc.negate().div(h), float(1.0))).div(h);
+      // (events2: a glow about the lantern, not a column: falls off fast away from it)
+      const pv = rd.mul(tc).sub(dv);
+      const un = tnoise(vec2(atan(pv.y, dot(pv.xz, vec2(rd.z, rd.x.negate()))).mul(1.3), 6.4)).mul(0.14).add(1.0);
+      const att = exp(sig.mul(max(tc, 0.0)).mul(-0.85)).mul(exp(h.mul(un).div(-1.6)));
+      col.addAssign(X(lamp.col.mul(lamp.pos.w).mul(I).mul(att).mul(sig).mul(0.3).mul(TU.med.w)));
     });
   }
 
@@ -438,5 +461,5 @@ export function makeTransitShade({ tnoise, lamp = null }) {
     return vec2(ox, oy);
   }
 
-  return { U: TU, murk, trans, underAt };
+  return { U: TU, murk, trans, underAt, lampGlow };
 }
