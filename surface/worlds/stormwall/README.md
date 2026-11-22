@@ -899,3 +899,171 @@ than real time with the JS; buffer synthesis on a voice is a few milliseconds on
 - The events are not connected: transit.js has no `sound()` yet; the names above are for that.
 - No real phone; the visibility and suspend paths were tried in headless Chrome only.
 - Snow or ice under a step is an approximation of the drawn snow (above).
+## The events (events1, 22 Nov 2026: playbook step 5)
+
+Two events on the engine's director: the **transit** (the wall comes over you; it comes to you) and the **hold** (plant
+the staff; the visitor calls it). Code: `transit.js` (the def, its phases and every number), `transit-shade.js` (the
+squall and the light under the ice in the world's shaders). Logs, scripts, frames, sheets and clips:
+`.claude/stormwall/work/events1/` (`sheets/transit-phases.jpg`, `transit-backends.jpg`, `transit-starts.jpg`,
+`hold.jpg`, `transit-reduced.jpg`, `clip-transit.mp4`, `clip-transit-first.mp4`). "Before" is the trace pass's tip
+(846100c), served as `base` from a worktree of its own.
+
+### The transit: what each phase does (seconds at scale 1)
+
+The three held looks are its stages; this is the passage between them.
+
+| phase | s | what you see | how it is drawn |
+|---|---|---|---|
+| approach | 40 | the light comes (the time goes to near, at once if it is not near); a grey band of squall comes out from under the shelf and across the far plain, 3.4 km to 1.5 km; the wind rises; the light under the ice runs past in pulses toward you | a slab of blown snow: its leading face a plane across the wall's bearing (-4), opacity a closed-form integral of a clamped ramp along each ray; its top (300 to 380 m) dissolved by alpha, broken; the face billowed at three scales, paler and denser at its foot, darker high up in the shelf's shade, a faint lean of falling snow; it bends along its length by a slow noise. The runs: pulses of the light under the ice travelling from the wall, along the river |
+| front | 12 | the leading face crosses the last 1.5 km, slowing over its last 200 m; the blown snow ahead of it greys the far ice first and thickens toward you; the towers are taken one by one; the light on the ice goes (the shelf over the plain); the view lifts toward it and the hood turns to it | the same slab; the blown snow ahead of the face an exponential in distance from it and in height, integrated in closed form; the near surfaces darkened by up to 45 % as it comes |
+| inside | 45 | the squall: 50 m of visibility at first, 15 to 20 m at the core, gusting; curtains of blown snow drifting along the wind and leaning; darker overhead than at eye level; the lantern the main light (its pool brighter, its glow in the snow); every 3 to 7 s sheet light, one to three slow swells, the towers standing in it as dark shapes far larger than they are; from 12 s the light under the ice floods past beneath you; the walker is pushed and slowed by the wind, the cloak streams, the camera comes in (9.5 m) and shakes a little in the gusts; the trail fills in (12x); the time goes to after under the murk 4 s before the end | the slab's density 3 / visibility per metre, a clear pocket about the camera (7 m in third person, 1.1 m in first) so the figure reads; three slices along the ray at fixed depths (shares of the visibility), each a noise in the wind's frame drifting with it, add or take away snow with parallax (fewer overhead); the squall's light: eye level, overhead, from below (the light under the ice where you stand), the sheet light (a broad swell from a bearing, the five placed towers as soft tapered shades 6x their height and 5.5x their width, only those the face has taken), the lantern's glow (the single-scattering integral of a point light along the ray). Deep inside the sky, the ground's outer bands (from 300 m, and from 30 m at the core), the ridge mesh, the placed things and the streamed towers are not drawn at all; the veil takes their pixels. The flood: a soft band 96 m across moving at 9.5 m/s, its edge and strength wandering, through the fractures, the joints between floes and thin ice, a little through snow, never up a standing face; it breaks out at the water's rim |
+| clearing | 20 | the trailing edge comes from bearing 34 (after's low sun): the murk thins from that side, the warm light leaks in low first, the squall goes away behind; the camera turns toward the light | the trailing face: a second plane and ramp (soft over 260 m), on its own bearing; the warm light a forward-scattering lobe about the low sun's direction, low in the sky |
+| after | 60 | after's calm look; the squall recedes behind you and is gone by about 50 s | the trailing face moving away, the slab's presence eased out |
+| return | 12 | the air settles back to far (a 6 s cross-fade) for the next wall | the engine's change of time; the scene's cross-fade lengthened once (`TSTATE.fadeNext`) |
+
+**Schedule**: the first 60 to 90 s after ready (seeded by `?seed=`), then 180 to 420 s after the last one ended: a wall
+every 6.2 to 10.2 minutes start to start. With `?test=1` nothing is scheduled unless the URL asks.
+
+**To see it on purpose**: `?transit=now` (the approach 3 s after ready; face the default heading, the wall ahead);
+`?transit=front`, `?transit=inside`, `?transit=clearing` straight to a phase; `?transit=fast` everything at 4x;
+`?transit=off`. Scripts: `__walk.transit.start/skipTo/hold/raw/state` and `__walk.transit.pose({ flash, flashDeg,
+gust, clock, flood })` (fixed values for stills).
+
+**The changes of time** are the engine's own (keys 1 to 3 go the same way): Stormwall's times are three sets of
+materials and a change is a cross-fade of the canvas (2.4 s), not a blend of numbers, so "toward near" is a cross-fade
+at the approach's start (only if the time is not near; the default is near), "to after" happens under the murk, and the
+return to far is a 6 s cross-fade.
+
+**Keys 1 to 3 while it is live**: the transit ends cleanly and the time goes to the one asked for. Asked for another
+time, the squall stays until the time's cross-fade has taken its first frame (so the squall is in the fading frame and
+gone under it); asked for the time already on screen, the squall eases out over 1.2 s. Every uniform of the event is
+written back to calm on release (`TU.on` 0: the shaders take no branch); the time's own uniforms are never touched.
+
+### The hold (the staff: F or Space, a 500 ms long press on touch, only standing)
+
+- **Inside the squall** (wherever the squall's density at the visitor is over 0.3): a dome of stillness 9 m across about
+  the staff, formed over 0.8 s, held while you stand where the staff went in, let go over 1.2 s when you walk. It is a
+  soft round hole in the snow (a Gaussian's integral along each ray, no edge to draw), the curtains streaming round it
+  (their noise deflected by a flow about a cylinder, none inside it), the flood under the ice parted round it with a
+  short wake behind, the camera's clear pocket shrunk so the dome's clear air reads; the wind on the figure drops (the
+  cloak hangs) and the walker is not pushed; the Pilgrim braces on the staff. Done inside the transit's own `strike(e)`
+  hook (the director's one-live-at-a-time rule would block a separate event); the def has `call: { cooldown: 0 }` only
+  so that it hears the strike, and never "calls" anything.
+- **Outside it** (calm, the approach, after): the answer. The light under the ice gathers under the staff's foot (0.8 s)
+  and runs out once as a ring (7 m/s, to about 25 m, gone by 4.6 s), seen only through the fractures, the floes' joints
+  and thin ice. Under reduced motion it is one glow under the staff, no ring.
+- One line in the DOM controls hint: "F or Space (long press on touch): plant the staff and hold your ground." (`surface/stormwall/index.html`; nothing in the canvas).
+
+### Reduced motion
+
+Five held states (approach, front, inside, clearing, after), cut and cross-faded by the engine (0.4 s) at each phase's
+start; the time's own cross-fades 0.4 s. Nothing streams (the curtains' clock, the runs and the flood stand still; the
+flood a still glow about you), nothing shakes, no gusts reach the wind (the squall's wind is the whole wind, steady), the
+camera's turns toward the front and the light are cuts. One sheet-light swell inside (3 s up, 4 s down, from 18 s). The
+dome only clears the air.
+
+### For the sound pass (`sound()`, every frame, no audio yet)
+
+`transitWind` 0..1.2 (the squall's wind, gusting, 0.15 of it under the dome), `transitSquall` 0..1 (its density where the
+visitor stands, by the core's), `transitFlash` 0..1 (the sheet light's envelope: thunder after it by distance),
+`transitUnder` 0..1 (the light under the ice where the visitor stands: flood or runs), `transitDome` 0..1, `transitAnswer`
+0/1. All 0 when nothing is live.
+
+### Engine changes (optional, inert for the Dust Sea: its 16 stills byte-identical)
+
+- `events.js`: an event's `update` may return `time` (a time of day: the engine changes to it by its own blend) and `end`
+  (ends it now, released the same frame); an event may have `timeKey(name)`, called when the visitor asks for a time
+  while it is live; `director.timeKey`.
+- `main.js`: keys 1 to 3 and the time buttons go through `userTime` (the live event hears them first); an event's `time`
+  is passed to `setTime`.
+
+### How it is drawn, and what it costs
+
+- **Two sets of materials per time.** Every time's materials are built twice: the calm set exactly as before, and a set
+  with the transit's shading (`scene.js matsTOf`). The scene draws the transit's set only while the squall or the light
+  under the ice is drawn (`TU.on` or `TU.glow`), compiled off the frame 2.5 s after the start (at once for scripts) and
+  with every new time. Built into the calm shaders behind branches never taken, the same code cost 0.15 to 0.2 ms a frame
+  on WebGPU and moved calm pixels (172 levels on the sky in first person, two figure pixels on WebGL2).
+- **Over the ground** the squall is worked out at the mesh's vertices (it is linear in the colour under it: `col A + B`,
+  one vec4 varying): per pixel inside the ground's own shader it cost about a millisecond on WebGL2. **Over the sky** it
+  is a veil of its own, worked out at half resolution into a target and read at full resolution. The towers' shades
+  in the sheet light take their bearing, size and whether the face has taken them from per-frame uniforms (per pixel with
+  their own trigonometry they cost 1.2 ms). The face's look is worked out only where a ray meets it (a ray looking away
+  met its plane millions of metres off, and its noises read there sampled the texture at random: 3.4 ms).
+- Over the figure (the engine's event fog hook) the squall is worked out per pixel, without the curtains (built into the
+  cloth's shader they moved two calm pixels on WebGL2) and at half its density, so the Pilgrim reads.
+
+### World changes
+
+- `scene.js`: `makeGraphics({ transit })` builds every time's materials with the transit's shading; a veil mesh over the
+  sky while the squall is drawn (the sky itself hidden deep in it); `TSTATE.active` (the time on screen) and
+  `TSTATE.fadeNext` (one longer cross-fade). Script switches: `?prof=notransit`, `?sw=keepsky`.
+- `tsl-material.js`: the squall over the ground, the ridge mesh, the towers and growths, the sparks and lights
+  (transmittance), the flood and the answer under the ice and at the water's rim, `skyVeil`. Built only with
+  `opts.transit` (the walk); the look test's materials are unchanged (its 12 stills byte-identical).
+- `world.js`: `events: [transit.def]`.
+
+### Gates (events1)
+
+Logs in `work/events1/logs/`; stills in `work/events1/stills/`.
+
+- **Calm stills byte-identical**: look test 12 of 12 and Dust Sea 16 of 16 against `baseline-669ec0e/run1`; Stormwall first
+  person 6 of 6 against `baseline-fp6-seam`; consoles empty (`stills/calm-final`). Third person standing (stand, ledge,
+  edge x three times x both backends, `tp18`) against `base` (846100c) in the same session: all 9 WebGPU byte-identical;
+  WebGL2 differs on 5 only in the ridge mesh's band (rows 522 to 630, and the edge's far band, rows 523 to 536, which
+  `base` repeats exactly but this build's slower start lands differently); laid again and held at the same origin
+  (`one3.mjs`) those 5 are byte-identical (`logs/tp-gl-ridgeheld.txt`).
+- **After a full transit** (8x, standing, a strike in the approach and one inside, waited until the return's far has
+  landed), a calm still equals a fresh far still: first person byte-identical on both backends; third person differs
+  only in the figure's own outline and contact (58 and 64 pixels, its cloth's idle motion at another moment), nothing
+  of the squall or the light under the ice left (`TU.on` 0, `TU.glow` 0; `logs/afterclean.txt`).
+- **Seeded stills of every phase on both backends**: `sheets/transit-backends.jpg` (front, core, flash, clearing;
+  WebGPU and WebGL2 look the same), `transit-phases.jpg` (eight phases, follow and first person), `transit-starts.jpg`.
+- **Console sweep**: the transit at 8x while walking and turning, a strike in the approach and one inside, to its end:
+  WebGPU and WebGL2 x third person, third person reduced, first person: all six empty, every phase visited, each ends
+  in far with nothing drawn (`logs/sweep.jsonl`).
+- **Cost** at 2880 x 1800, interleaved with `base`, lowest of three (`logs/perf-calm-*.txt`): calm standing within 0.01 ms
+  on WebGPU (all 14 views) and within 0.1 ms on WebGL2 synced (equal at 11, +0.1 at h45, h315, ledge); the 60 m walk
+  WebGPU 6.07 / 7.8 worst (base 6.08 / 8.0), WebGL2 10.16 / 14.5 (base 9.97 / 15.3). Inside the event
+  (`perfev.mjs`, the stand, eight held poses x the camera at 0/90/180/270 from the wall's bearing, lowest of two;
+  `logs/perf-event-*.txt`): **peak phase the approach**: WebGPU 7.74 (approach, toward the wall), WebGL2 9.0 (same);
+  front 6.6 to 7.1 / 7.6 to 8.2; inside 4.9 to 6.8 / 5.9 to 7.7 (cheaper than calm: the far ground is not drawn);
+  the hold 5.1 to 5.6 / 6.1 to 6.6; clearing 7.0 to 7.5 / 8.1 to 8.6. The 60 m walk through the core: WebGPU mean
+  5.56, worst 7.5; WebGL2 9.72, worst 15.1; no frame over 16.7.
+- **Reduced motion** as a designed state: `sheets/transit-reduced.jpg` (the seven held states). `still.mjs` in calm fails
+  without reduced motion (11.3 to 11.8 thousand figure pixels) and passes with it on both backends (WebGL2's ridge mesh
+  landing 4079 far-ice pixels, as before); inside the transit (`still2.mjs --qs=transit=inside --wait=900`): fails
+  without (every pixel: the curtains stream), passes with it on both backends, 0 pixels of the whole frame (`logs/still-final.jsonl`).
+- **Keys and verbs** (`keys.mjs`, both backends, and WebGL2 with reduced motion): 3 inside ends it and lands in after; 2
+  in the approach (near on screen) eases it out and ends it in near; 1 in the clearing ends it in far; V twice inside
+  (first, third); F inside holds the dome (1.0) and walking lets go (0); Space in calm starts the answer; a device loss
+  inside: the page comes back, the transit still inside and drawn, no error. Consoles empty.
+- **The camera at the edge and the hem in calm** unchanged (`camera.mjs`, `hem.mjs`, `cur` and `base`, identical numbers:
+  never over water, lowest 3.29 m, largest move 0.51 m; hem 1.7 / 9.7 cm, 0.8 / 8.9, -0.1 / 7.7). Inside the transit at
+  the edge start (`camera2.mjs --inside=1`, both backends): never over water in any scenario (boom 9.5 m; lowest 1.96 m
+  over ice or water, largest move 0.21 m).
+
+### Wrong or not done (events1)
+
+Seen in my own stills at 100 % (WebGPU and WebGL2 alike):
+- **The front's face up close is a flat grey.** From about 300 m in it fills the sky as an even grey with a fine lean
+  of falling snow; it reads as weather but has little of the billowed mass that it has at 600 m and more. The dread comes
+  from the light going and the horizon greying, less from the face itself.
+- **The far ice goes first only in a thin band.** From the follow camera (4 m up) everything past 300 m lies within a
+  degree of the horizon, so the face's foot crossing the plain is a few rows of pixels until its last 200 m. The towers
+  are taken one by one (the 820 m one at about 4 s into the front), but the default view holds only one of them.
+- **The towers' shades in the sheet light** are soft dark spindles; from the ledge their foot fades a few degrees above
+  the horizon, so they seem to float (`transit-starts.jpg`).
+- **The dome reads weakly from the follow camera** (a little clearer air and ground about the figure, `hold.jpg`); in
+  first person it is plain. The curtains' streaming round it shows only in motion.
+- **The curtains** read mostly as soft leaning bands in the upper frame; at eye level they are faint in stills.
+- **The flood under the ice** from the follow camera reads mostly as a violet cast of the near ground and the low snow;
+  its passing is seen in motion, not in a still.
+- **The clearing** in the follow view is a warm sepia haze over everything for a few seconds before the ice comes back.
+- **The answer** outside the squall is faint (as asked) and from the follow camera hard to see after its first second.
+- The lantern's glow in the snow rises as a broad warm column above it.
+- The changes of time are the scene's canvas cross-fades (2.4 s, the return 6 s): walking during one, the old frame
+  ghosts over the new.
+- Not checked: a phone; the transit at 1x in first person beyond the clip's 32 s; the first transit's compile on WebGL2
+  in a live (not scripted) page (its set is compiled in the background 2.5 s after the start; if a transit started before
+  that, its first frame would compile it); sound (none yet).
