@@ -38,9 +38,10 @@ const STAND = [POSES.stand.x, POSES.stand.z];
 // ---------------------------------------------------------------- how long, and in what order
 export const LIGHT_T = {
   dur: 11.0,         // keys 1 to 3 (s)
-  // (keys) the wall lags the light: its distance and bearing ease in late and settle last, so a key press reads as the
-  // light changing first and the wall drifting after it
-  keyWall: [0.35, 1.0],
+  // (keys) the wall lags the light: it eases in late (keyWall: its window in the change), goes only keyCap of its way
+  // while the light changes, and drifts the rest after the light has settled, over keyDrift s (an easing out), so a
+  // key press reads as the light changing first and the weather moving after it, not a time-lapse
+  keyWall: [0.35, 1.0], keyCap: 0.35, keyDrift: 60,
   durReduced: 4.0,   // reduced motion: a cross-blend
   // per change [from, to]: each group's window (fractions of the change), the sky's window (the incoming time's sky
   // drawn over the outgoing one) and the ground's swap (its middle)
@@ -156,7 +157,10 @@ const pure = (n) => NAMES.map((m) => (m === n ? 1 : 0));
 export const LIGHT = {
   target: 'near',          // the time the light is at, or going to
   w0: pure('near'),        // the weights where the change began
-  s: 1,                    // how far the change is (1: at rest)
+  s: 1,                    // how far the change is (1: the light has arrived)
+  q: 1,                    // how far the wall's numbers are (keys: lagging the light, then drifting; 1 with s 1: at rest)
+  qd: 0, lag: false,
+  w0g: null,               // each group's weights where the change began
   plan: LIGHT_T.plan.any,
   dur: LIGHT_T.dur,
   from: 'near',            // the set drawn at the change's start (its sky the base, its ground until the swap)
@@ -167,21 +171,33 @@ export const LIGHT = {
   version: 0,              // bumped whenever cur changes
 };
 
+const GROUPS = ['keyDir', 'key', 'sky', 'wall', 'glow', 'ice', 'expo', 'lamp'];
 function groupWeights(s) {
   const g = {};
   const P = LIGHT.plan, tgt = pure(LIGHT.target);
-  for (const k of ['keyDir', 'key', 'sky', 'wall', 'glow', 'ice', 'expo', 'lamp']) {
-    const f = LIGHT.reduced ? s : sstep(P[k][0], P[k][1], s);
-    g[k] = LIGHT.w0.map((w, i) => w + (tgt[i] - w) * f);
+  for (const k of GROUPS) {
+    const f = k === 'wall' ? LIGHT.q : LIGHT.reduced ? s : sstep(P[k][0], P[k][1], s);
+    g[k] = LIGHT.w0g[k].map((w, i) => w + (tgt[i] - w) * f);
   }
   return g;
+}
+// the wall's progress: with the light (the transit's own changes, reduced motion), or (keys) lagging and capped while
+// the light changes, then drifting the rest of its way
+export function tick(dt) {
+  const T = LIGHT_T, s = LIGHT.s;
+  if (!LIGHT.lag) { LIGHT.q = LIGHT.reduced ? s : sstep(LIGHT.plan.wall[0], LIGHT.plan.wall[1], s); return; }
+  if (s < 1) { LIGHT.q = T.keyCap * sstep(T.keyWall[0], T.keyWall[1], s); LIGHT.qd = 0; return; }
+  LIGHT.qd = Math.min(1, (LIGHT.qd || 0) + dt / T.keyDrift);
+  // (it leaves at the speed it had and eases out: a cubic from the cap to 1)
+  const x = LIGHT.qd, v0 = 0;
+  LIGHT.q = T.keyCap + (1 - T.keyCap) * (1 - (1 - x) * (1 - x) * (1 - x) * (1 - v0));
 }
 const dot3 = (w, f) => w[0] * f(NAMES[0]) + w[1] * f(NAMES[1]) + w[2] * f(NAMES[2]);
 
 // this frame's values from LIGHT.s (and the plan)
 export function compute() {
-  const s = LIGHT.s, at = s >= 1;
-  const gw = at ? Object.fromEntries(['keyDir', 'key', 'sky', 'wall', 'glow', 'ice', 'expo', 'lamp'].map((k) => [k, pure(LIGHT.target)])) : groupWeights(s);
+  const s = LIGHT.s, at = s >= 1 && LIGHT.q >= 1;
+  const gw = at ? Object.fromEntries(GROUPS.map((k) => [k, pure(LIGHT.target)])) : groupWeights(s);
   let u;
   if (at) u = lookUniforms(LIGHT.target, 'a', 0, STAND);
   else if (LIGHT.reduced) u = lerpUniforms(LIGHT.U0, lookUniforms(LIGHT.target, 'a', 0, STAND), s);
@@ -214,17 +230,19 @@ export const swapAt = () => (LIGHT.plan.win[0] + LIGHT.plan.win[1]) / 2;
 // ---- the drivers
 // (scene.js calls these; `drawnFrom` is the set on screen when the change begins)
 export function begin(name, { drawnFrom, dur, driven = false, reduced = false } = {}) {
-  const prev = LIGHT.cur ? LIGHT.cur.gw.sky.slice() : pure(LIGHT.target);
-  LIGHT.w0 = LIGHT.s >= 1 ? pure(LIGHT.target) : prev;
+  const restNow = LIGHT.s >= 1 && LIGHT.q >= 1;
+  const prev = LIGHT.cur && !restNow ? LIGHT.cur.gw : null;
+  LIGHT.w0g = Object.fromEntries(GROUPS.map((k) => [k, prev ? prev[k].slice() : pure(LIGHT.target)]));
+  LIGHT.w0 = LIGHT.w0g.sky;
   if (reduced) LIGHT.U0 = LIGHT.cur ? { ...LIGHT.cur.u } : lookUniforms(LIGHT.target, 'a', 0, STAND);
   const dom = NAMES[LIGHT.w0.indexOf(Math.max(...LIGHT.w0))];
   LIGHT.plan = LIGHT_T.plan[`${dom}>${name}`] || LIGHT_T.plan.any;
-  if (!driven && !reduced) LIGHT.plan = { ...LIGHT.plan, wall: LIGHT_T.keyWall };
-  LIGHT.target = name; LIGHT.s = 0; LIGHT.from = drawnFrom || dom; LIGHT.driven = driven; LIGHT.reduced = reduced;
+  LIGHT.lag = !driven && !reduced;
+  LIGHT.target = name; LIGHT.s = 0; LIGHT.q = 0; LIGHT.qd = 0; LIGHT.from = drawnFrom || dom; LIGHT.driven = driven; LIGHT.reduced = reduced;
   LIGHT.dur = dur ?? (reduced ? LIGHT_T.durReduced : LIGHT_T.dur);
 }
-export function jump(name) { LIGHT.target = name; LIGHT.w0 = pure(name); LIGHT.s = 1; LIGHT.driven = false; LIGHT.from = name; compute(); }
-export function at() { return LIGHT.s >= 1; }
+export function jump(name) { LIGHT.target = name; LIGHT.w0 = pure(name); LIGHT.w0g = Object.fromEntries(GROUPS.map((k) => [k, pure(name)])); LIGHT.s = 1; LIGHT.q = 1; LIGHT.lag = false; LIGHT.driven = false; LIGHT.from = name; compute(); }
+export function at() { return LIGHT.s >= 1 && LIGHT.q >= 1; }
 // the share of the shadow's light elevation (deg) at this point of a change into or out of after
 export function shadowDir(s, into) {
   const sw = swapAt();

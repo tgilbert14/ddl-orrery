@@ -414,12 +414,11 @@ export async function makeGraphics(opts = {}) {
     function lightFrame(dt) {
       frameN++;
       // (an instant change, a script's: light.js jump) straight to the time, once its set is built
-      if (LS.s >= 1 && !wasChanging && LS.target !== ground) {
+      if (LT.at() && !wasChanging && LS.target !== ground) {
         if (!looks[LS.target]?.compiled) { build(LS.target); return false; }
         close = null; wasChanging = true;
       }
-      const changing = LS.s < 1;
-      if (changing) {
+      if (LS.s < 1) {
         if (LS.driven && performance.now() - lastDrive > 400) LS.driven = false;   // (the transit let it go: the clock finishes it)
         if (!LS.driven) LS.s = Math.min(1, LS.s + dt / LS.dur);
         if (close) {
@@ -428,6 +427,8 @@ export async function makeGraphics(opts = {}) {
           else LS.s = Math.min(LS.s, LT.win()[0] - 0.005);   // (the new window waits)
         }
       } else close = null;
+      LT.tick(dt);
+      const changing = !LT.at();
       if (!changing && !wasChanging) return false;
       LT.compute();
       const from = LS.from, T = LS.target, s = LS.s, [w0, w1] = LT.win();
@@ -449,13 +450,16 @@ export async function makeGraphics(opts = {}) {
       for (const n of LT.NAMES) Object.assign(LT.LAMPS[n], s >= 1 ? LT.FIGN[n].lamp : LS.cur.lamp);
       // the fog strip and the water's sky: baked again from the numbers on screen (the other set's over it at its
       // weight in the sky), every few frames; at the change's end once, exactly
-      const end = s >= 1;
-      if (end || frameN % LT.LIGHT_T.rebake === 0) {
+      const end = !changing;
+      // (the wall's slow drift after a key's change: a quarter as often)
+      if (end || frameN % (LT.LIGHT_T.rebake * (LS.s >= 1 ? 4 : 1)) === 0) {
         const G = looks[ground];
-        for (const M of [G.mats, G.matsT]) if (M) M.bakeFog(renderer, camera);
+        // (the transit's set only while it is drawn; both at the end)
+        const Ms = [G.mats, (tMode || end) && G.matsT].filter(Boolean);
+        for (const M of Ms) M.bakeFog(renderer, camera);
         const O = skyOverSet && !end ? (ground === skyBase ? skyOverSet : skyBase) : null;
         const wO = ground === skyBase ? beta : 1 - beta;
-        if (O && O !== ground && wO > 0.002) for (const M of [G.mats, G.matsT]) if (M) looks[O].mats.bakeOver(renderer, M, wO, camera);
+        if (O && O !== ground && wO > 0.002) for (const M of Ms) looks[O].mats.bakeOver(renderer, M, wO, camera);
       }
       if (end) {
         // at rest: the time's own values exactly (the bakes above used them)
@@ -463,9 +467,25 @@ export async function makeGraphics(opts = {}) {
       }
       return true;
     }
-    async function prebuild() { for (const n of LT.NAMES) await build(n); }
+    // (and each drawn once, off the frame: the first draw of a set's ground, its sky over another's and its bake over
+    // another's made the pipelines then, a 25 ms frame at the window's start and at the swap)
+    // (drawn inside a frame, before its own render, so the canvas never shows it)
+    const warmQ = [];
+    function warmOne() {
+      const n = warmQ.shift(), L = looks[n];
+      if (!L || L.warm || !LT.at()) return;
+      const keep = [ground, skyBase, skyOverSet];
+      ground = n; skyBase = n; skyOverSet = n; L.mats.uSkyA.value = 0;
+      show();
+      try { L.mats.bakeOver(renderer, L.mats, 0, camera); renderer.render(scene, camera); } catch { /* drawn on first use instead */ }
+      [ground, skyBase, skyOverSet] = keep; show();
+      L.warm = true;
+    }
+    async function prebuild() {
+      for (const n of LT.NAMES) { await build(n); if (!looks[n].warm && !warmQ.includes(n)) warmQ.push(n); }
+    }
     // (the scripts' view of it)
-    const lightInfo = () => ({ target: LS.target, s: +LS.s.toFixed(4), from: LS.from, driven: LS.driven, ground, skyBase, skyOver: skyOverSet, beta: +beta.toFixed(3), close: !!close });
+    const lightInfo = () => ({ target: LS.target, s: +LS.s.toFixed(4), q: +LS.q.toFixed(4), from: LS.from, driven: LS.driven, ground, skyBase, skyOver: skyOverSet, beta: +beta.toFixed(3), close: !!close });
 
     // ---- per frame
     const frustum = new THREE.Frustum(), pv = new THREE.Matrix4();
@@ -541,7 +561,7 @@ export async function makeGraphics(opts = {}) {
       // follows the sky; deep in the squall the sky itself is not drawn
       if (TRANSIT) {
         const wantT = TU.on.value > 0.5 || TU.glow.value > 0.5;
-        if (wantT !== tMode) { if (!wantT || looks[active].compiledT) { tMode = wantT; show(); } else ensureT(looks[active]); }
+        if (wantT !== tMode) { if (!wantT || looks[active].compiledT) { tMode = wantT; show(); if (tMode && !LT.at()) looks[active].matsT.bakeFog(renderer, camera); } else ensureT(looks[active]); }
         veil.position.copy(sky.position); veil.visible = tMode && TU.on.value > 0.5 && !TSTATE.dbg?.has('veil');
         if (veil.visible) {
           const w = Math.max(1, Math.ceil(renderer.domElement.width / 2)), h = Math.max(1, Math.ceil(renderer.domElement.height / 2));
@@ -570,6 +590,7 @@ export async function makeGraphics(opts = {}) {
       if (towers.mesh) towers.mesh.visible = deepCut === 0;
       if (!ridgeHold && !ridgeJob && (!ridgeInfo || Math.hypot(ex - stripO[0], ez - stripO[1]) > WALKGRID.RIDGE_RELAY)) askRidge([Math.round(ex / st) * st, Math.round(ez / st) * st]);
       streamTowers(ex, ez);
+      if (warmQ.length && LT.at()) warmOne();
       lightFrame(dt);
     }
 

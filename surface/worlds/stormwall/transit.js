@@ -7,28 +7,27 @@
 // stillness inside the squall; outside it the light under the ice answers the strike once.
 //
 // Phases (seconds at scale 1; ?transit=fast runs every phase and the schedule at 4x):
-//   approach 40  from the time on screen toward near (the engine's own change of time: a cross-fade of the canvas,
-//                at once if the time is not near); the leading face comes out from under the shelf (3.4 km) to
+//   approach 40  the light goes from the time on screen to near across the whole phase (light1: light.js, driven by
+//                the phase's clock); the leading face comes out from under the shelf (3.4 km) to
 //                1.5 km; the wind rises; the light under the ice runs past in pulses, from the wall toward and past
 //   front    12  the leading face crosses the last 1.5 km, slowing over its last 200 m: the far ice goes first,
 //                the placed towers one by one, the blown snow ahead of it thickening; the view lifts toward it
 //   inside   45  the squall: visibility 50 m at first, 15 to 20 m at the core, gusting; curtains of blown snow
 //                drifting and leaning; darker overhead; the lantern the main light (its pool brighter, its glow in
 //                the snow). Sheet light every 3 to 7 s (one to three slow swells each, never more than about two a
-//                second); the light under the ice floods past from about 12 s; the time goes to after under the
-//                murk 4 s before the end
+//                second); the light under the ice floods past from about 12 s
 //   clearing 20  the trailing edge comes from bearing 34 (after's low sun): the murk thins from that side, the warm
-//                light leaks in under it first, then the squall goes away behind
+//                light leaks in under it first, then the squall goes away behind; the light goes near to after across
+//                the phase
 //   after    60  the squall recedes as a wall going away and is gone by about 50 s; after's own calm look
-//   return   12  the air settles back to far (a slow cross-fade, 6 s), ready for the next wall
+//   return   28  the light settles back to far over its first 20 s, ready for the next wall
 // Schedule: the first 60 to 90 s after ready, then 180 to 420 s after the last one ended (a wall every 6 to 10
 // minutes, start to start). ?transit=now: the approach 3 s after ready; ?transit=inside (or any phase): straight
 // there; ?transit=off: never. With ?test=1 nothing is scheduled unless the URL asks.
-// Keys 1 to 3 (and the buttons) while it is live: the transit ends cleanly and the time changes to the one asked
-// for (the squall is in the cross-fade's first frame and gone under it; asked for the time already on screen, the
-// squall eases out over 1.2 s).
+// Keys 1 to 3 (and the buttons) while it is live: the squall eases out over 1.2 s and the transit ends; the light
+// changes from wherever it is to the time asked for (light.js, a key's own change).
 // Reduced motion: five held states (approach, front, inside, clearing, after) cut and cross-faded at each phase's
-// start; nothing streams, nothing shakes; one sheet-light swell inside (3 s up, 4 s down, from 18 s); the light under
+// start; each phase's time is asked for once and the light cross-blends to it over 4 s; nothing streams, nothing shakes; one sheet-light swell inside (3 s up, 4 s down, from 18 s); the light under
 // the ice is a still glow; the dome only clears the air.
 import { cameraPosition } from 'three/tsl';
 import { TU, TSTATE, TOWERS } from './transit-shade.js';
