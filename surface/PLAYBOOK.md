@@ -330,3 +330,32 @@ Not started. What this session knows that bears on it:
   see the walk README, "The storm cleanup".)
 - Not built: brink plumes, the landing and leaving, the shuttle overhead, the caravan tracks, the
   score. (The colossus is built, 15 Nov 2026, and its look reworked four times, 15 and 16 Nov: see the walk README, "The colossus".)
+
+## Lessons from the second world (Stormwall)
+
+- **Judge a look test at eight headings, and every time, before walking.** One heading flatters a
+  world; the faults were all on the bearings not looked at.
+- **WebGL2 scripted loops must yield a macrotask per frame** (`setTimeout(0)`), or the page's frames
+  pile up behind the script and the timings and stills are wrong.
+- **Heavy CPU work belongs in a worker** (the ridge mesh, the towers, the ice bake); on the main
+  thread it shows as a hitch in the walk.
+- **Measure popping with a fixed camera around a geometry change**: frames before and after it from
+  one held view, differenced. In motion the eye and the numbers both miss it.
+- **A world that draws its own sky must move the engine's sky to render order 1**, or the engine's
+  draws over it.
+- **Slope derivatives need their branch chosen once per pixel quad**; a branch taken by some pixels
+  of a quad and not others draws dotted lines.
+- **A stillness test must be shown to fail without reduced motion** before its pass means anything.
+- **A discontinuity in the height function (a hard cut on a smooth field) draws as saw teeth from a
+  raised camera.** It needs a bank several mesh cells wide, not a sharper cut.
+- **Thin near-field features and discrete round marks read as hand-drawn.** Relief reads better than
+  painted tone (the trail became walls and a floor, no tone of its own).
+- **Anything added to a figure's shader costs on WebGL2 even behind a branch never taken**; drive
+  the uniforms it already has instead (the figure is veiled in the squall through its own haze).
+- **An event's materials should be a second set, drawn only while it shows**, so calm stays
+  byte-identical and costs nothing.
+- **Keep the test harness, baselines and worktrees out of the system temp directory** (a cleanup
+  wiped them once): a git-ignored folder inside the repo.
+- **Byte-identical baselines can be re-rendered from a known commit** if two runs of it agree.
+- **WebGL2's GPU timer query is unusable on ANGLE over Metal** (it spans the macrotask yield); time
+  synced frames instead.

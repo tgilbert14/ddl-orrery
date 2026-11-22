@@ -1164,3 +1164,69 @@ Sheets, clips and logs: `.claude/stormwall/work/events3/` (`sheets/underice-befo
   person a lit fracture can still run as a long soft curve.
 - The figure takes no squall: a pure black silhouette in the snow.
 - The dome's pocket from the follow camera: not reworked.
+
+## The events, fourth pass (events4, 22 Nov 2026, code 9abd7b1)
+
+Sheets, clip and logs: `.claude/stormwall/work/events4/` (`sheets/events4-before-after.jpg`, `transit-phases.jpg`,
+`clip-transit.mp4` with sound by the offline method). "Before" is events3 (832a45c).
+
+- **The figure veiled, without touching its shader**: events3 left it a pure black silhouette in the snow (any squall in the
+  cloth's shaders cost WebGL2 0.3 to 0.4 ms a walking frame in calm). Now the transit drives the figure's existing haze
+  (`figure-light.js`: the colour toward a horizon colour by `1 - exp(-d haze)`; `TSTATE.fig.haze`, `.horizon`): per metre the
+  squall's density about the camera and the figure, more in a flash, toward the squall's own light. Written back to the time's
+  own values when the transit ends. No new shader code on the figure.
+- **The clearing's gap**: the warm light a soft, wide boundary at the sun's bearing, its top torn at three scales, the murk
+  hanging into it in ragged curtains, graded from the horizon; narrow at first, widening over the phase.
+- **The light under the ice**: two to three times brighter within about 30 m of the walker, in shorter lit stretches, nearly
+  gone in a flash (the sheet light outshines it).
+- Gates: look 12/12, Dust Sea 16/16, first person 6/6 byte-identical; third person 16/18 against 832a45c (the two WebGL2 ridge-band
+  stills); calm cost WebGPU within 0.02 ms on 14 views (walk 6.09 / 6.10), WebGL2 within 0.1 on 14 views (walk 10.03 / 9.94);
+  sweep, `still.mjs` (calm and inside, reduced) and the clip's console empty (`work/events4/logs/`).
+
+## Polish, first pass (polish1, 22 Nov 2026)
+
+Sheets and logs: `.claude/stormwall/work/polish1/` (`sheets/trace-floor.jpg`, `sheets/hold-pocket.jpg`). "Before" is 9abd7b1,
+served as `base` from the detached worktree `W/polishbase`.
+
+- **The trail clearest just behind the walker** (`trace.js`): trace3's soft-snow factor (0.2 to 1, ground-fixed noise) could
+  erase the first 10 m of trail where the walk began in a crust patch. Within `trough.young[0]` (12 m) of the walker the factor is
+  now no lower than `youngFloor` (0.6), easing to its own value by `young[1]` (20 m). The trail is stamped with the floored factor,
+  and every later pass eases the relief already laid by the ratio of the floor it has now to the one it had at the last pass
+  (the walker now and then, `uWk`), so the ratios telescope and nothing older than 20 m is deeper than trace3 left it. Relief
+  only: the trodden channel keeps the raw factor, no tone, no band. Under reduced motion standing still changes nothing (the
+  ratio is 1 while the walker does not move).
+- **Hold your ground from the follow camera** (`transit.js`, `transit-shade.js`, the transit's material set only): events1 shrank
+  the camera's clear pocket to 2.5 m while holding, so from 9.5 m off the dome sat behind 7 m of snow and the hold made the
+  view murkier. Now the camera's pocket stays as it was (7 m); the dome takes out 1.6 of the snow's mean at its middle (was 1.3);
+  a standing wall of blown snow streams round it at eye level (`murk`: where a ray leaves a cylinder 1.3 radii about the staff,
+  so never between the eye and the staff from outside; thin where the ray grazes the cylinder, fading by 5 m up and into the
+  ground it meets, broken by two octaves of noise streaming round with the wind's sense: no edge, no ring); the boom eases back
+  `dome.back` (2.5 m) while it holds (the director's `camera()` hook; none under reduced motion, none in first person); the
+  lantern's pool brighter (`dome.lamp` 3.0 on the storm lamp multiplier, was 1.8). On the ground, where the squall is worked
+  out at the mesh's vertices, the dome's clearing fades out from 16 to 30 m: grazing the dome's middle, the long far triangles
+  drew bright rows at the horizon beside the lantern.
+
+### Gates (polish1, code 573d637)
+
+- Byte-identical: look test 12/12 and Dust Sea 16/16 against `baseline-669ec0e/run1`, first person 6/6 against
+  `baseline-fp6-seam`; third person 10/12 against 9abd7b1, all 6 WebGPU, the two WebGL2 that differ in the ridge band (ledge
+  far, stand after: rows 522 to 630, columns 761 on).
+- Calm cost, 2880 x 1800, lowest of three (`work/polish1/logs/perf-*.log`): WebGPU within 0.03 ms on all 14 views, the 60 m walk
+  6.06 / 6.07; WebGL2 equal on 12 views, +0.1 on one (ledge) and -0.1 on one, the walk 10.04 / 10.07.
+- `?transit=fast` with a hold (F, inside): consoles empty, WebGPU and WebGL2 third person, WebGL2 first person (`fasthold.jsonl`).
+- `still.mjs`: fails without reduced motion, passes with it, calm and inside (`still2.mjs`), both backends. `--walk=10
+  --reduced=1`: passes on WebGPU; on WebGL2 3969 pixels change outside the figure with no trace pass between the grabs, the
+  same 3969 on 9abd7b1 twice (the ridge band's worker landing), so not the trace.
+
+### Wrong or not done (polish1)
+
+- The young trail, from the follow view at 25 m, is a pale even stripe for its last 12 m, nearer a ruled band than the rest of
+  the trail (its walls lit evenly); in after its sun-facing wall is the continuous pale line trace3 noted, now right up to the
+  walker. At 40 m on bearing 90 the last metres are bare ice, so that view barely changes.
+- The pocket reads from the follow camera now but not strongly: a paler band of blown snow behind and round the figure at eye
+  level, the ground inside a little clearer. With the boom eased back the near foreground is flatter (more snow before it). In
+  first person it is a paler band at eye level all round. Not seen in motion or with sound.
+- The lead's banks near the stand (item 4 of the brief): not done. The sea bank's treatment is a different mechanism (a bank in
+  `floeLevel`); a lead's bank is its own step (`iceGround`'s `inner`/`rimIn` over `rw`), in both the CPU height and the ground's
+  shader, and widening it would change leads in the third-person calm stills that must stay byte-identical, plus the hem and
+  the camera's water test: not cheap or safe in this pass.
