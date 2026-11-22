@@ -22,7 +22,7 @@ import { lookUniforms, GRID, RIDGE_MESH, LOOKS, POSES, DEG, WALK_SKY, FIGURE } f
 import { createFigureLight } from './figure-light.js';
 import { placeLook } from './placements.js';
 import { growthGeometry } from './growths.js';
-import { ground } from './height.js';
+import { ground, SEA_BANK } from './height.js';
 
 // (?prof=a,b: shading terms switched off for timing, scripts only: nodeck, norefl, nowall1, nowater, nounder, nofore, noopen, interior, nofar, reflexact, skymap, showdiff, noscud, nolost)
 const PROF = new Set((typeof location !== 'undefined' ? new URLSearchParams(location.search).get('prof') || '' : '').split(','));
@@ -182,7 +182,11 @@ export async function makeGraphics() {
     function extrasFor(L) {
       if (L.extras) return L.extras;
       const t0 = performance.now();
-      const P = placeLook(L.name, L.values);
+      // (edge pass) placed on the ground without the sea bank (height.js SEA_BANK): which candidates are water
+      // decides the draws that follow, so a margin moved far off would move every spark, light and berg after it
+      const bankOn = SEA_BANK.on; SEA_BANK.on = false;
+      let P;
+      try { P = placeLook(L.name, L.values); } finally { SEA_BANK.on = bankOn; }
       const grp = new THREE.Group();
       const M = L.mats;
       if (P.streaks.A.length) grp.add(M.makeStreaks(P.streaks.A.length / 3, P.streaks.A, P.streaks.B, P.streaks.D, false));
