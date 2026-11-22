@@ -1280,3 +1280,64 @@ Logs, frames, sheets and the clip: `.claude/stormwall/work/last1/` (`sheets/cost
 - Not done: the 9.0 target in the approach; the clip on WebGL2; first person on the phone.
 - micro1 (ea27b06): the streak through the lantern was its glow worked out at the ground mesh's far vertices (now per pixel); the arch over the figure was a curtain slice's sheet on the sphere about the eye (curtains now gone by about 9 deg up); the hold's wall top and the flash's lit low snow are torn and lower, no straight bar.
   Gates: look 12, Dust Sea 16, first person 6 byte-identical; third-person calm on WebGPU identical to 447dcf0; consoles empty; every inside and hold phase no slower than 447dcf0 (`W/work/micro1/`).
+
+## Calm ground polish (calm1, 22 Nov 2026, code 3e6c9ed)
+
+Frames, sheets, logs and scripts: `.claude/stormwall/work/calm1/` (`sheets/white-line.jpg`, `pale-band.jpg`, `lead-bank.jpg`,
+`diffs.jpg`; `scripts/frames.mjs`, `probe.mjs`, `camlead.mjs`, `qperf.mjs`, `sheets.sh`, `diffs.sh`). "Before" is 096ecf6, served as
+`base` from the detached worktree `W/calmbase`.
+
+- **What they were** (`calm1/scripts/probe.mjs`: the ground under given pixels, unprojected through a grid of ground points, then
+  `height.js` there). The white wavy line in far (40 m on bearing 90 from the stand) and the pale road in after (25 m on bearing
+  -120) are both **rafted edges** (kind 4): a plate ridden over its neighbour, its broken edge a step of 0.06 to 0.3 m. Far off the
+  face's mesh and the formula's step part, so the face's snow band (read from the mesh's height) covered the whole face: pure
+  white along tens of metres (far). In after a low step's riser, widened by the shading's step width to a gentle slope, faced the
+  low sun the whole length of the edge, and the drift beside it ended at a level line of the distance to the edge: a ruled band.
+  The saw teeth across the lead from the stand were a **melt pool beside the lead**: the pool began at a hard line 2.5 m from the
+  lead's edge, its water standing over the lead's snapped bank, and the grid drew the jump in water level as teeth.
+- **Rafted edges** (walk only, both views: `height.js RAFT_WALK`, set by `world.js`, off for the look test and for the
+  placements; the same in the ground's shader under `WALK`; `params.js ICE.raftWalk`): the brink wanders 0.3 m over about 2 m and
+  is frayed 0.1 m; the rise dies down to a third of itself in stretches and varies by a third along the edge (fading out over
+  0.4 to 1.6 m onto the plate that rides over); in other stretches a drift ramp up to 1.1 m wide lies against the face, and the
+  face slopes over up to 0.3 m more everywhere. The noises are 1D (two hashes, `noise1`), taken once a pixel by `groundAt`
+  (with their slopes, so the differences about a pixel move them along the edge) and only where they can change the height. The
+  face's snow cap is broken along it and never more than 0.82 of the snow's white; the face's ice takes 0.55 to 0.85 of its light
+  (a lit brink over a shaded face); the drift along the edge is frayed by the bare patches' own noise.
+- **The lead's bank** (third person only, with the sea bank: `SEA_BANK`, `BANK`; `params.js ICE.leadBank`): an open lead's floe
+  goes down to its rim of new ice over a bank 0.9 m wide (as much wider far off as the sea bank), from the rim's middle outward,
+  its brink wandering 0.3 m; no vertex is snapped to a lead's line. Its lower part is wet dark ice (`thin` as a refrozen lead's,
+  below a brink that wanders with the bank). A melt pool by a lead begins past the bank and its level sinks 0.15 m toward its
+  inner end, so its shore follows the ice. First person keeps the lead's step (its stills change only at rafted edges).
+- **Changed stills, re-baselined** (`work/baseline-calm1/`: `fp6/`, `tp18/`, and `tp18-before-096ecf6/`; the old first person
+  six stay in `work/baseline-fp6-seam/`, the gate stills in `work/baseline-669ec0e/run1`). First person 6: 7.5 to 10.6 thousand
+  pixels each, rows 520 to 877 (the rafted edges on the floes ahead). Third person 18 against 096ecf6: stand 78 to 89 thousand,
+  ledge 129 to 152 thousand, edge 38 to 41 thousand, all on leads and rafted edges (`diffs.jpg`); on the CPU over 200 x 200 m
+  about the stand every changed height lies where the nearest edge is rafted (the raft change) or a lead (the bank), and on the
+  hummock only where a rafted edge runs under its foot.
+
+### Gates (calm1, code 3e6c9ed)
+
+- Look test 12/12 and Dust Sea 16/16 byte-identical to `baseline-669ec0e/run1`. WebGPU third person 18 and first person 6
+  byte-identical run to run (WebGL2: stand after and ledge after differ in the ridge band, rows 522 to 630, as before).
+- Hem (`hem.mjs`): the same as 096ecf6 to 0.1 cm (60 m walk 1.7 over / 9.7 in; to the sea 0.8 / 8.9; along the bank -0.1 / 7.7).
+- Camera at the edge (`camera.mjs`, both backends, near and after): no frame over water; largest move 0.51 m; lowest 3.34 m
+  (096ecf6 3.29). At the lead ahead of the stand (`calm1/scripts/camlead.mjs`): walking to the bank, orbiting 450 degrees each way
+  there and walking back in: none over water. Along the lead's shore 4 of 1080 frames over water (096ecf6 8); starting at the bank
+  with the camera put behind over the lead and walking away, 24 of 240 (096ecf6 57; that start puts the camera over the water).
+- Keys 1 to 3 and V, both backends, with and without reduced motion; `still.mjs` fails without reduced motion and passes with it
+  on both (WebGL2: 4489 pixels outside the figure, the ridge band's worker landing); `?transit=fast` with a hold, WebGPU and
+  WebGL2 third person and WebGL2 first person: every phase, consoles empty.
+- **Not met: frame time.** 2880 x 1800, lowest of three, 096ecf6 in brackets (`logs/perf-gpu.log`, `perf-gl.log`). WebGPU:
+  stand h0..h315 6.99 (7.02), 6.56 (6.57), 6.12 (6.04), 5.67 (5.52), 5.74 (5.59), 5.72 (5.59), 6.12 (5.98), 6.55 (6.52); ledge
+  6.33 (6.33); edge 6.31 (6.16), 5.75 (5.66), 5.89 (5.79); far 6.53 (6.62); after 7.19 (7.29); the walk 6.34 (6.16). WebGL2:
+  within 0.1 except stand h180 6.7 (6.5), edge o0 7.4 (7.2), edge o180 6.8 (6.6); the walk 9.18 (10.41). The cost is spread:
+  switching off each part (`?prof=c1n,c1h,c1l,c1s`) takes 0.05 to 0.08 ms; gating the work to where it can change anything did
+  not move it.
+
+### Wrong or not done (calm1)
+
+- The frame time above.
+- The lead's teeth where its water meets the region of another edge (a Voronoi junction: the lead's water ends at the
+  bisector to a ridge's edge in a cut), seen from the bank ahead of the stand at orbit +200: not touched; the same before.
+- A dashed pale line along some floes' joints (first person, near the rafted edge) is another feature; not touched.
+- Not checked: the hem at the lead's bank; the GPU's heights against the CPU's on the new shapes (no probe in the walk build).
