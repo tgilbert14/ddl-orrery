@@ -775,3 +775,25 @@ trace1 (fb7581d) served as `t1` from a worktree of its own.
 - Not checked: a phone; running; a slide on the hummock.
 - (Not mine, seen in the clips: a melt pool at the bottom of the follow view early in the clip path reads at half size like
   a small dark hooded shape.)
+
+## The trace, third pass (trace3, 22 Nov 2026)
+
+`.claude/stormwall/work/trace3/` (`sheets/trace-follow.jpg`, `trace-first.jpg`, `clip-trace-after.mp4`; "before" is
+trace2, ea6c69f, served as `t2`). trace2's trough read as a pale, even, ruled band (far) and a sled track (first person).
+
+- **What made it pale**: the floor's albedo evened toward the drift's mean and greyed, and its sastrugi and grain pressed
+  flat: with their shaded sides gone the floor averaged lighter than the snow around it. Now the trail has no tone of its
+  own (`tone`, `ao` 0, the evening removed, the flattening a quarter); it is seen by its walls only.
+- **It takes only where the snow is soft**: the trough's depth, shoulders, trodden mark and steps are scaled by
+  ground-fixed patches of soft snow or crust (noise at 11 m and 3.7 m, 0.2 to 1), and its relief by the snow's thickness
+  (`snowA`: more in drift, little on thin cover), so it comes and goes.
+- **Not ruled**: its centre line wanders up to 8 cm about the walker's path over a few metres (ground-fixed), and each
+  edge's width wanders on its own. **Narrower**: half width 0.2 m, softer shoulders. Relief up (far, near 3.0; after 1.3,
+  where the lit wall had read as a line in the low sun).
+- Gates (affd708; the last commit changes only after's relief constant, checked byte-identical on four calm stills):
+  look 12/12, Dust Sea 16/16, first person 6/6 byte-identical, consoles empty; third person calm 16/18 identical to edge2
+  (the two others WebGL2's ridge band). Standing after the 60 m walk: WebGPU +0.14 to +0.16 ms, WebGL2 +0.1 to +0.2; the
+  walk WebGPU 6.05 (5.90), WebGL2 9.73 / worst 15.9 (9.59 / 14.6); `still.mjs` with a trail passes under reduced motion.
+- Still wrong: where the walk starts in a crust patch the first metres behind the walker show nothing (first person
+  looking back from 25 m on bearing 90); in after the sun-facing wall is a continuous pale line on curves, at about the
+  sastrugi highlights' strength; in near it is nearly invisible at the follow distance.
