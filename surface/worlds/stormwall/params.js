@@ -435,22 +435,24 @@ export function riverOf(u) {
 //            floor this much darker at full depth: it takes less of the sky), flat (its
 //            sastrugi this much flatter where trodden), shade (how dark a dent's floor and near wall are toward the
 //            key, 0: none built), scuff (bare ice: a faint dull, paler matte where scuffed), tick (bare ice: the
-//            staff's pale tick). How fast it goes is trace.js TRACE.tau (per time)
+//            staff's pale tick), (light2) eye (the share of relief kept seen from eye height: the trough's long walls,
+//            seen along their length at a grazing angle, read as a pale and a dark ruled band; the follow camera,
+//            3 m up and more, keeps it all). How fast it goes is trace.js TRACE.tau (per time)
 export const FIGURE = {
   far: { shadow: { az: 125, elev: 34, from: 'key', k: 0, amb: 0, reach: 6, pen: 0.06 }, sky: { k: 0.6, r: 1.15, skewAz: 115, skew: 0.15 },
     wind: { strength: 0.6, gust: 0.8 }, lamp: { pool: 0.3, body: 0.8, glow: 0.1 }, glint: 1,
     pool: { fall: 1.2, shade: 0.8, reach: 9 }, glintIce: { k: 6, across: 0.035, along: 0.16 },
     cloth: { amb: 1.0, sheen: 0.6, key: 0.6, rim: 0.4, lamp: 0.25, lampRim: 0.12, rime: 0.8, eyes: 0.5, haze: 0.007 },
-    trace: { relief: 3.0, tone: 0, ao: 0, flat: 0.25, shade: 0, scuff: 0.35, tick: 0.12 } },
+    trace: { relief: 3.0, tone: 0, ao: 0, flat: 0.25, shade: 0, scuff: 0.35, tick: 0.12, eye: 0.2 } },
   near: { shadow: { az: -4, elev: 22, from: 'wall', k: 0, amb: 0, reach: 6, pen: 0.06 }, sky: { k: 0.4, r: 1.0, skewAz: -4, skew: 0.15 },
     wind: { strength: 1.05, gust: 1.0 }, lamp: { pool: 1.1, body: 1.0, glow: 0.35 }, glint: 1,
     pool: { fall: 1.5, shade: 0.85, reach: 12 }, glintIce: { k: 30, across: 0.035, along: 0.16 },
     cloth: { amb: 1.0, sheen: 0.4, key: 1.0, rim: 1.0, lamp: 0.3, lampRim: 0.35, rime: 1.0, eyes: 0.5, haze: 0.002 },
-    trace: { relief: 3.0, tone: 0, ao: 0, flat: 0.25, shade: 0, scuff: 0.35, tick: 0.12 } },
+    trace: { relief: 3.0, tone: 0, ao: 0, flat: 0.25, shade: 0, scuff: 0.35, tick: 0.12, eye: 0.2 } },
   after: { shadow: { az: 34, elev: 9, from: 'key', k: 0.9, amb: 0.4, reach: 13, pen: 0.045 }, sky: { k: 0.35, r: 0.95, skewAz: 34, skew: 0.2 },
     wind: { strength: 0.3, gust: 0.5 }, lamp: { pool: 0.4, body: 0.9, glow: 0.18 }, glint: 1,
     pool: { fall: 1.2, shade: 0.85, reach: 9 }, glintIce: { k: 15, across: 0.035, along: 0.16 },
     cloth: { amb: 1.0, sheen: 0.35, key: 0.06, rim: 5.0, lamp: 0.25, lampRim: 0.2, rime: 0.6, eyes: 0.5, haze: 0.003 },
-    trace: { relief: 1.3, tone: 0, ao: 0, flat: 0.25, shade: 0.4, scuff: 0.35, tick: 0.12 } },
+    trace: { relief: 1.3, tone: 0, ao: 0, flat: 0.25, shade: 0.4, scuff: 0.35, tick: 0.12, eye: 0.35 } },
 };
 export const figDir = (azDeg, elevDeg) => [Math.cos(elevDeg * DEG) * Math.cos(azDeg * DEG), Math.sin(elevDeg * DEG), Math.cos(elevDeg * DEG) * Math.sin(azDeg * DEG)];

@@ -1849,7 +1849,10 @@ export function createTslMaterials(values, tex, opts = {}) {
     const grad = grad0.add(gD).add(gR.mul(bareW.mul(0.65).add(0.35))).toVar();
     // (trace1) the trail's own slope, in the snow
     // (trace3: and more where the snow lies thick (drift, lee tails) than on thin cover near bare ice)
-    if (TRc) If(trH.live, () => { grad.addAssign(trH.grad.mul(trS.mul(trR).mul(TRc.relief).mul(U.uFigK2.y).mul(smoothstep(0.3, 0.75, snowA)))); });
+    // (light2: from eye height a share of it, TRc.eye: the walls seen along their length at a grazing angle read as a
+    // pale and a dark ruled band; from the follow camera, 3 m up and more, all of it)
+    const trEye = TRc && TRc.eye !== undefined && TRc.eye < 1 ? mix(float(TRc.eye), float(1.0), smoothstep(1.9, 2.8, cameraPosition.y.sub(P.y))) : float(1.0);
+    if (TRc) If(trH.live, () => { grad.addAssign(trH.grad.mul(trS.mul(trR).mul(TRc.relief).mul(U.uFigK2.y).mul(smoothstep(0.3, 0.75, snowA)).mul(trEye))); });
     // (round nine: the lip's low face is mostly drifted over: a fifth of its tilt, so it takes the sky as snow does)
     const n = normalize(vec3(grad.x.negate(), 1.0, grad.y.negate()).mul(vec3(float(1.0).sub(foreK.mul(0.8)), 1.0, float(1.0).sub(foreK.mul(0.8))))).toVar();
     const ndv = max(dot(n, V), 0.04).toVar();
