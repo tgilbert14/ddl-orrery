@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stormwall sound test</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; --bg: #0b0d14; --fg: #d8dcea; --dim: #8a90a8; --line: #2a2f44; --acc: #b29eff; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 20px 16px 40px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  p { color: var(--dim); margin: 0 0 16px; }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0 0 14px; padding: 10px 14px 12px; }
+  legend { color: var(--acc); padding: 0 6px; }
+  label { display: grid; grid-template-columns: 9.5em 1fr 3.5em; gap: 10px; align-items: center; margin: 6px 0; }
+  output { color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; }
+  button { background: #1a1e2e; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; margin: 3px 6px 3px 0; font: inherit; cursor: pointer; }
+  button[aria-pressed="true"] { border-color: var(--acc); color: var(--acc); }
+  code { color: var(--acc); }
+  #status { color: var(--dim); font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Stormwall sound test</h1>
+  <p>Every voice of <code>surface/worlds/stormwall/sound.js</code>, driven by hand with the values the world and its events
+    give it (the names are the ones <code>update()</code> reads). No picture. Start sound first.</p>
+  <button id="start" type="button">Start sound</button> <button id="mute" type="button" aria-pressed="false">Mute</button>
+  <span id="status">not started</span>
+
+  <fieldset><legend>The time (timeName)</legend>
+    <button data-time="far" type="button">far</button><button data-time="near" type="button" aria-pressed="true">near</button><button data-time="after" type="button">after</button>
+    <label>listenerYaw (deg)<input id="yaw" type="range" min="-180" max="180" value="0"><output></output></label>
+  </fieldset>
+
+  <fieldset><legend>The events (transit.js sound())</legend>
+    <label>squall<input id="squall" type="range" min="0" max="1" step="0.01" value="0"><output></output></label>
+    <label>squallWind<input id="squallWind" type="range" min="0" max="1" step="0.01" value="0"><output></output></label>
+    <label>under<input id="under" type="range" min="0" max="1" step="0.01" value="0"><output></output></label>
+    <label>dome<input id="dome" type="range" min="0" max="1" step="0.01" value="0"><output></output></label>
+    <button id="flash" type="button">flash (a 1.2 s envelope; the boom comes later)</button>
+    <button id="pass" type="button">the light passes under (25 s)</button>
+  </fieldset>
+
+  <fieldset><legend>The ice (test(kind, dist, bearing))</legend>
+    <label>distance (m)<input id="dist" type="range" min="100" max="4000" step="50" value="700"><output></output></label>
+    <button data-ice="groan" type="button">groan</button><button data-ice="ping" type="button">ping</button><button data-ice="crack" type="button">crack</button>
+  </fieldset>
+
+  <fieldset><legend>The walker (step, strike)</legend>
+    <button data-walk="snow" type="button">walk on snow</button><button data-walk="ice" type="button">walk on bare ice</button><button data-walk="" type="button" aria-pressed="true">stand</button>
+    <button id="strike" type="button">strike (staff)</button>
+    <label>near water (m)<input id="water" type="range" min="0" max="30" step="0.5" value="30"><output></output></label>
+  </fieldset>
+</main>
+<script type="module">
+import { createSound } from '../worlds/stormwall/sound.js';
+import { ground, openness, vnoise } from '../worlds/stormwall/height.js';
+import { STARTS } from '../worlds/stormwall/world.js';
+
+const $ = (id) => document.getElementById(id);
+const v = (id) => +$(id).value;
+for (const i of document.querySelectorAll('input[type=range]')) { const o = i.parentElement.querySelector('output'); const f = () => { o.textContent = i.value; }; i.addEventListener('input', f); f(); }
+
+// the ground the steps hear: two fixed points (snow at the stand, thin ice found nearby), and water at a distance set
+// by the slider (a fake `water` query: a ring about the walker hits it at that radius, to the north)
+let walk = '', waterDist = 30;
+const SNOW = [STARTS.stand.x, STARTS.stand.z];
+let ICE = null;
+for (let r = 2; r < 400 && !ICE; r += 2) for (let k = 0; k < 24 && !ICE; k++) { const a = k / 24 * Math.PI * 2, x = r * Math.cos(a), z = r * Math.sin(a); if (ground(x, z)[3] >= 0.6) ICE = [x, z]; }
+const pos = () => (walk === 'ice' && ICE ? ICE : SNOW);
+const world = {
+  ground, openness, vnoise,
+  water: (x, z) => { const p = pos(); return Math.hypot(x - p[0], z - p[1]) >= waterDist - 0.01 && z - p[1] > 0 && waterDist < 29; },
+};
+let snd = null, time = 'near', muted = false, flashT = -1, passT = -1, last = performance.now(), stepT = 0;
+$('start').onclick = async () => {
+  if (snd) return;
+  snd = createSound({ world });
+  const ok = await snd.start();
+  $('status').textContent = ok ? 'running' : 'refused';
+  requestAnimationFrame(frame);
+};
+$('mute').onclick = () => { muted = !muted; $('mute').setAttribute('aria-pressed', String(muted)); snd?.setMuted(muted); };
+for (const b of document.querySelectorAll('[data-time]')) b.onclick = () => { time = b.dataset.time; for (const c of document.querySelectorAll('[data-time]')) c.setAttribute('aria-pressed', String(c === b)); };
+for (const b of document.querySelectorAll('[data-walk]')) b.onclick = () => { walk = b.dataset.walk; for (const c of document.querySelectorAll('[data-walk]')) c.setAttribute('aria-pressed', String(c === b)); };
+for (const b of document.querySelectorAll('[data-ice]')) b.onclick = () => snd?.test(b.dataset.ice, v('dist'), ((v('yaw') + 40) * Math.PI) / 180);
+$('flash').onclick = () => { flashT = 0; };
+$('pass').onclick = () => { passT = 0; };
+$('strike').onclick = () => snd?.strike();
+$('water').addEventListener('input', () => { waterDist = v('water'); });
+
+const sstep = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  let flash = 0;
+  if (flashT >= 0) { flashT += dt; flash = flashT < 0.25 ? flashT / 0.25 : Math.exp(-(flashT - 0.25) / 0.5); if (flashT > 4) flashT = -1; }
+  let under = v('under');
+  if (passT >= 0) { passT += dt; under = Math.max(under, sstep(0, 8, passT) * (1 - sstep(11, 25, passT))); if (passT > 25) passT = -1; }
+  const p = pos(), yaw = (v('yaw') * Math.PI) / 180;
+  snd.update({ dt, timeName: time, x: p[0], z: p[1], listenerYaw: yaw, windDirRel: Math.atan2(Math.sin(2.44 - yaw), Math.cos(2.44 - yaw)), exposure: 0.5,
+    walkerSpeed: walk ? 1.3 : 0, sliding: 0, view: 'third', squall: v('squall'), squallWind: v('squallWind'), under, dome: v('dome'), flash, flashYaw: -0.17 });
+  if (walk) { stepT -= dt; if (stepT <= 0) { snd.step(0.4, { x: p[0], z: p[1] }); stepT = 0.55; } }
+  const s = snd.stats();
+  $('status').textContent = `${s.state}; nodes ${s.persistent} + ${s.live} live (peak ${s.peakLive}); water ${s.water.near.toFixed(2)}`;
+  requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
