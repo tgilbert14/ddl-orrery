@@ -31,7 +31,7 @@
 // start; nothing streams, nothing shakes; one sheet-light swell inside (3 s up, 4 s down, from 18 s); the light under
 // the ice is a still glow; the dome only clears the air.
 import { cameraPosition } from 'three/tsl';
-import { TU, TSTATE } from './transit-shade.js';
+import { TU, TSTATE, TOWERS } from './transit-shade.js';
 import { LOOKS, DEG } from './params.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
@@ -308,6 +308,12 @@ function createTransit({ reduced, rnd, mode }) {
       TU.cLow.value.set(...T.cLow.map((c) => c * (0.25 + 0.8 * f0 + 0.3 * S.runs)));
       const fe = S.flash;
       TU.flash.value.set(fe.e, fe.dir[0], fe.dir[1], fe.sh);
+      // the towers as the camera sees them (the shader's shades in the sheet light): only those the face has taken
+      TOWERS.forEach(([tx, tz, th, tr], i) => {
+        const dx = tx - cam[0], dz = tz - cam[2], D = Math.max(Math.hypot(dx, dz), 30);
+        const taken = (tx - at.x) * nL[0] + (tz - at.z) * nL[1] > S.F || S.F < 0;
+        TU.tw[i].value.set(Math.atan2(dz, dx), Math.atan2(th * 6 - (cam[1] - at.ground), D), Math.atan2(tr * 5.5, D), taken && fe.e > 0.001 ? 1 : 0);
+      });
       TU.flashCol.value.set(...T.flashCol);
       const kd = [Math.cos(T.trailDeg * DEG) * Math.cos(3 * DEG), Math.sin(3 * DEG), Math.sin(T.trailDeg * DEG) * Math.cos(3 * DEG)];
       TU.warm.value.set(S.warm, kd[0], kd[1], kd[2]); TU.warmCol.value.set(...T.warmCol);
@@ -320,6 +326,10 @@ function createTransit({ reduced, rnd, mode }) {
       // deep inside, nothing of the sky gets through
       const deep = S.F < -S.El - 60 && S.Tr > S.Et + 80 && S.presence > 0.999 && S.sigma > 0.04;
       TU.skyGone.value = deep ? 1 : 0;
+      // (scripts, timing: parts switched off; TSTATE.dbg)
+      const D = TSTATE.dbg;
+      TU.dbgK.value.set(D?.has('face') ? 1 : 0, D?.has('lamp') ? 1 : 0, D?.has('rag') ? 1 : 0, 0);
+      if (D) { if (D.has('curt')) TU.curt.value.y = 0; if (D.has('flash')) TU.flash.value.x = 0; if (D.has('glow')) TU.glow.value = 0; if (D.has('dome')) TU.dome.value.w = 0; if (D.has('haze')) TU.med2.value.y = 0; if (D.has('bend')) TU.bend.value.x = 0; }
     },
     wind() {
       if (!S) return null;
@@ -387,6 +397,7 @@ function createTransit({ reduced, rnd, mode }) {
       pose(o = {}) { for (const k of ['flash', 'flashDeg', 'gust', 'clock', 'flood']) { if (k in o) { if (o[k] === null) delete ov[k]; else ov[k] = o[k]; } } return { ...ov }; },
       info: () => ({ mode, reduced, active: TSTATE.active }),
       TU,   // (scripts: the uniforms, for checks)
+      dbg: (list) => { TSTATE.dbg = list && list.length ? new Set(list) : null; },
     },
   };
   return ev;

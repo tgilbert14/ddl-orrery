@@ -168,6 +168,7 @@ export async function makeGraphics(opts = {}) {
     scene.add(ridge);
     const towers = { mesh: null, cell: null, count: 0 };
     let originOverride = null, ridgeHold = false;   // (scripts: the pop checks)
+    let ridgeOn = false, deepCut = 0;   // (events1) deep in the squall: how many outer bands are not drawn
     let origin = null, stripO = [0, 0], stripR = [0, 0], ridgeJob = null, ridgeInfo = null, ridgeId = 0;
     const setAll = (name, v) => { for (const L of Object.values(looks)) { L.mats.set(name, v); if (L.matsT) L.matsT.set(name, v); } };
     // (events1) which set is drawn: the transit's while the squall or the light under the ice is
@@ -188,6 +189,7 @@ export async function makeGraphics(opts = {}) {
       const old = ridge.geometry;
       ridge.geometry = g; old.dispose();
       ridge.visible = m.tiles > 0 && !SW.has('noridge');
+      ridgeOn = ridge.visible;
       ridge.position.set(m.origin[0], 0, m.origin[1]);
       stripO = m.origin; stripR = m.tiles ? [WALKGRID.ridgeR[0] - 0.01, m.range[1]] : [0, 0];
       setAll('uStripO', stripO); setAll('uStripR', stripR);
@@ -412,6 +414,7 @@ export async function makeGraphics(opts = {}) {
         const a = Math.min(count, nSec - start), b = count - a;
         B.geoms[0].setDrawRange(start * B.perSec, a * B.perSec); B.meshes[0].visible = a > 0;
         B.geoms[1].setDrawRange(0, b * B.perSec); B.meshes[1].visible = b > 0;
+        B.vis = [a > 0, b > 0];
       });
     }
 
@@ -428,13 +431,25 @@ export async function makeGraphics(opts = {}) {
       if (TRANSIT) {
         const wantT = TU.on.value > 0.5 || TU.glow.value > 0.5;
         if (wantT !== tMode) { if (!wantT || looks[active].compiledT) { tMode = wantT; show(active); } else ensureT(looks[active]); }
-        veil.position.copy(sky.position); veil.visible = tMode && TU.on.value > 0.5;
+        veil.position.copy(sky.position); veil.visible = tMode && TU.on.value > 0.5 && !TSTATE.dbg?.has('veil');
         sky.visible = !SW.has('nosky') && !(tMode && TU.skyGone.value > 0.5 && !SW.has('keepsky'));
       }
       const L = looks[active];
       if (L.matsT) L.matsT.set('uPxA', (2 * Math.tan((cam.fov * DEG) / 2)) / Math.max(1, renderer.domElement.height));
       L.mats.set('uPxA', (2 * Math.tan((cam.fov * DEG) / 2)) / Math.max(1, renderer.domElement.height));
       cull();
+      // (events1) deep in the squall nothing far off gets through: the outer bands of the ground (from 300 m; from 30 m
+      // once the snow 30 m off is all but opaque), the ridge mesh, the placed things and the streamed towers are not drawn;
+      // the veil takes their pixels as it takes the sky's
+      deepCut = 0;
+      if (tMode && TU.skyGone.value > 0.5 && !SW.has('keepsky')) {
+        const sg = TU.med.value.x * TU.med.value.w, dc = TU.med.value.y;
+        deepCut = sg * (30 - dc / 2) > 4.5 ? 2 : 1;
+      }
+      ring.bands.forEach((B, bi) => { if (B.vis) { const off = bi >= ring.bands.length - deepCut; B.meshes[0].visible = B.vis[0] && !off; B.meshes[1].visible = B.vis[1] && !off; } });
+      ridge.visible = ridgeOn && deepCut < 2;
+      if (L.extrasT) L.extrasT.visible = tMode && deepCut === 0;
+      if (towers.mesh) towers.mesh.visible = deepCut === 0;
       if (!ridgeHold && !ridgeJob && (!ridgeInfo || Math.hypot(ex - stripO[0], ez - stripO[1]) > WALKGRID.RIDGE_RELAY)) askRidge([Math.round(ex / st) * st, Math.round(ez / st) * st]);
       streamTowers(ex, ez);
       if (fade.t > 0) { fade.t = Math.max(0, fade.t - dt); fade.el.style.opacity = String(fade.t / fade.cur); if (fade.t === 0) fade.el.style.display = 'none'; }

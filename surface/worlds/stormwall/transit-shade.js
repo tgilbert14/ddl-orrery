@@ -50,6 +50,10 @@ export const TU = {
   answer2: uniform(V2()),    // its core glow, ring width (m)
   expo: uniform(1.0),        // the time's exposure (the figure's materials do not carry it)
   skyGone: uniform(0),
+  dbgK: uniform(V4()),
+  // the placed towers as the camera sees them this frame (transit.js): bearing (rad), elevation of their shade's top (rad),
+  // its half width at the foot (rad), on (1 when the face has taken it)
+  tw: [0, 1, 2, 3, 4].map(() => uniform(V4())),       // (timing scripts only: x the face's texture, y the lantern's glow, z the top's rag off)
   dim: uniform(0),           // the light going as the face comes: near surfaces (ice, towers, figure) this much darker       // 1 when no ray reaches the sky (the sky's own function is skipped)
 };
 // (calm values: nothing drawn)
@@ -62,7 +66,7 @@ export const TSTATE = { active: null, fadeNext: null };
 
 // the placed towers (placements.js SHARED_TOWERS: [bearing, distance, height, ...] from the standing point): x, z,
 // height, base radius (the spire's is about 0.18 of its height)
-const TOWERS = SHARED_TOWERS.map(([az, r, h]) => [POSES.stand.x + Math.cos(az * DEG) * r, POSES.stand.z + Math.sin(az * DEG) * r, h, 0.18 * h]);
+export const TOWERS = SHARED_TOWERS.map(([az, r, h]) => [POSES.stand.x + Math.cos(az * DEG) * r, POSES.stand.z + Math.sin(az * DEG) * r, h, 0.18 * h]);
 // the wind (the world's: sastrugi, blowing snow), and across it
 const WD = [Math.cos(ICE.windDeg * DEG), Math.sin(ICE.windDeg * DEG)];
 // the depths of the curtain slices, as shares of TU.curt.w
@@ -108,8 +112,12 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       // outside the leading face, looking toward it: where the ray enters it (its bend taken there)
       const tE = F.sub(u0).div(max(ru, 1e-4)).toVar();
       const outside = u0.lessThan(F).toVar();
+      // (and whether the ray reaches the face at all: only then is the face's shape and look worked out; a ray looking
+      // away from it met the face's plane millions of metres off, and its noises read there sampled the texture at random,
+      // 3.4 ms a frame on WebGPU)
+      const meets = outside.and(ru.greaterThan(1e-4)).and(tE.lessThan(L.add(400.0))).toVar();
       const sE = dot(rel, nP).add(dot(rd.xz, nP).mul(tE)).toVar();
-      If(outside.and(ru.greaterThan(1e-4)).and(TU.bend.x.greaterThan(0.0)), () => {
+      If(meets.and(TU.bend.x.greaterThan(0.0)), () => {
         const bnd = tnoise(vec2(sE.div(900.0), 3.7)).mul(0.7).add(tnoise(vec2(sE.div(260.0), 8.1)).mul(0.3));
         F.addAssign(bnd.mul(TU.bend.x));
         tE.assign(F.sub(u0).div(max(ru, 1e-4)));
@@ -147,7 +155,7 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       const cm = mix(TU.cEye, TU.cUp, up).add(TU.cLow.mul(smoothstep(0.12, -0.45, rd.y))).toVar();
       // outside, the face: grey-white, paler and denser low, curtains in it leaning with the wind; it is lit by the
       // sheet light from within too
-      If(outside, () => {
+      If(meets.and(TU.dbgK.x.lessThan(0.5)), () => {
         const kOut = smoothstep(0.0, El.mul(0.6), F.sub(u0));
         // (billowed, blotchy at several scales, the snow lifted off the ice dense and paler at its foot; a faint grain of
         // falling snow leaning with the wind, never strokes)
@@ -173,19 +181,17 @@ export function makeTransitShade({ tnoise, lamp = null }) {
         const shade = float(0.0).toVar();
         const azR = atan(rd.z, rd.x).toVar();
         const elR = atan(rd.y, length(rd.xz)).toVar();
-        for (const [tx, tz, th, tr] of TOWERS) {
-          const dx = float(tx).sub(ro.x), dz = float(tz).sub(ro.z);
-          const D = max(length(vec2(dx, dz)), 30.0).toVar();
-          const taken = dot(vec2(tx, tz).sub(org.xz), nL).greaterThan(F).or(u0.greaterThan(F));
-          const dA = atan(dz, dx).sub(azR).toVar();
-          const dPhi = abs(atan(dA.sin(), dA.cos()));
-          const top = atan(float(th * 6.0).sub(y0), D).toVar();
-          const k = clamp(elR.div(top), 0.0, 1.0).toVar();
-          const w = atan(float(tr * 5.5), D).mul(pow(float(1.0).sub(k.mul(0.92)), 1.15)).mul(tnoise(vec2(elR.mul(6.0), tx * 0.01)).mul(0.22).add(tnoise(vec2(elR.mul(19.0), tz * 0.01)).mul(0.08)).add(1.0));
+        // (one ragged edge for all, by elevation; each tower's numbers are the camera's, worked out on the CPU)
+        const ragT = tnoise(vec2(elR.mul(6.0), 3.3)).mul(0.22).add(tnoise(vec2(elR.mul(19.0), 7.1)).mul(0.08)).add(1.0).toVar();
+        for (const tw of TU.tw) If(tw.w.greaterThan(0.5), () => {
+          const dA = azR.sub(tw.x).toVar();
+          const dPhi = abs(dA.sub(float(2 * Math.PI).mul(dA.div(2 * Math.PI).add(0.5).floor())));
+          const k = clamp(elR.div(tw.y), 0.0, 1.0).toVar();
+          const w = tw.z.mul(pow(float(1.0).sub(k.mul(0.92)), 1.15)).mul(ragT);
           // (soft: a darker depth in the lit snow, no edge, standing on the horizon; its top lost in the snow)
-          const s = float(1.0).sub(smoothstep(w.mul(0.25), w.mul(1.5), dPhi)).mul(float(1.0).sub(smoothstep(0.45, 1.0, k))).mul(smoothstep(-0.2, -0.03, elR)).mul(0.55);
-          shade.assign(max(shade, select(taken, s, float(0.0))));
-        }
+          const sh = float(1.0).sub(smoothstep(w.mul(0.25), w.mul(1.5), dPhi)).mul(float(1.0).sub(smoothstep(0.45, 1.0, k))).mul(smoothstep(-0.2, -0.03, elR)).mul(0.55);
+          shade.assign(max(shade, sh));
+        });
         cm.addAssign(TU.flashCol.mul(TU.flash.x).mul(lit).mul(float(1.0).sub(shade.mul(TU.flash.w))));
       });
       // the low warm light leaking in through the trailing edge (forward scattering about its direction)
@@ -200,7 +206,7 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       const col0 = col.toVar();
       const a = float(1.0).sub(exp(tau.negate())).toVar();
       // the face's top: dissolved by alpha (a broken outline, never a mix to the sky's colour)
-      If(outside, () => {
+      If(meets.and(TU.dbgK.z.lessThan(0.5)), () => {
         const rag = tnoise(vec2(sE.div(340.0), 5.0)).mul(0.6).add(tnoise(vec2(sE.div(95.0), 9.0)).mul(0.25));
         a.mulAssign(float(1.0).sub(smoothstep(H.mul(0.5), H.mul(1.02), yE.add(rag.mul(H).mul(0.3)))));
       });
@@ -238,7 +244,7 @@ export function makeTransitShade({ tnoise, lamp = null }) {
       });
       // the lantern's glow in the snow: the single-scattering integral of a point light along the ray (an atan),
       // dimmed by the snow between it and the eye
-      if (lamp && kind !== 'glass' && kind !== 'figure') If(lamp.pos.w.greaterThan(0.0), () => {
+      if (lamp && kind !== 'glass' && kind !== 'figure') If(lamp.pos.w.greaterThan(0.0).and(TU.dbgK.y.lessThan(0.5)), () => {
         const dv = lamp.pos.xyz.sub(ro).toVar();
         const tc = dot(dv, rd).toVar();
         const h2 = max(dot(dv, dv).sub(tc.mul(tc)), 0.0025).toVar();
