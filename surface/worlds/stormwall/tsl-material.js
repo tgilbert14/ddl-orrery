@@ -25,7 +25,7 @@ import {
   floor, mix, smoothstep, clamp, max, min, pow, exp, sqrt, acos, normalize, dot, reflect,
   length, abs, step, fwidth, positionLocal, positionWorld, cameraPosition, uv, screenCoordinate,
   texture, instancedBufferAttribute, normalWorld, attribute, cross, log, and, or,
-  log2, luminance, sign, atan, dFdx, dFdy, screenUV, sin,
+  log2, luminance, sign, atan, dFdx, dFdy, screenUV,
 } from 'three/tsl';
 import { G, ICE, GRID, DEG, POSES, RIDGE_MESH, FORE, UNIFORM_TYPES, figDir } from './params.js';
 import { ICE_T, SNOW_T, FROST_T, DEC } from './ice-bake.js';
@@ -277,12 +277,9 @@ export function createTslMaterials(values, tex, opts = {}) {
     const q = max(float(k).sub(abs(a.sub(b))), 0.0).div(k);
     return max(a, b).add(q.mul(q).mul(k * 0.25).mul(sstJ(float(0.0), float(k), min(a, b))));
   };
-  // (humm1: returns (its height, how far the highest slab stands over the drift there, m); the second is for the
-  // shading only: where a slab stands through the snow near the top its broken plane shows as bare ice)
-  const wavJ = (t, k) => sin(t.mul(2.1).add(k)).mul(0.62).add(sin(t.mul(5.3).add(k * 1.7)).mul(0.38));
   const hummock = Fn(([p]) => {
     const D = HM.drift;
-    const out = vec2(0.0, -1.0).toVar();
+    const out = float(0.0).toVar();
     const dxz = p.sub(vec2(HM.x, HM.z)).toVar();
     If(dot(dxz, dxz).lessThan(HM.R * HM.R), () => {
       const a = dxz.x.mul(WDX0).add(dxz.y.mul(WDZ0)).toVar(), b = dxz.y.mul(WDX0).sub(dxz.x.mul(WDZ0)).toVar();
@@ -290,37 +287,12 @@ export function createTslMaterials(values, tex, opts = {}) {
       const La = select(ad.greaterThan(0.0), float(D.Ll), float(D.Lw));
       const dd = length(vec2(ad.div(La), b.div(D.Wb))).add(vnoise(p.mul(D.warpF).add(vec2(2.3, -5.1))).mul(D.warpA / D.Wb));
       const h = float(1.0).sub(sstJ(float(0.0), float(1.0), dd)).mul(D.H).toVar();
-      // (humm1) the wind-packed snow: crest, cornice, flutes, sastrugi (height.js, the same maths in the same order)
-      // (each term only where it is not 0 there, so the result is height.js's exactly: along the crest within its reach
-      // across the wind, the cornice past the lip, the knife about the crest line, the flutes on the lee face, the
-      // sastrugi to windward)
-      const C = HM.crest;
-      If(abs(b).lessThan(C.b[1] + C.bWarp), () => {
-        const ac = ad.sub(wavJ(b.div(C.wanderL), 4.4).mul(C.wander)).toVar();
-        const alongC = float(1.0).sub(sstJ(float(C.b[0]), float(C.b[1]), abs(b).add(wavJ(b.div(2.3), -6.1).mul(C.bWarp)))).toVar();
-        const way = sstJ(float(C.way[0]), float(C.way[1]), abs(b)).toVar();
-        If(ac.greaterThan(C.lip).and(abs(b).greaterThan(C.way[0])), () => {
-          const sc = float(1.0).sub(wavJ(b.div(C.scallopL), 2.2).mul(0.5).add(0.5).mul(C.scallop));
-          h.mulAssign(float(1.0).sub(sc.mul(alongC).mul(way).mul(sstJ(float(C.lip), float(C.lip + C.dropW), ac)).mul(C.drop)));
-        });
-        const kn = max(float(1.0).sub(abs(ac.sub(C.lip * 0.5)).div(C.knifeW)), 0.0);
-        h.addAssign(kn.mul(kn).mul(alongC).mul(sstJ(float(0.4), float(1.4), h)).mul(C.knife));
-        If(ac.greaterThan(C.lip + C.dropW * 0.5).and(ac.lessThan(6.5)).and(abs(b).greaterThan(C.way[0])), () => {
-          const leeF = sstJ(float(C.lip + C.dropW * 0.5), float(C.lip + C.dropW + 0.6), ac).mul(float(1.0).sub(sstJ(float(3.0), float(6.5), ac)));
-          h.addAssign(vnoise(vec2(ad.div(C.fluteL[0]).add(3.3), b.div(C.fluteL[1]).sub(1.1))).mul(C.flute).mul(leeF).mul(alongC).mul(way).mul(sstJ(float(0.3), float(1.2), h)));
-        });
-      });
-      If(ad.lessThan(-0.1).and(h.greaterThan(0.15)), () => {
-        const wwd = float(1.0).sub(sstJ(float(-0.8), float(-0.1), ad)).mul(sstJ(float(0.15), float(0.9), h));
-        h.addAssign(vnoise(vec2(a.div(C.sastL[0]).sub(5.5), b.div(C.sastL[1]).add(2.7))).mul(C.sast).mul(wwd));
-      });
       HM.tails.forEach(([bt, af, len, Ht, hw]) => {
         const t = a.sub(af).div(len).toVar(), c = abs(b.sub(bt)).div(hw);
         h.assign(humMax(h, sstJ(float(-0.1), float(0.25), t).mul(float(1.0).sub(sstJ(float(0.3), float(1.0), t))).mul(float(1.0).sub(sstJ(float(0.0), float(1.0), c))).mul(Ht), HM.k));
       });
       const eu = vnoise(p.div(HM.edge[1]).add(vec2(7.7, -3.3))).mul(HM.edge[0]).toVar();
       const ev = vnoise(p.div(HM.edge[1]).add(vec2(-1.9, 8.1))).mul(HM.edge[0]).toVar();
-      const hD = float(h).toVar(), sx = float(-1.0).toVar();
       HM.slabs.forEach(([sa, sb, rot, Lu, Lv, h0, su, sv, fs]) => {
         // (beyond this distance from its middle the slab is at or under 0, where the smooth maximum returns the
         // drift unchanged (its rounding is exactly 0 there): skipped, the result is the same as height.js's)
@@ -334,14 +306,13 @@ export function createTslMaterials(values, tex, opts = {}) {
         const q = float(HM.corner).sub(length(vec2(max(du, 0.0), max(dv, 0.0)))).sub(min(max(du, dv), 0.0)).toVar();
         const sh = u.mul(su).add(v.mul(sv)).add(h0).sub(sqrt(q.mul(q).add(HM.brink * HM.brink)).sub(q).mul(fs * 0.5));
         h.assign(humMax(h, sh, HM.k));
-        sx.assign(max(sx, sh.sub(hD)));
         });
       });
       h.addAssign(vnoise(vec2(p.x.div(HM.lump[1]).add(1.7), p.y.div(HM.lump[1]).sub(9.3))).mul(HM.lump[0]).mul(sstJ(float(0.02), float(0.6), h)));
-      out.assign(vec2(max(h, 0.0), sx));
+      out.assign(max(h, 0.0));
     });
     return out;
-  }).setLayout({ name: 'swHummock', type: 'vec2', inputs: [{ name: 'p', type: 'vec2' }] });
+  }).setLayout({ name: 'swHummock', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] });
   // (the radius about its centre outside which it is 0)
   const HM_R = HM.R;
 
@@ -675,8 +646,8 @@ export function createTslMaterials(values, tex, opts = {}) {
       h.assign(mix(LU, max(top, LU.add(0.05)), on));
       h.assign(select(or(LO.lessThan(0.0), LU.lessThan(0.0)), Ls, h));
     });
-    const lg = float(0.0).toVar(), slabQ = float(0.0).toVar();
-    if (WALK) If(length(p.sub(vec2(HM.x, HM.z))).lessThan(HM_R), () => { const hm = hummock(p).toVar(); lg.assign(hm.x); slabQ.assign(floor(smoothstep(0.04, 0.3, hm.y).mul(8.0).add(0.5))); });
+    const lg = float(0.0).toVar();
+    if (WALK) If(length(p.sub(vec2(HM.x, HM.z))).lessThan(HM_R), () => { lg.assign(hummock(p)); });
     else If(length(p.sub(vec2(LG.x, LG.z))).lessThan(LG.r + LG.edge + LG.warpA * 1.35 + 0.5), () => { lg.assign(ledge(p)); });
     // (walk 2: under the hummock the floes' own relief is buried, height.js iceGround)
     if (WALK) h.assign(h.add(float(0.3).sub(h).mul(sstJ(float(0.0), float(0.15), lg))));
@@ -698,8 +669,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     h.addAssign(lg);
     // (walk 4: the walk carries the hummock's own height out in the water's place, -200 less it: still far under
     // anything, and the shading needs it for the hummock's own slope)
-    // (humm1: and less 10 m per eighth of how far a slab stands through the drift there: decoded by the shading)
-    W.assign(select(lg.greaterThan(0.02), WALK ? float(-200.0).sub(lg).sub(slabQ.mul(10.0)) : float(-1e4), W));
+    W.assign(select(lg.greaterThan(0.02), WALK ? float(-200.0).sub(lg) : float(-1e4), W));
     // (under water, z is how far into the water the point lies from the ice's edge)
     ridge.assign(select(and(h.lessThan(0.0), abs(kind.sub(1.0)).greaterThan(0.5)), u, ridge));
     const thin = select(h.lessThan(ICE.newIce + 0.006), float(1.0), select(h.lessThan(ICE.refrozen + 0.01), float(0.8), select(h.lessThan(ICE.thin + 0.03), float(0.6), float(0.0)))).toVar();
@@ -1667,10 +1637,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     // inside the branches below, so their pixel-quad differences were taken in divergent control flow and
     // drew dashed lines wherever a quad straddled a branch (the zone of an edge's shape, the hummock's foot)
     // (walk 4: the hummock's own height, carried out of the ground in its water slot)
-    const lgV = (WALK && !strip) ? select(onHum, float(-200.0).sub(g.y), float(0.0)).toVar() : null;
-    const slabS = (WALK && !strip) ? floor(lgV.div(10.0)).toVar() : null;
-    const lgH = (WALK && !strip) ? lgV.sub(slabS.mul(10.0)).toVar() : null;
-    if (slabS) slabS.mulAssign(1 / 8);
+    const lgH = (WALK && !strip) ? select(onHum, float(-200.0).sub(g.y), float(0.0)).toVar() : null;
     // (walk 2) far off, where a pixel spans more than 5 cm of ground, the slope from the pixel quad too: the
     // differences there were taken most of a pixel apart anyway. (walk 4: assigned here, before the branches
     // that read it; TSL lays statements in the order they are made)
@@ -1708,7 +1675,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     // outline where one lobe stands over another and no checker on its broken faces
     if (WALK && !strip) IFw = IFw.ElseIf(brQ.lessThan(1.5), () => {
       const eh = max(min(e, dist.mul(0.004)), 0.01).toVar();
-      const hx = hummock(xz.add(vec2(eh, 0.0))).x, hz = hummock(xz.add(vec2(0.0, eh))).x;
+      const hx = hummock(xz.add(vec2(eh, 0.0))), hz = hummock(xz.add(vec2(0.0, eh)));
       const ax = int(A.x).toVar(), ay = int(A.y).toVar();
       const tilt = vec2(hash2(ax.add(int(7)), ay.add(int(19))), hash2(ax.sub(int(3)), ay.sub(int(41)))).mul(2.0).sub(1.0).mul(ICE.tilt);
       grad0.assign(vec2(hx.sub(lgH), hz.sub(lgH)).div(eh).add(tilt.mul(float(1.0).sub(sstJ(float(0.0), float(0.15), lgH)))).add(gMicro));
@@ -1816,10 +1783,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     if (WALK) If(humK.greaterThan(0.0), () => {
       const nF = tnoise(vec2(dot(xz, tan).div(0.9), P.y.div(0.55)).add(vec2(5.0, 1.0))).mul(0.55).add(tnoise(vec2(dot(xz, tan).div(0.35), P.y.div(0.25)).add(vec2(2.0, 7.0))).mul(0.45));
       const cover = float(1.0).sub(smoothstep(1.15, 2.0, slope));
-      // (humm1) near the top, where a slab stands through the drift, its broken edge (the brink and the steeper part of its plane) shows as bare ice: the snow
-      // only in its low places and broken by the face's noise (slabS: how far it stands through, from the ground)
-      const slabB = slabS ? smoothstep(0.4, 0.7, slabS).mul(smoothstep(1.2, 2.1, lgH)).mul(smoothstep(0.12, 0.3, slope)) : float(0.0);
-      snowA.assign(mix(snowA, cover.sub(0.5).mul(1.6).add(0.5).add(nF.mul(0.95)).sub(slabB.mul(1.6)), humK));
+      snowA.assign(mix(snowA, cover.sub(0.5).mul(1.6).add(0.5).add(nF.mul(0.95)), humK));
     });
     const snowW = max(fwidth(snowA).mul(0.75), 0.06).toVar();
     // (walk 4: on the hummock a fixed width: across the silhouette of one of its crests over its own far flank
@@ -1962,8 +1926,6 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (a dark grey read as a window cut into it)
     if (WALK) faceCol.assign(mix(faceCol, mix(vec3(0.40, 0.55, 0.64), vec3(0.64, 0.72, 0.78), clamp(cloud.add(tF.w.sub(0.5)), 0.0, 1.0)), humK));
     albIce.assign(mix(albIce, faceCol, steep.mul(step(thin, 0.5)).mul(0.85)));
-    // (humm1) a slab's broken plane bared near the hummock's top: old ice, darker blue-grey, cloudy where it is fractured
-    if (WALK && !strip) albIce.assign(mix(albIce, mix(vec3(0.24, 0.33, 0.39), vec3(0.46, 0.54, 0.60), clamp(cloud.mul(0.8).add(tF.w.sub(0.5)).add(0.1), 0.0, 1.0)), humK.mul(smoothstep(0.4, 0.7, slabS)).mul(smoothstep(1.2, 2.1, lgH))));
     // new ice at a lead's rim: grey nilas and slush; refrozen leads: dark and glassy
     const slush = smoothstep(-0.2, 0.6, tnoise(xz.div(0.7)).mul(0.6).add(tF.w.sub(0.5))).toVar();
     // (round six) the rim of new ice is thin and pale: grey ice furred with frost flowers, so between the
