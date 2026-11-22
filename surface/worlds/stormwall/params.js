@@ -128,6 +128,13 @@ export const G = {
   // most of each. lump: the drift's own lumps [m, cell m]. Its bound: everything is 0 beyond R m from (x, z).
   hummock: { x: -18, z: 0, R: 13, k: 0.45, edge: [0.45, 1.6], brink: 0.15, corner: 0.2, lump: [0.07, 2.4],
     drift: { H: 2.45, a0: -0.4, Lw: 5.2, Ll: 12, Wb: 6.4, warpF: 1 / 6, warpA: 0.8 },
+    // (humm1) the wind-packed snow on it (m along the wind from the drift's crest, ac; b across): the crest's line wanders
+    // (wander m over wanderL m); along it within b[0]..b[1] m of the middle (frayed by bWarp) a raised edge knife m high,
+    // knifeW m each side; past lip m on the lee the drift drops by a share drop over dropW m (the cornice), less by up to
+    // scallop where its noise (scallopL m along the crest) is low; the lee face under it fluted (flute m, fluteL m down the
+    // slope and across); the windward slope grooved by sastrugi (sast m, sastL m along the wind and across)
+    crest: { wander: 0.35, wanderL: 3.2, b: [3.2, 6.0], bWarp: 0.8, knife: 0.18, knifeW: 0.45, lip: 0.15, drop: 0.25, dropW: 0.45,
+      scallop: 0.6, scallopL: 1.3, flute: 0.14, fluteL: [1.6, 0.6], sast: 0.1, sastL: [3.5, 0.75], way: [0.9, 1.9] },
     tails: [[-2.6, 1.5, 9.5, 0.75, 1.6], [2.3, 1.0, 7.0, 0.55, 1.4]],
     slabs: [
       [-1.0, 0.5, 25, 2.2, 1.5, 2.62, 0.09, -0.08, 1.05],       // the summit: a broad slab tilted a little (the ledge start)
@@ -309,7 +316,12 @@ export const WALK_SKY = {
       // horizon per deg of height, depth: where they end [lowest, highest] (deg; under 0 they reach the ice));
       // scud (strength, scudAt: the deck's base about which it hangs, deg)
       vary: { hot: [146, 26], bright: [0.55, 1.35], win: [190, 70, 105], band: [11, 13], glow: [1.9, 4.0], shaft: [0.92], shaftCol: [0.058, 0.063, 0.076],
-        lean: 0.22, depth: [-3.0, 3.5], scud: 0.7, scudAt: 4.5 } },
+        lean: 0.22, depth: [-3.0, 3.5], scud: 0.7, scudAt: 4.5,
+        // (humm1) the shafts' variety: lean (its share wandering along the horizon), warp (their spacing, rad), width,
+        // strength (the share of them that fades); base: the heavy low cloud base over the quarter looking south from
+        // the stand (see tsl-material.js skyColor)
+        vary2: { lean: 1.4, warp: 0.16, width: 0.45, strength: 0.7 },
+        base: { win: [182, 38, 78], low: [3.2, 7.5], dark: [0.85, 0.55], k: 0.85, gap: 0.55, gapGlow: 1.5 } } },
     clear: [50, 76], hideDeck: true,
     lost: [4, 9.5],
   },
@@ -441,17 +453,17 @@ export function riverOf(u) {
 export const FIGURE = {
   far: { shadow: { az: 125, elev: 34, from: 'key', k: 0, amb: 0, reach: 6, pen: 0.06 }, sky: { k: 0.6, r: 1.15, skewAz: 115, skew: 0.15 },
     wind: { strength: 0.6, gust: 0.8 }, lamp: { pool: 0.3, body: 0.8, glow: 0.1 }, glint: 1,
-    pool: { fall: 1.2, shade: 0.8, reach: 9 }, glintIce: { k: 6, across: 0.035, along: 0.16 },
+    pool: { fall: 1.2, shade: 0.8, reach: 9 }, glintIce: { k: 2, across: 0.09, along: 0.14 },
     cloth: { amb: 1.0, sheen: 0.6, key: 0.6, rim: 0.4, lamp: 0.25, lampRim: 0.12, rime: 0.8, eyes: 0.5, haze: 0.007 },
-    trace: { relief: 3.0, tone: 0, ao: 0, flat: 0.25, shade: 0, scuff: 0.35, tick: 0.12, eye: 0.2 } },
+    trace: { relief: 0.9, tone: 0, ao: 0, flat: 0.25, shade: 0, scuff: 0.35, tick: 0.12, eye: 0.2 } },
   near: { shadow: { az: -4, elev: 22, from: 'wall', k: 0, amb: 0, reach: 6, pen: 0.06 }, sky: { k: 0.4, r: 1.0, skewAz: -4, skew: 0.15 },
     wind: { strength: 1.05, gust: 1.0 }, lamp: { pool: 1.1, body: 1.0, glow: 0.35 }, glint: 1,
-    pool: { fall: 1.5, shade: 0.85, reach: 12 }, glintIce: { k: 30, across: 0.035, along: 0.16 },
+    pool: { fall: 1.5, shade: 0.85, reach: 12 }, glintIce: { k: 30, across: 0.09, along: 0.14 },
     cloth: { amb: 1.0, sheen: 0.4, key: 1.0, rim: 1.0, lamp: 0.3, lampRim: 0.35, rime: 1.0, eyes: 0.5, haze: 0.002 },
     trace: { relief: 3.0, tone: 0, ao: 0, flat: 0.25, shade: 0, scuff: 0.35, tick: 0.12, eye: 0.2 } },
   after: { shadow: { az: 34, elev: 9, from: 'key', k: 0.9, amb: 0.4, reach: 13, pen: 0.045 }, sky: { k: 0.35, r: 0.95, skewAz: 34, skew: 0.2 },
     wind: { strength: 0.3, gust: 0.5 }, lamp: { pool: 0.4, body: 0.9, glow: 0.18 }, glint: 1,
-    pool: { fall: 1.2, shade: 0.85, reach: 9 }, glintIce: { k: 15, across: 0.035, along: 0.16 },
+    pool: { fall: 1.2, shade: 0.85, reach: 9 }, glintIce: { k: 15, across: 0.09, along: 0.14 },
     cloth: { amb: 1.0, sheen: 0.35, key: 0.06, rim: 5.0, lamp: 0.25, lampRim: 0.2, rime: 0.6, eyes: 0.5, haze: 0.003 },
     trace: { relief: 1.3, tone: 0, ao: 0, flat: 0.25, shade: 0.4, scuff: 0.35, tick: 0.12, eye: 0.35 } },
 };

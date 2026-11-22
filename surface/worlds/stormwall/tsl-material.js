@@ -277,9 +277,11 @@ export function createTslMaterials(values, tex, opts = {}) {
     const q = max(float(k).sub(abs(a.sub(b))), 0.0).div(k);
     return max(a, b).add(q.mul(q).mul(k * 0.25).mul(sstJ(float(0.0), float(k), min(a, b))));
   };
+  // (humm1: returns (its height, how far the highest slab stands over the drift there, m); the second is for the
+  // shading only: where a slab stands through the snow near the top its broken plane shows as bare ice)
   const hummock = Fn(([p]) => {
     const D = HM.drift;
-    const out = float(0.0).toVar();
+    const out = vec2(0.0, -1.0).toVar();
     const dxz = p.sub(vec2(HM.x, HM.z)).toVar();
     If(dot(dxz, dxz).lessThan(HM.R * HM.R), () => {
       const a = dxz.x.mul(WDX0).add(dxz.y.mul(WDZ0)).toVar(), b = dxz.y.mul(WDX0).sub(dxz.x.mul(WDZ0)).toVar();
@@ -287,12 +289,26 @@ export function createTslMaterials(values, tex, opts = {}) {
       const La = select(ad.greaterThan(0.0), float(D.Ll), float(D.Lw));
       const dd = length(vec2(ad.div(La), b.div(D.Wb))).add(vnoise(p.mul(D.warpF).add(vec2(2.3, -5.1))).mul(D.warpA / D.Wb));
       const h = float(1.0).sub(sstJ(float(0.0), float(1.0), dd)).mul(D.H).toVar();
+      // (humm1) the wind-packed snow: crest, cornice, flutes, sastrugi (height.js, the same maths in the same order)
+      const C = HM.crest;
+      const ac = ad.sub(vnoise(vec2(b.div(C.wanderL).add(4.4), 1.3)).mul(C.wander)).toVar();
+      const alongC = float(1.0).sub(sstJ(float(C.b[0]), float(C.b[1]), abs(b).add(vnoise(vec2(b.div(2.3).sub(6.1), 3.9)).mul(C.bWarp)))).toVar();
+      const sc = float(1.0).sub(vnoise(vec2(b.div(C.scallopL).add(2.2), 7.7)).mul(0.5).add(0.5).mul(C.scallop));
+      const way = sstJ(float(C.way[0]), float(C.way[1]), abs(b)).toVar();
+      h.mulAssign(float(1.0).sub(sc.mul(alongC).mul(way).mul(sstJ(float(C.lip), float(C.lip + C.dropW), ac)).mul(C.drop)));
+      const kn = max(float(1.0).sub(abs(ac.sub(C.lip * 0.5)).div(C.knifeW)), 0.0);
+      h.addAssign(kn.mul(kn).mul(alongC).mul(sstJ(float(0.4), float(1.4), h)).mul(C.knife));
+      const leeF = sstJ(float(C.lip + C.dropW * 0.5), float(C.lip + C.dropW + 0.6), ac).mul(float(1.0).sub(sstJ(float(3.0), float(6.5), ac)));
+      h.addAssign(vnoise(vec2(ad.div(C.fluteL[0]).add(3.3), b.div(C.fluteL[1]).sub(1.1))).mul(C.flute).mul(leeF).mul(alongC).mul(way).mul(sstJ(float(0.3), float(1.2), h)));
+      const wwd = float(1.0).sub(sstJ(float(-0.8), float(-0.1), ad)).mul(sstJ(float(0.15), float(0.9), h));
+      h.addAssign(vnoise(vec2(a.div(C.sastL[0]).sub(5.5), b.div(C.sastL[1]).add(2.7))).mul(C.sast).mul(wwd));
       HM.tails.forEach(([bt, af, len, Ht, hw]) => {
         const t = a.sub(af).div(len).toVar(), c = abs(b.sub(bt)).div(hw);
         h.assign(humMax(h, sstJ(float(-0.1), float(0.25), t).mul(float(1.0).sub(sstJ(float(0.3), float(1.0), t))).mul(float(1.0).sub(sstJ(float(0.0), float(1.0), c))).mul(Ht), HM.k));
       });
       const eu = vnoise(p.div(HM.edge[1]).add(vec2(7.7, -3.3))).mul(HM.edge[0]).toVar();
       const ev = vnoise(p.div(HM.edge[1]).add(vec2(-1.9, 8.1))).mul(HM.edge[0]).toVar();
+      const hD = float(h).toVar(), sx = float(-1.0).toVar();
       HM.slabs.forEach(([sa, sb, rot, Lu, Lv, h0, su, sv, fs]) => {
         // (beyond this distance from its middle the slab is at or under 0, where the smooth maximum returns the
         // drift unchanged (its rounding is exactly 0 there): skipped, the result is the same as height.js's)
@@ -306,13 +322,14 @@ export function createTslMaterials(values, tex, opts = {}) {
         const q = float(HM.corner).sub(length(vec2(max(du, 0.0), max(dv, 0.0)))).sub(min(max(du, dv), 0.0)).toVar();
         const sh = u.mul(su).add(v.mul(sv)).add(h0).sub(sqrt(q.mul(q).add(HM.brink * HM.brink)).sub(q).mul(fs * 0.5));
         h.assign(humMax(h, sh, HM.k));
+        sx.assign(max(sx, sh.sub(hD)));
         });
       });
       h.addAssign(vnoise(vec2(p.x.div(HM.lump[1]).add(1.7), p.y.div(HM.lump[1]).sub(9.3))).mul(HM.lump[0]).mul(sstJ(float(0.02), float(0.6), h)));
-      out.assign(max(h, 0.0));
+      out.assign(vec2(max(h, 0.0), sx));
     });
     return out;
-  }).setLayout({ name: 'swHummock', type: 'float', inputs: [{ name: 'p', type: 'vec2' }] });
+  }).setLayout({ name: 'swHummock', type: 'vec2', inputs: [{ name: 'p', type: 'vec2' }] });
   // (the radius about its centre outside which it is 0)
   const HM_R = HM.R;
 
@@ -646,8 +663,8 @@ export function createTslMaterials(values, tex, opts = {}) {
       h.assign(mix(LU, max(top, LU.add(0.05)), on));
       h.assign(select(or(LO.lessThan(0.0), LU.lessThan(0.0)), Ls, h));
     });
-    const lg = float(0.0).toVar();
-    if (WALK) If(length(p.sub(vec2(HM.x, HM.z))).lessThan(HM_R), () => { lg.assign(hummock(p)); });
+    const lg = float(0.0).toVar(), slabQ = float(0.0).toVar();
+    if (WALK) If(length(p.sub(vec2(HM.x, HM.z))).lessThan(HM_R), () => { const hm = hummock(p).toVar(); lg.assign(hm.x); slabQ.assign(floor(smoothstep(0.04, 0.3, hm.y).mul(8.0).add(0.5))); });
     else If(length(p.sub(vec2(LG.x, LG.z))).lessThan(LG.r + LG.edge + LG.warpA * 1.35 + 0.5), () => { lg.assign(ledge(p)); });
     // (walk 2: under the hummock the floes' own relief is buried, height.js iceGround)
     if (WALK) h.assign(h.add(float(0.3).sub(h).mul(sstJ(float(0.0), float(0.15), lg))));
@@ -669,7 +686,8 @@ export function createTslMaterials(values, tex, opts = {}) {
     h.addAssign(lg);
     // (walk 4: the walk carries the hummock's own height out in the water's place, -200 less it: still far under
     // anything, and the shading needs it for the hummock's own slope)
-    W.assign(select(lg.greaterThan(0.02), WALK ? float(-200.0).sub(lg) : float(-1e4), W));
+    // (humm1: and less 10 m per eighth of how far a slab stands through the drift there: decoded by the shading)
+    W.assign(select(lg.greaterThan(0.02), WALK ? float(-200.0).sub(lg).sub(slabQ.mul(10.0)) : float(-1e4), W));
     // (under water, z is how far into the water the point lies from the ice's edge)
     ridge.assign(select(and(h.lessThan(0.0), abs(kind.sub(1.0)).greaterThan(0.5)), u, ridge));
     const thin = select(h.lessThan(ICE.newIce + 0.006), float(1.0), select(h.lessThan(ICE.refrozen + 0.01), float(0.8), select(h.lessThan(ICE.thin + 0.03), float(0.6), float(0.0)))).toVar();
@@ -1271,9 +1289,15 @@ export function createTslMaterials(values, tex, opts = {}) {
       const gl = smoothstep(-0.25, 0.75, glow).mul(float(1.0).sub(smoothstep(0.2, V.glow[1], elD))).mul(hB).toVar();
       skyD.assign(mix(skyD, vec3(...WS.brk.tint).add(U.uSkyD3.xyz).mul(V.glow[0]), gl.mul(0.6)));
       // (the shafts: a coordinate along the horizon that leans with height and wanders, so they lean and bend)
-      const s = a.add(elD.mul(V.lean * DEG)).add(tnoise(vec2(elD.mul(0.12), a.mul(3.0).add(4.0))).mul(0.02)).toVar();
+      // (humm1: each its own lean (a slow noise along the horizon scales it, some lean the other way), their spacing
+      // irregular (the coordinate warped by a slower noise, so they bunch and leave wide gaps), their widths and their
+      // strength uneven: at 225 they had stood evenly spaced and much of a width, like a pattern)
+      const leanK = V.vary2 ? tnoise(vec2(a.mul(1.7), 15.3)).mul(V.vary2.lean).add(1.0) : float(1.0);
+      const s0 = a.add(elD.mul(V.lean * DEG).mul(leanK)).add(tnoise(vec2(elD.mul(0.12), a.mul(3.0).add(4.0))).mul(0.02)).toVar();
+      const s = V.vary2 ? s0.add(tnoise(vec2(s0.mul(1.9), 7.3)).mul(V.vary2.warp)).toVar() : s0;
       const sw = tnoise(vec2(s.mul(7.0), 4.4)).mul(0.6).add(tnoise(vec2(s.mul(17.0), 1.7)).mul(0.4));
-      const shf = smoothstep(-0.2, 0.4, sw).toVar();
+      const wid = V.vary2 ? tnoise(vec2(s.mul(3.1), 19.9)).mul(V.vary2.width) : float(0.0);
+      const shf = (V.vary2 ? smoothstep(float(-0.2).sub(wid), float(0.4).sub(wid.mul(0.5)), sw).mul(smoothstep(-0.7, 0.3, tnoise(vec2(s.mul(2.3), 26.1))).mul(V.vary2.strength).add(1.0 - V.vary2.strength)) : smoothstep(-0.2, 0.4, sw)).toVar();
       // (each hangs to its own depth: some reach the ice, some end in the air, soft at the end)
       const bot = tnoise(vec2(s.mul(4.5), 9.1)).mul(0.5).add(0.5).mul(V.depth[1] - V.depth[0]).add(V.depth[0]).toVar();
       const vert = smoothstep(bot.sub(0.6), bot.add(1.6), elD).mul(float(1.0).sub(smoothstep(V.band[0] * 0.64, V.band[0] * 1.05, elD)));
@@ -1287,6 +1311,22 @@ export function createTslMaterials(values, tex, opts = {}) {
       const nS = tnoise(vec2(a.mul(16.0).add(elD.mul(0.03)), elD.mul(0.55))).mul(0.6).add(tnoise(vec2(a.mul(41.0), elD.mul(1.6).add(3.0))).mul(0.35));
       const scud = smoothstep(0.05, 0.75, nS.add(elD.sub(V.scudAt).mul(0.07))).mul(smoothstep(V.scudAt - 3.5, V.scudAt, elD)).mul(float(1.0).sub(smoothstep(V.band[0] * 0.8, V.band[1], elD))).mul(hB).toVar();
       skyD.assign(mix(skyD, vec3(...WS.deck.col).add(U.uSkyD1.xyz).mul(1.1), scud.mul(V.scud)));
+      // (humm1) the cloud base itself, heavy and low over this quarter (V.base: its window [bearing, half width inner,
+      // outer], how low its masses hang [highest, lowest] (deg), strength, the light gaps' strength): dark masses hanging
+      // from the deck to uneven depths, ragged below, their lower parts darkest, and between them paler gaps where the
+      // light low on the horizon comes through
+      if (V.base) {
+        const B = V.base;
+        const wB = smoothstep(Math.cos(B.win[2] * DEG), Math.cos(B.win[1] * DEG), dot(hzB, vec2(Math.cos(B.win[0] * DEG), Math.sin(B.win[0] * DEG))));
+        const mN = tnoise(vec2(a.mul(4.3), 31.7)).mul(0.6).add(tnoise(vec2(a.mul(11.0), 5.9)).mul(0.3)).toVar();
+        const low = mN.mul(0.5).add(0.5).mul(B.low[1] - B.low[0]).add(B.low[0]);
+        const rag = tnoise(vec2(a.mul(38.0), elD.mul(0.9).add(1.1))).mul(0.9).add(tnoise(vec2(a.mul(95.0), elD.mul(2.3))).mul(0.45));
+        const mass = smoothstep(low.sub(0.6), low.add(1.2), elD.add(rag)).mul(smoothstep(-0.35, 0.25, mN)).mul(wB).toVar();
+        const dkC = vec3(...WS.deck.col).add(U.uSkyD1.xyz).mul(mix(float(B.dark[0]), float(B.dark[1]), smoothstep(low.add(2.5), low, elD)));
+        skyD.assign(mix(skyD, dkC, mass.mul(B.k).mul(float(1.0).sub(shaft.mul(0.75)))));
+        const gap = smoothstep(0.05, -0.4, mN).mul(float(1.0).sub(smoothstep(0.5, low.add(1.0), elD))).mul(wB);
+        skyD.assign(mix(skyD, vec3(...WS.brk.tint).add(U.uSkyD3.xyz).mul(B.gapGlow), gap.mul(B.gap)));
+      }
     });
     // (the wall's function only where it can be seen: not where the ray never meets its face, nor past
     // the end of its fade allowing for the most its outline can reach, unless it goes on overhead)
@@ -1613,7 +1653,10 @@ export function createTslMaterials(values, tex, opts = {}) {
     // inside the branches below, so their pixel-quad differences were taken in divergent control flow and
     // drew dashed lines wherever a quad straddled a branch (the zone of an edge's shape, the hummock's foot)
     // (walk 4: the hummock's own height, carried out of the ground in its water slot)
-    const lgH = (WALK && !strip) ? select(onHum, float(-200.0).sub(g.y), float(0.0)).toVar() : null;
+    const lgV = (WALK && !strip) ? select(onHum, float(-200.0).sub(g.y), float(0.0)).toVar() : null;
+    const slabS = (WALK && !strip) ? floor(lgV.div(10.0)).toVar() : null;
+    const lgH = (WALK && !strip) ? lgV.sub(slabS.mul(10.0)).toVar() : null;
+    if (slabS) slabS.mulAssign(1 / 8);
     // (walk 2) far off, where a pixel spans more than 5 cm of ground, the slope from the pixel quad too: the
     // differences there were taken most of a pixel apart anyway. (walk 4: assigned here, before the branches
     // that read it; TSL lays statements in the order they are made)
@@ -1651,7 +1694,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     // outline where one lobe stands over another and no checker on its broken faces
     if (WALK && !strip) IFw = IFw.ElseIf(brQ.lessThan(1.5), () => {
       const eh = max(min(e, dist.mul(0.004)), 0.01).toVar();
-      const hx = hummock(xz.add(vec2(eh, 0.0))), hz = hummock(xz.add(vec2(0.0, eh)));
+      const hx = hummock(xz.add(vec2(eh, 0.0))).x, hz = hummock(xz.add(vec2(0.0, eh))).x;
       const ax = int(A.x).toVar(), ay = int(A.y).toVar();
       const tilt = vec2(hash2(ax.add(int(7)), ay.add(int(19))), hash2(ax.sub(int(3)), ay.sub(int(41)))).mul(2.0).sub(1.0).mul(ICE.tilt);
       grad0.assign(vec2(hx.sub(lgH), hz.sub(lgH)).div(eh).add(tilt.mul(float(1.0).sub(sstJ(float(0.0), float(0.15), lgH)))).add(gMicro));
@@ -1759,7 +1802,10 @@ export function createTslMaterials(values, tex, opts = {}) {
     if (WALK) If(humK.greaterThan(0.0), () => {
       const nF = tnoise(vec2(dot(xz, tan).div(0.9), P.y.div(0.55)).add(vec2(5.0, 1.0))).mul(0.55).add(tnoise(vec2(dot(xz, tan).div(0.35), P.y.div(0.25)).add(vec2(2.0, 7.0))).mul(0.45));
       const cover = float(1.0).sub(smoothstep(1.15, 2.0, slope));
-      snowA.assign(mix(snowA, cover.sub(0.5).mul(1.6).add(0.5).add(nF.mul(0.95)), humK));
+      // (humm1) near the top, where a slab stands through the drift, its broken edge (the brink and the steeper part of its plane) shows as bare ice: the snow
+      // only in its low places and broken by the face's noise (slabS: how far it stands through, from the ground)
+      const slabB = slabS ? smoothstep(0.55, 0.85, slabS).mul(smoothstep(1.2, 2.1, lgH)).mul(smoothstep(0.3, 0.6, slope)) : float(0.0);
+      snowA.assign(mix(snowA, cover.sub(0.5).mul(1.6).add(0.5).add(nF.mul(0.95)).sub(slabB.mul(1.6)), humK));
     });
     const snowW = max(fwidth(snowA).mul(0.75), 0.06).toVar();
     // (walk 4: on the hummock a fixed width: across the silhouette of one of its crests over its own far flank
@@ -1902,6 +1948,8 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (a dark grey read as a window cut into it)
     if (WALK) faceCol.assign(mix(faceCol, mix(vec3(0.40, 0.55, 0.64), vec3(0.64, 0.72, 0.78), clamp(cloud.add(tF.w.sub(0.5)), 0.0, 1.0)), humK));
     albIce.assign(mix(albIce, faceCol, steep.mul(step(thin, 0.5)).mul(0.85)));
+    // (humm1) a slab's broken plane bared near the hummock's top: old ice, darker blue-grey, cloudy where it is fractured
+    if (WALK && !strip) albIce.assign(mix(albIce, mix(vec3(0.24, 0.33, 0.39), vec3(0.46, 0.54, 0.60), clamp(cloud.mul(0.8).add(tF.w.sub(0.5)).add(0.1), 0.0, 1.0)), humK.mul(smoothstep(0.55, 0.85, slabS)).mul(smoothstep(1.2, 2.1, lgH))));
     // new ice at a lead's rim: grey nilas and slush; refrozen leads: dark and glassy
     const slush = smoothstep(-0.2, 0.6, tnoise(xz.div(0.7)).mul(0.6).add(tF.w.sub(0.5))).toVar();
     // (round six) the rim of new ice is thin and pale: grey ice furred with frost flowers, so between the
@@ -2130,7 +2178,12 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (F0 0.02), a point light's 1/d^2; none on snow, a little where the crust is thin. FIG.glintIce per time
     if (FIG && !PROF.has('nofigglint')) {
       const gl = vec3(0.0).toVar();
-      If(FH.fig.w.greaterThan(0.5).and(FH.lamp.w.greaterThan(0.0)).and(length(xz.sub(FH.lamp.xz)).lessThan(14.0)).and(bareW.greaterThan(0.02)), () => {
+      // (humm1) a glitter, not a streak: only within a few metres of the lantern (all of it inside 1.2 m, none past
+      // 4.5: seen from the follow camera behind the walker the lobe toward the eye had run from the feet to the
+      // frame's edge as a beam), broken into small facets (a hash of 9 cm cells, a few lit in a patchy field over
+      // tens of centimetres) and only on ice bare enough to be wet (none on the crust's thin edge)
+      const lampR = length(xz.sub(FH.lamp.xz)).toVar();
+      If(FH.fig.w.greaterThan(0.5).and(FH.lamp.w.greaterThan(0.0)).and(lampR.lessThan(4.5)).and(bareW.greaterThan(0.3)), () => {
         const dv = FH.lamp.xyz.sub(P).toVar();
         const d2 = dot(dv, dv).toVar();
         const l = dv.div(sqrt(d2)).toVar();
@@ -2140,9 +2193,14 @@ export function createTslMaterials(values, tex, opts = {}) {
         const ha = dot(h, a), hb = dot(h, b);
         const lobe = exp(ha.mul(ha).div(-(FIG.glintIce.across ** 2)).sub(hb.mul(hb).div(FIG.glintIce.along ** 2))).toVar();
         const F = pow(float(1.0).sub(max(dot(h, V), 0.0)), 5.0).mul(0.98).add(0.02);
-        gl.assign(FH.lampCol.mul(FH.lamp.w).mul(lobe).mul(F).mul(max(dot(nG, l), 0.0)).mul(FIG.glintIce.k).mul(U.uFigK.w).div(d2.add(0.15)));
+        const gc = floor(xz.div(0.09)).toVar();
+        const facet = smoothstep(0.82, 0.97, hash2(int(gc.x), int(gc.y)));
+        const patch = smoothstep(-0.25, 0.45, vnoise(xz.div(0.55).add(vec2(3.7, -8.1))));
+        const fade = float(1.0).sub(smoothstep(1.2, 4.5, lampR));
+        gl.assign(FH.lampCol.mul(FH.lamp.w).mul(lobe).mul(F).mul(max(dot(nG, l), 0.0)).mul(FIG.glintIce.k).mul(U.uFigK.w).div(d2.add(0.15))
+          .mul(facet.mul(patch).mul(2.6)).mul(fade.mul(fade)));
       });
-      col.addAssign(gl.mul(bareW).mul(occ));
+      col.addAssign(gl.mul(smoothstep(0.3, 0.8, bareW)).mul(occ));
     }
 
     // ---- the light under the ice: violet-white, running along the fractures and under thin ice,

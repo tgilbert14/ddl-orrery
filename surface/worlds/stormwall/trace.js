@@ -109,7 +109,9 @@ export function createTrace(renderer) {
     const p = L.sub(0.5).mul(size).toVar();
     const PR = TRACE.print, TR = TRACE.trough;
     // (trace3) soft snow or crust at a ground point: patches some metres to tens of metres long, gaps where the crust held
-    const softAt = (w) => smoothstep(-0.35, 0.25, mx_noise_float(vec3(w.div(TR.softScale[0]), 13.7)).add(mx_noise_float(vec3(w.div(TR.softScale[1]), 17.9)).mul(0.45))).mul(0.8).add(0.2);
+    // (humm1: the crust holds more often, over a metre or two at a time, so a trail seen along its length from the follow
+    // camera is broken, not a ruled band to the frame's edge)
+    const softAt = (w) => smoothstep(-0.15, 0.4, mx_noise_float(vec3(w.div(TR.softScale[0]), 13.7)).add(mx_noise_float(vec3(w.div(TR.softScale[1]), 17.9)).mul(0.6)).add(mx_noise_float(vec3(w.div(1.3), 21.1)).mul(0.3))).mul(0.92).add(0.08);
     for (let i = 0; i < TRACE.slots; i++) {
       const A = slotA[i], B = slotB[i], C = slotC[i];
       // a step: an elongated soft dip pressed into the trough's floor (added to what is there, so it deepens the floor

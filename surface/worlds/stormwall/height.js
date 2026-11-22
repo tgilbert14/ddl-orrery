@@ -87,6 +87,23 @@ export function hummock(x, z) {
   const La = ad > 0 ? D.Ll : D.Lw;
   const dd = Math.hypot(ad / La, b / D.Wb) + D.warpA / D.Wb * vnoise(x * D.warpF + 2.3, z * D.warpF - 5.1);
   let h = D.H * (1 - sstep(0, 1, dd));
+  // (humm1) wind-packed snow. C: the crest's place across the wind wanders; along it a narrow raised edge (the wind-cut
+  // crest), and just past it on the lee the snow breaks off as a cornice: the drift drops by a share of itself over a
+  // few decimetres, the drop scalloped along the crest; the lee face under it fluted down the slope; the windward slope
+  // grooved by sastrugi along the wind. Every term is several mesh cells wide (the grid is about 0.1 m there)
+  const C = M.crest;
+  const ac = ad - C.wander * vnoise(b / C.wanderL + 4.4, 1.3);
+  const alongC = 1 - sstep(C.b[0], C.b[1], Math.abs(b) + C.bWarp * vnoise(b / 2.3 - 6.1, 3.9));
+  const sc = 1 - C.scallop * (vnoise(b / C.scallopL + 2.2, 7.7) * 0.5 + 0.5);
+  // (not along the way up the lee tail, b about 0: there the walker climbs onto the summit slab)
+  const way = sstep(C.way[0], C.way[1], Math.abs(b));
+  h *= 1 - C.drop * sc * alongC * way * sstep(C.lip, C.lip + C.dropW, ac);
+  const kn = Math.max(0, 1 - Math.abs(ac - C.lip * 0.5) / C.knifeW);
+  h += C.knife * kn * kn * alongC * sstep(0.4, 1.4, h);
+  const lee = sstep(C.lip + C.dropW * 0.5, C.lip + C.dropW + 0.6, ac) * (1 - sstep(3.0, 6.5, ac));
+  h += C.flute * vnoise(ad / C.fluteL[0] + 3.3, b / C.fluteL[1] - 1.1) * lee * alongC * way * sstep(0.3, 1.2, h);
+  const wwd = (1 - sstep(-0.8, -0.1, ad)) * sstep(0.15, 0.9, h);
+  h += C.sast * vnoise(a / C.sastL[0] - 5.5, b / C.sastL[1] + 2.7) * wwd;
   // drift tails downwind of the pile
   for (const [bt, af, len, Ht, hw] of M.tails) {
     const t = (a - af) / len, c = Math.abs(b - bt) / hw;
