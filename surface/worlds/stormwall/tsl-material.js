@@ -2091,7 +2091,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       const sx = lines.add(glowT).mul(spark.mul(1.5).add(1.0)).mul(nearW);
       const sy = joint.mul(1.6).add(vein.mul(0.6)).add(0.04).mul(float(1.0).sub(snowM.mul(0.6)));
       const cover = open;
-      col.addAssign(U.uSparkCol.mul(fl.x.mul(sx).add(fl.y.mul(sy)).mul(cover)).div(U.uExposure).mul(2.2));
+      col.addAssign(U.uSparkCol.mul(fl.x.mul(sx).add(fl.y.mul(sy)).mul(cover)).div(U.uExposure).mul(1.5));
     });
     // (round seven) the light comes up through the floe's own fractures: the joints between floes (and
     // the seam a faded ridge leaves near the visitor) and the fine cracks in the ice. Most of it is a

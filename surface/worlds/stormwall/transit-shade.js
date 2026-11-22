@@ -217,9 +217,11 @@ export function makeTransitShade({ tnoise, lamp = null }) {
           const inW = float(1.0).sub(smoothstep(w.mul(0.9), w.mul(1.08), abs(dAl)));
           const inH = float(1.0).sub(smoothstep(topK.sub(0.015), topK.add(0.015), k)).mul(smoothstep(t2.x.sub(t2.w), t2.x, elR));
           // (its foot lost in the low snow: fading over the snow's height down into the ice's own murk, no lower edge)
-          const foot = smoothstep(t2.x.sub(t2.w.mul(0.5)), t2.x.add(t2.w.mul(1.5)), elR).mul(0.8).add(0.2);
+          const foot = smoothstep(t2.x, t2.x.add(t2.w.mul(2.0)), elR);
           shade.assign(max(shade, inW.mul(inH).mul(foot).mul(t2.z)));
         }));
+        // (the low snow over the ice lit brightest, a band the towers' feet are lost in)
+        lit.addAssign(exp(pow(elR.div(0.035), 2.0).negate()).mul(0.45));
         // (the snow between you and them is lit; they stay dark)
         cm.addAssign(TU.flashCol.mul(TU.flash.x).mul(lit).mul(float(1.0).sub(shade.mul(TU.flash.w))));
         cm.mulAssign(float(1.0).sub(shade.mul(TU.flash.w).mul(TU.flash.x).mul(0.35)));

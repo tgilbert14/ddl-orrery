@@ -323,7 +323,8 @@ function createTransit({ reduced, rnd, mode }) {
         // (events2) far larger than they seemed: 9x their height (the nearest, at 820 m, cut off by the top of the frame
         // from the stand), 4.5x their width at the foot; nearer ones darker, the furthest barely there
         const foot = Math.atan2(0.3 - cam[1], D);
-        TU.tw[i].value.set(Math.atan2(dz, dx), Math.atan2(th * 9 - cam[1], D), Math.atan2(tr * 4.5, D), taken && fe.e > 0.001 ? 1 : 0);
+        // (but never more than 50 degrees tall and 3.5 across at its foot: the 400 m one at 1.9 km became a wall)
+        TU.tw[i].value.set(Math.atan2(dz, dx), Math.min(50 * DEG, Math.atan2(th * 9 - cam[1], D)), Math.min(3.5 * DEG, Math.atan2(tr * 4.5, D)), taken && fe.e > 0.001 ? 1 : 0);
         TU.tw2[i].value.set(foot, i * 1.7 + 0.3, Math.min(1, Math.max(0.25, 1.25 - D / 2800)), Math.atan2(28, D));
       });
       TU.flashCol.value.set(...T.flashCol);
