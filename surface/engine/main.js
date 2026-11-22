@@ -655,9 +655,9 @@ export async function start(world) {
     if (G.pour) G.pour.update(dt, { x: ws.x, z: ws.z, sx: ws.sx, sz: ws.sz, amount: third ? Math.max(ws.sliding, pourKick) : 0, speed: Math.hypot(ws.vx + ws.sx, ws.vz + ws.sz) });
     const tc = traceCentre();
     G.traceMod.TRACE.healMul = director ? director.trace().healMul : 1;
-    // (a world's trace may age by the time on screen, or under reduced motion by the distance walked: the sixth
-    // argument; the Dust Sea's ignores it)
-    const traceDid = G.trace.update(dt, tc[0], tc[1], !G.fig, false, { time: timeNow.name, reduced, walked: ws.distance });
+    // (a world's trace may age by the time on screen, or under reduced motion by the distance walked, and lay its own
+    // marks along the walker's path: the sixth argument; the Dust Sea's ignores it)
+    const traceDid = G.trace.update(dt, tc[0], tc[1], !G.fig, false, { time: timeNow.name, reduced, walked: ws.distance, x: ws.x, z: ws.z, airborne: !!ws.airborne });
     G.mats.set('uTime', simTime);
     G.world?.update(dt, G.camera);
     G.eventSky?.render(G.camera);

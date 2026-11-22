@@ -31,7 +31,8 @@
 // uv comes back upside down, on both backends; every read here and in the ground is at (u, 1 - v).
 
 import * as THREE from 'three/webgpu';
-import { Fn, If, uniform, texture, uv, vec2, vec4, float, clamp, smoothstep, max, min, abs, dot, length, exp, mix, positionLocal, step } from 'three/tsl';
+import { heightD } from './world.js';
+import { Fn, If, uniform, texture, uv, vec2, vec3, vec4, float, mx_noise_float, clamp, smoothstep, max, min, abs, dot, length, exp, mix, positionLocal, step } from 'three/tsl';
 
 export const TRACE = {
   N: 1280,             // texels a side
@@ -44,9 +45,13 @@ export const TRACE = {
   tau: { far: 40, near: 20, after: 70 },
   decay: [1.0, 0.7, 1.3, 2.2],       // per channel (relief, trodden, scuff, tick): the trodden tone outlives the relief a little
   walkRef: 1.6,        // reduced motion: metres walked that count as a second of wind
-  print: { len: 0.18, wid: 0.085, depth: 0.03, rim: 0.2 },   // semi-axes (m), depth (m), rim as a share of the depth
-  hem: { half: 0.075, depth: 0.007 },                         // the hem's drag: a groove this wide either side, this deep
-  staff: { r: 0.05, depth: 0.016, tick: 0.09 },               // the staff's hole and the radius of its tick on bare ice
+  // (trace2) the trail is a continuous shallow trough the hem sweeps, laid by the trace itself along the walker's path
+  // (capsules every `step` m, overlapping): half width (m, before its wander), depth (m), the shoulders' height as a share
+  // of the depth, how much stronger the downhill shoulder is per unit of slope
+  trough: { half: 0.27, depth: 0.03, step: 0.25, shoulder: 0.4, downhill: 3.0, back: 0.3 },
+  // the steps inside it: secondary, elongated along the heading, a small offset left and right, jittered (semi-axes m)
+  print: { len: 0.15, wid: 0.06, depth: 0.022, side: 0.05, jitter: [0.05, 0.025, 0.15] },
+  staff: { r: 0.05, depth: 0.005, tick: 0.09 },               // the staff's hole (barely: a row of holes read as dots) and its tick on bare ice
   idle: 9,             // e-foldings after the last stamp: the map is then cleared and the ground's branch turned off
   healMul: 1,          // (the engine's: an event's multiplier on the heal; none on Stormwall yet)
 };
@@ -70,10 +75,12 @@ export function createTrace(renderer) {
   // ---- the update pass
   const uShift = uniform(new THREE.Vector2());   // (new centre - old centre) / size
   const uHeal = uniform(new THREE.Vector2());    // (e-foldings this pass, 1 if it heals)
-  const slotA = [], slotB = [];
+  const uTC = uniform(new THREE.Vector2());      // world centre of the window being written (the trough's wander is fixed on the ground)
+  const slotA = [], slotB = [], slotC = [];
   for (let i = 0; i < TRACE.slots; i++) {
+    slotC.push(uniform(new THREE.Vector4()));  // trough: the ground's downhill slope (x, z)
     slotA.push(uniform(new THREE.Vector4()));  // foot: x, z (m from the new centre), dir x, dir z; segment: x0, z0, x1, z1
-    slotB.push(uniform(new THREE.Vector4()));  // kind (0 none, 1 foot, 2 hem, 3 staff, 4 groove), depth (m), half width (m), 0
+    slotB.push(uniform(new THREE.Vector4()));  // kind (0 none, 1 step, 3 staff, 4 groove, 5 trough), depth (m), half width (m), 0
   }
   const rd = (l) => src.sample(vec2(l.x, float(1.0).sub(l.y))).level(0);
   const segD = (p, a, b) => {
@@ -97,30 +104,45 @@ export function createTrace(renderer) {
       c.assign(mix(c, avg, a).mul(vec4(exp(uHeal.x.mul(-k[0])), exp(uHeal.x.mul(-k[1])), exp(uHeal.x.mul(-k[2])), exp(uHeal.x.mul(-k[3])))));
     });
     const p = L.sub(0.5).mul(size).toVar();
-    const PR = TRACE.print;
+    const PR = TRACE.print, TR = TRACE.trough;
     for (let i = 0; i < TRACE.slots; i++) {
-      const A = slotA[i], B = slotB[i];
-      // a print: a soft ellipse, its floor flat and its walls wide (no crisp outline at any distance), the snow it
-      // pushes out lying a little proud round it, more at the toe
+      const A = slotA[i], B = slotB[i], C = slotC[i];
+      // a step: an elongated soft dip pressed into the trough's floor (added to what is there, so it deepens the floor
+      // rather than cutting a hole of its own), no rim; jittered in place and turn by the caller
       If(B.x.greaterThan(0.5).and(B.x.lessThan(1.5)), () => {
         const q = p.sub(A.xy);
         const u = dot(q, A.zw), v = dot(q, vec2(A.w.negate(), A.z));
-        If(abs(u).lessThan(0.45).and(abs(v).lessThan(0.3)), () => {
+        If(abs(u).lessThan(0.4).and(abs(v).lessThan(0.25)), () => {
           const d = length(vec2(u.div(PR.len), v.div(PR.wid))).toVar();
-          const dent = B.y.mul(float(1.0).sub(smoothstep(0.35, 1.15, d))).negate();
-          const rz = d.sub(1.3).div(0.32);
-          const rim = B.y.mul(PR.rim).mul(exp(rz.mul(rz).negate())).mul(smoothstep(-0.12, 0.12, u).mul(0.7).add(0.5));
-          const cover = float(1.0).sub(smoothstep(1.4, 2.0, d)).toVar();
-          const rimK = smoothstep(-0.004, -0.0005, c.x);   // a rim only on snow not already trodden down
-          c.assign(vec4(
-            mix(c.x, min(c.x, dent).add(rim.mul(rimK)), cover),
-            max(c.y, float(1.0).sub(smoothstep(0.9, 1.7, d)).mul(0.9)),
-            max(c.z, float(1.0).sub(smoothstep(0.5, 1.3, d)).mul(0.75)),
-            c.w));
+          const dent = B.y.mul(float(1.0).sub(smoothstep(0.2, 1.3, d))).mul(smoothstep(-1.2, 0.2, u.div(PR.len)).mul(0.5).add(0.5));
+          c.assign(vec4(max(c.x.sub(dent), -0.07), max(c.y, float(1.0).sub(smoothstep(0.8, 1.6, d))), max(c.z, float(1.0).sub(smoothstep(0.5, 1.3, d)).mul(0.75)), c.w));
         });
       });
-      // the hem's drag, a landing's skid, a slide's groove: a shallow soft groove along a segment
-      If(B.x.greaterThan(1.5).and(B.x.lessThan(2.5).or(B.x.greaterThan(3.5))), () => {
+      // the trough: a capsule along the path, its width and depth wandering with noise fixed on the ground (so overlapping
+      // capsules agree), its floor taken to the deeper of old and new, soft shoulders of pushed-aside snow only on untouched
+      // snow beside it, the downhill one stronger
+      If(B.x.greaterThan(4.5), () => {
+        const a = A.xy, ab = A.zw.sub(A.xy);
+        const t = clamp(dot(p.sub(a), ab).div(max(dot(ab, ab), 1e-6)), 0.0, 1.0);
+        const off = p.sub(a.add(ab.mul(t))).toVar();
+        const dd = length(off).toVar();
+        If(dd.lessThan(B.z.mul(2.6)), () => {
+          const w = uTC.add(p).toVar();
+          const Wd = B.z.mul(mx_noise_float(vec3(w.div(1.6), 3.1)).mul(0.26).add(mx_noise_float(vec3(w.div(0.4), 7.7)).mul(0.18)).add(1.0)).toVar();
+          const D = B.y.mul(mx_noise_float(vec3(w.div(2.2), 11.3)).mul(0.35).add(1.0)).toVar();
+          const fl = D.mul(float(1.0).sub(smoothstep(Wd.mul(0.3), Wd, dd))).negate();
+          const asym = clamp(dot(off.div(max(dd, 1e-4)), C.xy).mul(TR.downhill).add(1.0), 0.4, 2.2);
+          const sz = dd.sub(Wd.mul(1.2)).div(Wd.mul(0.35));
+          const sh = D.mul(TR.shoulder).mul(asym).mul(exp(sz.mul(sz).negate()));
+          const x = min(c.x, fl).toVar();
+          x.assign(mix(x, max(x, sh), step(-0.0015, c.x).mul(smoothstep(Wd.mul(0.85), Wd.mul(1.05), dd))));
+          const cover = float(1.0).sub(smoothstep(Wd.mul(1.7), Wd.mul(2.2), dd));
+          const inT = float(1.0).sub(smoothstep(Wd.mul(0.75), Wd.mul(1.15), dd));
+          c.assign(vec4(mix(c.x, x, cover), max(c.y, inT), max(c.z, inT.mul(0.5)), c.w));
+        });
+      });
+      // a landing's skid, a slide's groove: a shallow soft groove along a segment
+      If(B.x.greaterThan(3.5).and(B.x.lessThan(4.5)), () => {
         const dd = segD(p, A.xy, A.zw).toVar();
         If(dd.lessThan(B.z.mul(2.2)), () => {
           const gr = B.y.mul(float(1.0).sub(smoothstep(B.z.mul(0.25), B.z.mul(1.4), dd))).negate();
@@ -212,6 +234,8 @@ export function createTrace(renderer) {
   let pend = 0;            // e-foldings gained by the wind clock and not yet applied
   let since = Infinity;    // e-foldings since the last stamp (the map is idle and cleared past TRACE.idle)
   let lastWalked = null;
+  let lastT = null;        // (trace2) where the last trough capsule ended
+  const hash = (x, z, k) => { const v = Math.sin(x * 127.1 + z * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
   const snap = (x) => Math.round(x / texel) * texel;
 
   // one frame: move the window to (wx, wz), heal, stamp. info (engine, optional): { time, reduced, walked }.
@@ -227,6 +251,20 @@ export function createTrace(renderer) {
     if (info && info.reduced) { if (lastWalked !== null) dW = Math.max(0, info.walked - lastWalked) / (TRACE.walkRef * tau); }
     else dW = dt / tau;
     if (info) lastWalked = info.walked;
+    // (trace2) the trough along the walker's path, a capsule every TR.step m, a little behind the walker (the hem's
+    // place); a jump (a new pose) starts it afresh
+    if (info && info.x !== undefined) {
+      const TR = TRACE.trough;
+      if (!lastT || Math.hypot(info.x - lastT[0], info.z - lastT[1]) > 1.5) lastT = [info.x, info.z];
+      else if (Math.hypot(info.x - lastT[0], info.z - lastT[1]) > TR.step && !info.airborne) {
+        const dx = info.x - lastT[0], dz = info.z - lastT[1], L = Math.hypot(dx, dz);
+        const x1 = info.x - (dx / L) * TR.back, z1 = info.z - (dz / L) * TR.back, x0 = lastT[0] - (dx / L) * TR.back, z0 = lastT[1] - (dz / L) * TR.back;
+        const g = heightD((x0 + x1) / 2, (z0 + z1) / 2);
+        queue.push({ type: 'trough', x0, z0, x1, z1, gx: -g[1], gz: -g[2] });
+        if (queue.length > 64) queue.splice(0, queue.length - 64);
+        lastT = [info.x, info.z];
+      }
+    }
     dW *= TRACE.healMul;
     const on = uOn.value > 0.5;
     if (healOn && on) { pend += dW; since += dW; }
@@ -245,22 +283,34 @@ export function createTrace(renderer) {
     for (let i = 0; i < TRACE.slots; i++) {
       const e = stampNow ? queue.shift() : null;
       if (!e) { slotB[i].value.set(0, 0, 0, 0); continue; }
-      if (e.type === 'foot') {
-        slotA[i].value.set(e.x - nx, e.z - nz, e.dirX, e.dirZ);
-        slotB[i].value.set(1, TRACE.print.depth * (1 + 0.25 * (e.run || 0)), 0, 0);
+      if (e.type === 'trough') {
+        slotA[i].value.set(e.x0 - nx, e.z0 - nz, e.x1 - nx, e.z1 - nz);
+        slotB[i].value.set(5, TRACE.trough.depth, TRACE.trough.half, 0);
+        slotC[i].value.set(e.gx, e.gz, 0, 0);
+      } else if (e.type === 'foot') {
+        // (trace2) pulled in toward the trough's line (a small offset left and right, not two columns), jittered along,
+        // across and in turn by a hash of where it fell (the same walk lays the same steps)
+        const PR = TRACE.print, s = e.side || 1, J = PR.jitter, h1 = hash(e.x, e.z, 1) - 0.5, h2 = hash(e.x, e.z, 2) - 0.5, h3 = hash(e.x, e.z, 3) - 0.5;
+        const px = -e.dirZ, pz = e.dirX, pull = 0.11 - PR.side;
+        const fx = e.x - px * s * pull + e.dirX * h1 * 2 * J[0] + px * h2 * 2 * J[1], fz = e.z - pz * s * pull + e.dirZ * h1 * 2 * J[0] + pz * h2 * 2 * J[1];
+        const an = h3 * 2 * J[2], ca = Math.cos(an), sa = Math.sin(an);
+        slotA[i].value.set(fx - nx, fz - nz, e.dirX * ca - e.dirZ * sa, e.dirX * sa + e.dirZ * ca);
+        slotB[i].value.set(1, PR.depth * (0.75 + 0.5 * hash(e.x, e.z, 4)) * (1 + 0.25 * (e.run || 0)), 0, 0);
       } else {
         const len = Math.hypot(e.x1 - e.x0, e.z1 - e.z0), w = e.width || 0.05;
         // the engine's slide stamps, by what made them: the staff's foot (a point), the hem's drag (shallow), a
         // landing's skid or a slide's groove (wider, deeper; no more than 4 cm)
         const kind = len < 1e-4 && w < 0.06 ? 3 : (e.depth ?? 0) < 0.015 ? 2 : 4;
+        // (trace2: the Pilgrim's hem drag is the trough now, laid above; its own stamps are dropped)
+        if (kind === 2) { slotB[i].value.set(0, 0, 0, 0); continue; }
         slotA[i].value.set(e.x0 - nx, e.z0 - nz, e.x1 - nx, e.z1 - nz);
         if (kind === 3) slotB[i].value.set(3, TRACE.staff.depth, TRACE.staff.r, 0);
-        else if (kind === 2) slotB[i].value.set(2, TRACE.hem.depth, TRACE.hem.half, 0);
         else slotB[i].value.set(4, Math.min(0.04, e.depth || 0.02), Math.max(0.08, w * 0.6), 0);
       }
       uOn.value = 1; since = 0; stats.stamps++;
     }
     if (stampNow) wait = 0;
+    uTC.value.set(nx, nz);
     src.value = rts[cur].texture;
     const dst = 1 - cur;
     renderer.setRenderTarget(rts[dst]); renderer.render(scene, cam); renderer.setRenderTarget(null);

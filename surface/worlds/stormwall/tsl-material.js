@@ -1716,7 +1716,8 @@ export function createTslMaterials(values, tex, opts = {}) {
       const dry = sst(0.006, 0.03, g.x.sub(g.y)).mul(float(1.0).sub(face)).mul(float(1.0).sub(steep));
       trS.assign(snowM.mul(dry));
       trI.assign(float(1.0).sub(snowM).mul(dry));
-      trR.assign(float(1.0).sub(smoothstep(0.12, 0.5, fw)));
+      // (trace2: the trough is half a metre wide, so its relief holds out to a pixel of most of a metre)
+      trR.assign(float(1.0).sub(smoothstep(0.25, 0.9, fw)));
     });
 
     // ---- the normal: the floes, the ice's own scour and fractures where it is bare, sastrugi in the
