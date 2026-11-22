@@ -1426,3 +1426,66 @@ A change of time is no longer a cross-fade of the canvas: it is the light changi
   window as a flank that seems to sweep; the wall's own distance moves only a third of its way then.
 - A change asked for in a script page before the set is built waits for it (a live page builds them at 6 s).
 - Not checked: a phone; the sound by ear; the transit clip on WebGL2.
+
+## Lighting changes, second pass (light2, 22 Nov 2026, code 8db745d)
+
+Sheets, clip, logs and scripts: `.claude/stormwall/work/light2/` (`sheets/change-strips.jpg`, `sparks.jpg`, `trail-first.jpg`,
+`clip-light-keys.mp4`; `scripts/strip.mjs`, `contrast.sh`, `one-frame.mjs`, `sparks.mjs`, `frames.mjs`, `walkchange.mjs`,
+`clipkeys.mjs`, `renderlog.mjs`, `sheets.sh`). "Before" is light1 (b2ce264), served as `base` from the detached worktree
+`W/light2base`.
+
+- **The order of the light in a change** (`light.js LIGHT_T.plan`). The sky and the ambient now dim with the sun or before it
+  (far to near: sky 0 to 0.72 of the change, the sun 0.04 to 0.8), so the ice is never lit flat under a still-bright far sky;
+  the wall's own light (the violet band under the shelf, the river) comes up from about a third of the way (glow 0.22 to
+  0.92). A new group, `wcol` (the wall's body colour, its underside and haze), follows the light; the wall's place, shape,
+  sunlit face and fringe still lag a key (a sunlit face on a wall not yet drawn back read as a lit tan curtain over the
+  whole sky). A change can set its own lag (`keyWall`, `keyCap`) and its ground swap (`swap`, else the window's middle):
+  near to after draws the wall back from 0.2 of the change and 0.7 of its way (it is a grey-violet band, not black, when the
+  sky warms under it); after to far takes the wall 0.8 of its way with the light (with a third its dark base in the leads'
+  water left them flatter mid-change than at rest). The sky's window is most of each change (0.04 to 0.96: about 10 s of a
+  key's 11 s, 36 s of the transit's approach), so the deck's cells change slowly rather than dissolving in 5 s.
+  Contrast (std / mean of grey, hummock's crest and leads, follow camera at the stand; labels on `change-strips.jpg`): far to
+  near the hummock goes 0.114, 0.117, 0.115, 0.116, 0.099, 0.071, 0.064, 0.063, settled 0.060 (light1 fell to 0.054 below its
+  end); near to after rises throughout; after to far the leads 0.247 down to 0.19 at the end of the light, settled 0.193
+  (light1 0.165 mid).
+- **Near's sparks are glints** (`params.js GLINTS`, `placements.js`, `tsl-material.js makeStreaks(..., glint)`; the walk only,
+  near only). Placed from a third random stream (the first two are drawn exactly as before, so every other light and berg
+  stays): 4 to 50 cm long, most short; most dim, a few bright (strength x 0.08 to 1, the fifth power); 45 % blue-violet; on
+  open water laid along the swell's crests (across the wind, bending over 6 to 10 m, each turned up to 20 degrees), on
+  cracks along the crack. Drawn tapered at both ends and softer across, brightest looking toward the wall's light (a quarter
+  of it looking away: the glitter's path). The river is still a thick band before the wall, of violet glitter rather than a
+  blown white streak.
+- **The trail from eye height** (`tsl-material.js`, `FIGURE[time].trace.eye`). Seen along its length at a grazing angle, the
+  trough's long walls read as a ruled pale band (the wall facing the key, its relief gain 3 lit like a slope) beside a dark
+  one. Where the camera is under about 2 m above the ground there (first person), the trail's relief is a share of itself
+  (far, near 0.2; after 0.35), rising to all of it by 2.8 m; the follow camera (3.3 m and up) keeps it exactly (its stills
+  byte-identical). No tone or floor added.
+
+### Gates (code 8db745d)
+
+- Byte-identical: look test 12/12, Dust Sea 16/16 (`baseline-669ec0e/run1`); first person far and after 4/4, third person
+  far and after 12/12 WebGPU, edge near both backends (WebGL2's ridge band, rows 522 to 630, not repeatable run to run, as
+  before). Changed and re-baselined into `work/baseline-light2/` (`fp6/`, `tp18/`, difference images in
+  `diffs-vs-calm1/`; `baseline-calm1` kept): first person near (8.6 / 9.3 thousand pixels, rows 525 to 606) and third
+  person stand near and ledge near (8.7 to 16.5 thousand, rows 507 to 869), both backends: only the sparks on water ahead.
+- Calm cost (`harness/perf.mjs`, 2880 x 1800, lowest of three, interleaved with b2ce264): WebGPU -0.01 to -0.04 ms on all 14
+  views, the 60 m walk 6.20 / 6.22 (worst 8.0 / 8.0); WebGL2 equal on 13, +0.1 on edge o180, the walk 10.19 / 10.14 (worst
+  14.2 / 14.8).
+- Through a change (`walkchange.mjs`, walking, 12 s after the key, two runs): the wider window costs +0.3 to +0.6 ms mean over
+  the 12 s (WebGPU 7.50 / 7.61 / 7.89 against 7.10 / 7.01 / 7.56; WebGL2 8.12 / 8.20 / 8.46 against 7.68 / 7.60 / 8.13), the
+  worst frame WebGPU 9.2 / 9.4 / 9.7, WebGL2 10.7 / 10.8 / 11.2; none over 16.7.
+- Consoles empty: keys 1 to 3 and V while walking, both backends, with and without reduced motion; `?transit=fast` with a
+  hold, WebGPU and WebGL2 in third and first person, every phase. `still.mjs` fails without reduced motion and passes with
+  it with and without a trail on WebGPU (0 pixels); on WebGL2 the figure 0 pixels and no trace pass, 4492 / 3974 far-ice
+  pixels the ridge band's landing (b2ce264 the same 3974).
+- The clip's sound is the offline render of the logged inputs (`renderlog.mjs`): peak -9.4 dBFS.
+
+### Wrong or not done (light2)
+
+- Far to near the leads still dip a little mid-change (0.181 at 4.8 s against 0.193 at the start; light1 0.182); part of it is
+  the camera's pitch moving from far's to near's.
+- The glints at 100 % in first person at the lead are still a fairly even field of short horizontal marks; following the
+  swell shows only in their slight turning. Looking away from the wall (orbit +225) they are faint by design.
+- The trail's eye-height share is by the camera's height over the ground there, not by what makes it read; on the hummock's
+  slope above a low follow camera it could fall into the share.
+- Not checked: a phone; the clip by ear; the transit's own changes in strips (only its console).
