@@ -52,6 +52,13 @@ export const ICE = {
   // about deg; bergs on it: [azimuth deg, distance m, radius m, height m] (round nine: the nearer one,
   // at 760 m, is gone: in near it read as a barge)
   open: { deg: 20, cos: [0.80, 0.94], r: [90, 240], bergs: [[27, 2100, 120, 19]] },
+  // (edge pass, the third-person walk only: height.js SEA_BANK) where a floe has gone to open sea it went along
+  // a level line of the openness, cut through the floe with no width at all: a cliff of 0.9 m the ground grid
+  // drew as saw teeth along a ruler-straight line. Instead the floe goes down to the sea over a bank of half
+  // width w (m) (wFar m more per metre from the eye on the GPU only, past w / wFar m: CPU and GPU agree about
+  // the walker), at a distance from the level line measured in metres (the openness's own slope, taken over e m),
+  // the line broken by jag ([wavelength m, amplitude m] per octave)
+  seaBank: { w: 0.8, wFar: 0.012, e: 1.0, jag: [[13, 2.4], [5.1, 1.0], [2.0, 0.35]] },
   windDeg: -40,            // the wind blows toward this heading (sastrugi, scour, drifts, blowing snow,
                            // rime): from behind the visitor's right, so the rimed faces look back at them
 };

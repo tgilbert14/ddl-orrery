@@ -15,10 +15,18 @@
 //   fov=N                   the vertical field of view (default 48, the Dust Sea's first person; 66 portrait)
 
 import * as P from './params.js';
-import { ground, surface as iceOrWater, HUMMOCK_ON } from './height.js';
+import { ground, surface as iceOrWater, HUMMOCK_ON, SEA_BANK } from './height.js';
 // (walk 2) the walk's ground carries the hummock of old pressure ice (params.js G.hummock), not the look
 // test's ledge: set before anything samples the ground
 HUMMOCK_ON.on = true;
+// (edge pass) a walk that starts in third person (the engine's default; not ?view=first, not the figure look
+// test) goes down to the open sea over a bank (params.js ICE.seaBank), the same in the ground's shader (scene.js
+// passes it with the figure's ground hook): the follow camera looks along the ice edge, where the floe's cut to
+// the sea drew as saw teeth. ?view=first keeps the ground exactly as it was
+{
+  const q0 = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+  SEA_BANK.on = q0.get('view') !== 'first' && !/^[abc]$/.test(q0.get('figure') || '') && !(q0.get('prof') || '').split(',').includes('nobank');
+}
 import * as times from './times.js';
 
 export const name = 'Stormwall';

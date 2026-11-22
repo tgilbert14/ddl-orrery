@@ -168,6 +168,9 @@ export function createTslMaterials(values, tex, opts = {}) {
   const PROF = opts.prof || new Set();   // (walk: shading terms switched off for timing, scenes' ?prof=)
   // (?prof=nofig, scripts only: the walk built without the figure's ground; figsh, nofigsky, nofigglint: see below)
   const FIG = WALK && opts.figure && !PROF.has('nofig') ? opts.figure : null;
+  // (edge pass) the sea bank (height.js SEA_BANK, params.js ICE.seaBank): built with the figure's ground (the walk
+  // in third person); world.js turns the CPU's on for the same walks. Without it the floes go at the level line
+  const BANK = WALK && !!opts.figure && !PROF.has('nobank');
   // ---------------------------------------------------------------- uniforms
   const GLOWLOOK = values.uRiverB[1] > 0.3;   // (round eight) near: the lit fracture is built
   const U = {};
@@ -366,6 +369,34 @@ export function createTslMaterials(values, tex, opts = {}) {
     L.assign(select(h2.greaterThan(float(1.04).sub(o.mul(1.1))), float(ICE.sea), L));
     return L;
   }).setLayout({ name: 'swFloeLevel', type: 'float', inputs: [{ name: 'C', type: 'vec4' }, { name: 'q', type: 'vec2' }, { name: 'o', type: 'float' }] });
+  // (edge pass, BANK) the floe goes down to the sea over a bank: bk = (|grad o| per m, the margin's jag m, the
+  // bank's half width m), as height.js floeLevel with its bank
+  const floeLevelB = Fn(([C, q, o, bk]) => {
+    const cx = int(C.x).toVar(), cy = int(C.y).toVar();
+    const h1 = hash2(cx.add(int(51)), cy.sub(int(13))), h2 = hash2(cx.sub(int(23)), cy.add(int(71))).toVar();
+    const h3 = hash2(cx.add(int(7)), cy.add(int(19))), h4 = hash2(cx.sub(int(3)), cy.sub(int(41)));
+    const L = h1.mul(ICE.level[1] - ICE.level[0]).add(ICE.level[0])
+      .add(h3.mul(2.0).sub(1.0).mul(q.x.sub(C.z)).add(h4.mul(2.0).sub(1.0).mul(q.y.sub(C.w))).mul(ICE.tilt * FL.cell)).toVar();
+    L.assign(select(h2.lessThan(ICE.pThin), float(ICE.thin), L));
+    const m = h2.sub(1.04).add(o.mul(1.1)).div(max(bk.x.mul(1.1), 1e-4)).add(bk.y);
+    L.addAssign(float(ICE.sea).sub(L).mul(sst(bk.z.negate(), bk.z, m)));
+    return L;
+  }).setLayout({ name: 'swFloeLevelB', type: 'float', inputs: [{ name: 'C', type: 'vec4' }, { name: 'q', type: 'vec2' }, { name: 'o', type: 'float' }, { name: 'bk', type: 'vec3' }] });
+  // (edge pass) the margin's jag and its slope (m), height.js seaJag: vec3(jag, d/dx, d/dz)
+  const seaJag = (p) => {
+    const out = vec3(0.0).toVar();
+    ICE.seaBank.jag.forEach(([Lj, Aj], k) => {
+      const n = vnoiseD(p.div(Lj).add(vec2(17.3 * (k + 1), -9.1 * (k + 1))));
+      out.addAssign(vec3(n.x.mul(Aj), n.y.mul(Aj / Lj), n.z.mul(Aj / Lj)));
+    });
+    return out;
+  };
+  // the openness's slope by forward differences (height.js openGrad): vec3(|grad|, gx, gz)
+  const openGrad = (p, o) => {
+    const e = ICE.seaBank.e;
+    const gx = openness(p.add(vec2(e, 0.0))).sub(o).div(e), gz = openness(p.add(vec2(0.0, e))).sub(o).div(e);
+    return vec3(length(vec2(gx, gz)), gx, gz);
+  };
   const smax = (a, b, k) => {
     const hh = max(k.sub(abs(a.sub(b))), 0.0).div(k);
     return max(a, b).add(hh.mul(hh).mul(k).mul(0.25));
@@ -420,13 +451,18 @@ export function createTslMaterials(values, tex, opts = {}) {
   }).setLayout({ name: 'swEdgeInfo', type: 'vec4', inputs: [{ name: 'A', type: 'vec4' }, { name: 'B', type: 'vec4' }, { name: 'q', type: 'vec2' }, { name: 'tw', type: 'float' }, { name: 'K', type: 'vec2' }] });
 
   // vec4(height, water level here, ridge 0..1, thin 0..1)
-  const iceGround = Fn(([p, q, A, B, E, rw, tw, o0, mk, nb]) => {
+  const iceGround = Fn(([p, q, A, B, E, rw, tw, o0, mk, nb, bk]) => {
     // (round nine: taken only when the caller has not; a select ran openness either way)
     const o = o0.toVar();
-    If(o0.lessThan(-0.5), () => { o.assign(openness(p)); });
+    // (edge pass, BANK: bk the sea bank's numbers, floeLevelB; taken here with the openness when the caller has not)
+    const bkv = BANK ? bk.toVar() : null;
+    If(o0.lessThan(-0.5), () => {
+      o.assign(openness(p));
+      if (BANK) bkv.assign(vec3(openGrad(p, o).x, seaJag(p).x, ICE.seaBank.w));
+    });
     const less = E.z.greaterThan(9.5).toVar();
     const kind = E.z.sub(select(less, float(10.0), float(0.0))).toVar();
-    const LA = floeLevel(select(less, A, B), q, o).toVar(), LB = floeLevel(select(less, B, A), q, o).toVar();
+    const LA = (BANK ? floeLevelB(select(less, A, B), q, o, bkv) : floeLevel(select(less, A, B), q, o)).toVar(), LB = (BANK ? floeLevelB(select(less, B, A), q, o, bkv) : floeLevel(select(less, B, A), q, o)).toVar();
     const d = E.x.toVar(), s = E.y.toVar(), hq = E.w.toVar(), u = abs(d).toVar();
     const cf = ridgeClear(p).toVar();
     const jw = select(kind.lessThan(0.5), max(rw, float(ICE.joint)), select(kind.lessThan(2.5), rw, select(kind.lessThan(3.5), max(rw, float(1.0).sub(cf).mul(ICE.joint)), rw)));
@@ -538,7 +574,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     ridge.assign(select(and(h.lessThan(0.0), abs(kind.sub(1.0)).greaterThan(0.5)), u, ridge));
     const thin = select(h.lessThan(ICE.newIce + 0.006), float(1.0), select(h.lessThan(ICE.refrozen + 0.01), float(0.8), select(h.lessThan(ICE.thin + 0.03), float(0.6), float(0.0))));
     return vec4(h, W, ridge, thin);
-  }).setLayout({ name: 'swIceGround', type: 'vec4', inputs: [{ name: 'p', type: 'vec2' }, { name: 'q', type: 'vec2' }, { name: 'A', type: 'vec4' }, { name: 'B', type: 'vec4' }, { name: 'E', type: 'vec4' }, { name: 'rw', type: 'float' }, { name: 'tw', type: 'float' }, { name: 'o0', type: 'float' }, { name: 'mk', type: 'float' }, { name: 'nb', type: 'float' }] });
+  }).setLayout({ name: 'swIceGround', type: 'vec4', inputs: [{ name: 'p', type: 'vec2' }, { name: 'q', type: 'vec2' }, { name: 'A', type: 'vec4' }, { name: 'B', type: 'vec4' }, { name: 'E', type: 'vec4' }, { name: 'rw', type: 'float' }, { name: 'tw', type: 'float' }, { name: 'o0', type: 'float' }, { name: 'mk', type: 'float' }, { name: 'nb', type: 'float' }, ...(BANK ? [{ name: 'bk', type: 'vec3' }] : [])] });
   // ---- (round eight) the near ground's own relief (height.js polyline, fragAt, fore)
   // vec4(signed distance, s along, the nearest segment's direction)
   const polylineT = (pts, p) => {
@@ -623,12 +659,13 @@ export function createTslMaterials(values, tex, opts = {}) {
     return h;
   }).setLayout({ name: 'swFore', type: 'float', inputs: [{ name: 'p', type: 'vec2' }, { name: 'rw', type: 'float' }] });
   // (o: the openness here, if the caller has it; -1 to take it here)
-  const groundAt = (p, rw, tw, nb = float(1.0), o = float(-1.0)) => {
+  // (edge pass, BANK: bk the sea bank's numbers when the caller has the openness, else taken in iceGround)
+  const groundAt = (p, rw, tw, nb = float(1.0), o = float(-1.0), bk = null) => {
     const q = warpQ(p).toVar();
     const A = voro1(q).toVar();
     const B = voro2(q, A).toVar();
     const E = edgeInfo(A, B, q, tw, vec2(-1.0, 0.0)).toVar();
-    const g = iceGround(p, q, A, B, E, rw, tw, o, float(1.0), nb).toVar();
+    const g = (BANK ? iceGround(p, q, A, B, E, rw, tw, o, float(1.0), nb, bk || vec3(0.0, 0.0, ICE.seaBank.w)) : iceGround(p, q, A, B, E, rw, tw, o, float(1.0), nb)).toVar();
     // (round eight) the near ground's own relief, on the floe only
     const f = (PROF.has('nofore') ? float(0.0) : fore(p, rw).mul(sst(0.08, 0.15, g.x)).mul(step(-100.0, g.y))).toVar();
     g.x.addAssign(f);
@@ -1290,7 +1327,9 @@ export function createTslMaterials(values, tex, opts = {}) {
     else if (WALK) { const rS = length(gxz.sub(uStripO)).toVar(); nbV = float(1.0).sub(step(uStripR.x, rS).mul(step(rS, uStripR.y))).toVar(); }
     else nbV = float(1.0).sub(step(uStripR.x, r0).mul(step(r0, uStripR.y))).toVar();
     const oV = openness(gxz).toVar();
-    const G1 = groundAt(gxz, rvW, tw0, nbV, oV);
+    // (edge pass) the sea bank, wider with distance from the eye (several of the grid's cells), as in the shading
+    const bkV = BANK ? vec3(openGrad(gxz, oV).x, seaJag(gxz).x, max(float(ICE.seaBank.w), r0.mul(ICE.seaBank.wFar))).toVar() : null;
+    const G1 = groundAt(gxz, rvW, tw0, nbV, oV, bkV);
     if (strip) return vec4(gxz, max(G1.g.x, G1.g.y), 0.0);
     const E1 = G1.E;
     const less = E1.z.greaterThan(9.5);
@@ -1329,7 +1368,11 @@ export function createTslMaterials(values, tex, opts = {}) {
       snap.assign(max(snap, snapL));
     });
     const g0 = G1.g.toVar();
-    If(snap.greaterThan(0.5), () => { g0.assign(groundAt(moved, float(0.02), tw0, nbV).g); });
+    If(snap.greaterThan(0.5), () => {
+      if (!BANK) { g0.assign(groundAt(moved, float(0.02), tw0, nbV).g); return; }
+      const om = openness(moved).toVar();
+      g0.assign(groundAt(moved, float(0.02), tw0, nbV, om, vec3(openGrad(moved, om).x, seaJag(moved).x, max(float(ICE.seaBank.w), r0.mul(ICE.seaBank.wFar)))).g);
+    });
     // (round nine) far out in the loose pack and the open sea the mesh lies flat at the water's level: its
     // rings, a few pixels apart there, drew each small floe's edge as stair steps and horizontal bands. The
     // shading draws the floes and the water on it, blended by coverage (a floe's freeboard there is under
@@ -1347,9 +1390,28 @@ export function createTslMaterials(values, tex, opts = {}) {
     const rw = max(max(float(0.04), fw.mul(1.2)), r0.mul(RISER_R)).toVar();
     const tw = (strip ? twStrip(r0) : twOf(r0)).toVar();
     const oW = (PROF.has('noopen') ? float(0.0) : openness(xz)).toVar();
-    const G0 = groundAt(xz, rw, tw, float(1.0), oW);
+    // (edge pass, BANK) the sea bank's numbers here (as the vertex's: the same widening with distance from the eye)
+    const oGW = BANK ? openGrad(xz, oW).toVar() : null, jgW = BANK ? seaJag(xz).toVar() : null;
+    const bkW = BANK ? vec3(oGW.x, jgW.x, max(float(ICE.seaBank.w), r0.mul(ICE.seaBank.wFar))).toVar() : null;
+    const G0 = groundAt(xz, rw, tw, float(1.0), oW, bkW);
     const g = G0.g.toVar();
     const A = G0.A, B = G0.B, E = G0.E;
+    // (edge pass, BANK) the bank's own slope, in closed form for the floe this point lies in: down to the sea across
+    // the level line (the openness's slope, unit) and the margin's jag. The closed-form branch below (a floe's
+    // inside) had drawn the bank flat, and the differences at the pixel take the openness as constant
+    const gBank = BANK ? vec2(0.0).toVar() : null;
+    if (BANK) {
+      const cx = int(A.x).toVar(), cy = int(A.y).toVar();
+      const h1 = hash2(cx.add(int(51)), cy.sub(int(13))), h2 = hash2(cx.sub(int(23)), cy.add(int(71)));
+      const h3 = hash2(cx.add(int(7)), cy.add(int(19))), h4 = hash2(cx.sub(int(3)), cy.sub(int(41)));
+      const L0 = h1.mul(ICE.level[1] - ICE.level[0]).add(ICE.level[0])
+        .add(h3.mul(2.0).sub(1.0).mul(G0.q.x.sub(A.z)).add(h4.mul(2.0).sub(1.0).mul(G0.q.y.sub(A.w))).mul(ICE.tilt * FL.cell));
+      const m = h2.sub(1.04).add(oW.mul(1.1)).div(max(oGW.x.mul(1.1), 1e-4)).add(jgW.x).toVar();
+      const t = clamp(m.add(bkW.z).div(bkW.z.mul(2.0)), 0.0, 1.0);
+      const ds = t.mul(float(1.0).sub(t)).mul(6.0).div(bkW.z.mul(2.0));
+      const nO = oGW.yz.div(max(oGW.x, 1e-6));
+      gBank.assign(nO.add(jgW.yz).mul(float(ICE.sea).sub(L0).mul(ds)));
+    }
     const P = vec3(xz.x, max(g.x, g.y), xz.y).toVar();
     const toP = P.sub(ro).toVar();
     const dist = length(toP).toVar();
@@ -1453,10 +1515,13 @@ export function createTslMaterials(values, tex, opts = {}) {
       // (walk 4: a quad across a silhouette has a footprint metres wide; the step is held to what a pixel spans)
       const e = WALK && !strip ? max(min(e0, dist.mul(0.02)), 0.012) : e0;
       const qx = G0.q.add(vec2(e.div(ICE.floe.cell), 0.0)).toVar(), qz = G0.q.add(vec2(0.0, e.div(ICE.floe.cell))).toVar();
-      const hx = iceGround(xz.add(vec2(e, 0.0)), qx, A, B, edgeInfo(A, B, qx, tw, E.zw), rw, tw, oC, float(0.0), float(1.0)).x;
-      const hz = iceGround(xz.add(vec2(0.0, e)), qz, A, B, edgeInfo(A, B, qz, tw, E.zw), rw, tw, oC, float(0.0), float(1.0)).x;
+      const hx = (BANK ? iceGround(xz.add(vec2(e, 0.0)), qx, A, B, edgeInfo(A, B, qx, tw, E.zw), rw, tw, oC, float(0.0), float(1.0), bkW) : iceGround(xz.add(vec2(e, 0.0)), qx, A, B, edgeInfo(A, B, qx, tw, E.zw), rw, tw, oC, float(0.0), float(1.0))).x;
+      const hz = (BANK ? iceGround(xz.add(vec2(0.0, e)), qz, A, B, edgeInfo(A, B, qz, tw, E.zw), rw, tw, oC, float(0.0), float(1.0), bkW) : iceGround(xz.add(vec2(0.0, e)), qz, A, B, edgeInfo(A, B, qz, tw, E.zw), rw, tw, oC, float(0.0), float(1.0))).x;
       grad0.assign(vec2(hx.sub(h0), hz.sub(h0)).div(e).add(gMicro));
     });
+    // (edge pass, BANK) the sea bank's slope, wherever the slope was not taken from the pixel quad's differences of
+    // the height (which have it)
+    if (BANK && !strip) grad0.addAssign(gBank.mul(select(and(brQ.greaterThan(1.5), brQ.lessThan(2.5)), float(0.0), float(1.0))));
     // (round eight) and the near ground's own relief (the lip, the fragments), by differences
     // (round eight) and the near ground's own relief (the lip, the fragments): its slope from the pixel
     // quad's differences of its height (taken at the top level; two more evaluations cost 0.6 ms)

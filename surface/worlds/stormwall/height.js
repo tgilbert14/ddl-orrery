@@ -172,14 +172,36 @@ export function openness(x, z) {
 
 // a floe's surface level at the point (its freeboard and its tilt; ICE.sea where it has gone)
 // C: [cell x, cell y, centre x, centre y]; q the point in cells; o the openness here
-export function floeLevel(C, qx, qy, o) {
+// bank (edge pass, SEA_BANK on): [|grad o| per m, the margin's jag here (m), the bank's half width (m)]: the floe
+// goes down to the sea over the bank instead of at the level line h2 = 1.04 - 1.1 o
+export function floeLevel(C, qx, qy, o, bank = null) {
   const cx = C[0], cy = C[1];
   const h1 = hash2(cx + 51, cy - 13), h2 = hash2(cx - 23, cy + 71), h3 = hash2(cx + 7, cy + 19), h4 = hash2(cx - 3, cy - 41);
   const cell = ICE.floe.cell;
   let L = ICE.level[0] + (ICE.level[1] - ICE.level[0]) * h1 + ICE.tilt * cell * ((h3 * 2 - 1) * (qx - C[2]) + (h4 * 2 - 1) * (qy - C[3]));
   if (h2 < ICE.pThin) L = ICE.thin;
-  if (h2 > 1.04 - o * 1.1) L = ICE.sea;
+  if (bank) {
+    const m = (h2 - 1.04 + o * 1.1) / Math.max(bank[0] * 1.1, 1e-4) + bank[1];
+    L += (ICE.sea - L) * sstep(-bank[2], bank[2], m);
+  } else if (h2 > 1.04 - o * 1.1) L = ICE.sea;
   return L;
+}
+// (edge pass) the sea bank: on for the third-person walk (world.js), off for the look test and first person
+export const SEA_BANK = { on: false };
+// the margin's jag (m) and its slope, at (x, z)
+export function seaJag(x, z) {
+  let j = 0, jx = 0, jz = 0, k = 0;
+  for (const [L, A] of ICE.seaBank.jag) {
+    const n = vnoiseD(x / L + 17.3 * (k + 1), z / L - 9.1 * (k + 1));
+    j += A * n[0]; jx += A * n[1] / L; jz += A * n[2] / L; k++;
+  }
+  return [j, jx, jz];
+}
+// the openness's slope (m^-1) at (x, z) by forward differences over seaBank.e, given o there: [|grad|, gx, gz]
+export function openGrad(x, z, o) {
+  const e = ICE.seaBank.e;
+  const gx = (openness(x + e, z) - o) / e, gz = (openness(x, z + e) - o) / e;
+  return [Math.hypot(gx, gz), gx, gz];
 }
 
 const fract = (x) => x - Math.floor(x);
@@ -250,7 +272,9 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
   const I = ICE;
   const o = openness(x, z);
   const less = E[4] === 1;
-  const LA = floeLevel(less ? A : B, qx, qy, o), LB = floeLevel(less ? B : A, qx, qy, o);
+  // (edge pass) the sea bank, where the openness is not flat (in the pack and out on the open sea it is)
+  const bank = SEA_BANK.on ? [openGrad(x, z, o)[0], seaJag(x, z)[0], ICE.seaBank.w] : null;
+  const LA = floeLevel(less ? A : B, qx, qy, o, bank), LB = floeLevel(less ? B : A, qx, qy, o, bank);
   const d = E[0], s = E[1], kind = E[2], hq = E[3], u = Math.abs(d);
   // (round seven: a ridge faded out near the visitor ends in a drifted joint)
   const jw = kind === 0 ? Math.max(rw, I.joint) : kind === 3 ? Math.max(rw, I.joint * (1 - ridgeClear(x, z))) : rw;
