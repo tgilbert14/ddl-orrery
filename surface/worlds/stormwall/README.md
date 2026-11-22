@@ -1531,9 +1531,10 @@ Sheets, frames, logs and scripts: `.claude/stormwall/work/humm1/` (`sheets/lante
   with its new terms) and, in near looking south, the cloud base.
 - Through a change while walking (`light2/scripts/walkchange.mjs`, one run each): WebGPU worst 9.8 / 10.2 / 10.1 ms, WebGL2 11.2 /
   11.1 / 11.6; none over 16.7.
-- Hem on the hummock (`humhem.mjs`, both backends the same): up the ramp and over the crest 8.6 cm over / 13.7 in (before 8.7 /
-  13.7), top 3.08 m both; across from beside the same; at the cornice either side of the way up 14.3 / 18.9 and 8.2 / 14.7 (before
-  14.1 / 19.2 and 7.6 / 14.6). The camera's lowest over the ground 0.35 m in both (never under it).
+- Hem on the hummock (`humhem.mjs`; WebGPU at 26f5281, `logs/humhem-final.log`; both backends gave the same at cc4045f): up the
+  ramp and over the crest 8.9 cm over / 13.7 in (before 8.7 / 13.7), top 3.08 m both; across from beside the same as before; at
+  the cornice either side of the way up 14.2 / 19.1 and 8.0 / 14.6 (before 14.1 / 19.2 and 7.6 / 14.6): up to 4 mm more over,
+  within the run's noise but not better. The camera's lowest over the ground 0.35 m in both (never under it).
 - Consoles empty: keys 1 to 3 and V, both backends, with and without reduced motion; `?transit=fast` with a hold (`polish1/
   scripts/fasthold.mjs`), both backends, third and first person, every phase. `still.mjs` passes with reduced motion (WebGPU 0,
   WebGL2 4492 far-ice pixels, the ridge band) and fails without it.
