@@ -22,10 +22,10 @@ import { lookUniforms, GRID, RIDGE_MESH, LOOKS, POSES, DEG, WALK_SKY, FIGURE } f
 import { createFigureLight } from './figure-light.js';
 import { placeLook } from './placements.js';
 import { growthGeometry } from './growths.js';
-import { ground, SEA_BANK } from './height.js';
+import { ground, SEA_BANK, RAFT_WALK } from './height.js';
 import { makeTransitShade, TSTATE, TU } from './transit-shade.js';
 
-// (?prof=a,b: shading terms switched off for timing, scripts only: nodeck, norefl, nowall1, nowater, nounder, nofore, noopen, interior, nofar, reflexact, skymap, showdiff, noscud, nolost)
+// (?prof=a,b: shading terms switched off for timing, scripts only: nodeck, norefl, nowall1, nowater, nounder, nofore, noopen, interior, nofar, reflexact, skymap, showdiff, noscud, nolost; calm1: c1n the rafted edges' noises, c1h their use, c1l the lead's bank, c1s the calm ground's shading terms, c1d the drift's fray, c1r a raft face's shade, c1z the lead's wider zone)
 const PROF = new Set((typeof location !== 'undefined' ? new URLSearchParams(location.search).get('prof') || '' : '').split(','));
 
 export const WALKGRID = {
@@ -220,9 +220,10 @@ export async function makeGraphics(opts = {}) {
       const t0 = performance.now();
       // (edge pass) placed on the ground without the sea bank (height.js SEA_BANK): which candidates are water
       // decides the draws that follow, so a margin moved far off would move every spark, light and berg after it
-      const bankOn = SEA_BANK.on; SEA_BANK.on = false;
+      // (calm1: and without the walk's rafted edges, RAFT_WALK, for the same reason)
+      const bankOn = SEA_BANK.on, raftOn = RAFT_WALK.on; SEA_BANK.on = false; RAFT_WALK.on = false;
       let P = L.P;
-      if (!P) { try { P = placeLook(L.name, L.values); } finally { SEA_BANK.on = bankOn; } L.P = P; } else SEA_BANK.on = bankOn;
+      if (!P) { try { P = placeLook(L.name, L.values); } finally { SEA_BANK.on = bankOn; RAFT_WALK.on = raftOn; } L.P = P; } else { SEA_BANK.on = bankOn; RAFT_WALK.on = raftOn; }
       const grp = new THREE.Group();
       const M = T ? matsTOf(L) : L.mats;
       if (P.streaks.A.length) grp.add(M.makeStreaks(P.streaks.A.length / 3, P.streaks.A, P.streaks.B, P.streaks.D, false));

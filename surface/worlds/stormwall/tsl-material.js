@@ -488,8 +488,30 @@ export function createTslMaterials(values, tex, opts = {}) {
     return out;
   }).setLayout({ name: 'swEdgeInfo', type: 'vec4', inputs: [{ name: 'A', type: 'vec4' }, { name: 'B', type: 'vec4' }, { name: 'q', type: 'vec2' }, { name: 'tw', type: 'float' }, { name: 'K', type: 'vec2' }] });
 
+  // (calm1, height.js RAFT_WALK) a rafted edge's brink wanders a further ICE.raftWalk.wander m (the walk only)
+  const RWK = ICE.raftWalk;
+  // (calm1, height.js noise1) a 1D value noise along an edge, two hashes
+  const noise1 = (x, seed) => {
+    const i = floor(x).toVar(), ii = int(i).toVar();
+    const f = x.sub(i), u = f.mul(f).mul(float(3.0).sub(f.mul(2.0)));
+    const a = hash2(ii, int(seed)).toVar();
+    return mix(a, hash2(ii.add(int(1)), int(seed)), u).mul(2.0).sub(1.0);
+  };
+  // and with its slope: vec2(value, d value / dx)
+  const noise1D = (x, seed) => {
+    const i = floor(x).toVar(), ii = int(i).toVar();
+    const f = x.sub(i).toVar();
+    const a = hash2(ii, int(seed)).toVar(), b = hash2(ii.add(int(1)), int(seed)).toVar();
+    return vec2(mix(a, b, f.mul(f).mul(float(3.0).sub(f.mul(2.0)))).mul(2.0).sub(1.0), b.sub(a).mul(f.mul(float(1.0).sub(f)).mul(12.0)));
+  };
+  // (the furthest a rafted edge's shape reaches onto the overridden plate, m)
+  const RMAX = ICE.raft[1] + RWK.wander + RWK.fray + RWK.bury + RWK.slope;
+  const raftWander = (s, hq) => noise1(s.div(RWK.wl).add(hq.mul(31.0)), 47).mul(RWK.wander).add(noise1(s.div(RWK.frayL).add(hq.mul(17.0)), 53).mul(RWK.fray));
   // vec4(height, water level here, ridge 0..1, thin 0..1)
-  const iceGround = Fn(([p, q, A, B, E, rw, tw, o0, mk, nb, bk]) => {
+  // (calm1, walk: rn, rd a rafted edge's three noises along it and their slopes, taken once a pixel by groundAt: vec4(wander,
+  // fray, low/drift, 1 when given) and vec4(their slopes per m, s where taken); the differences reuse them, moved along)
+  const iceGround = Fn(([p, q, A, B, E, rw, tw, o0, mk, nb, ...rest]) => {
+    const bk = BANK ? rest[0] : null, rn = WALK ? rest[BANK ? 1 : 0] : null, rd = WALK ? rest[BANK ? 2 : 1] : null;
     // (round nine: taken only when the caller has not; a select ran openness either way)
     const o = o0.toVar();
     // (edge pass, BANK: bk the sea bank's numbers, floeLevelB; taken here with the openness when the caller has not)
@@ -509,13 +531,23 @@ export function createTslMaterials(values, tex, opts = {}) {
     const side = sst(jw.negate(), jw, d);
     const Ls = mix(LA, LB, side).toVar();
     const h = Ls.toVar(), ridge = float(0.0).toVar();
+    const leadEnd = BANK ? float(-1.0).toVar() : null, wetL = BANK ? float(0.0).toVar() : null;
     If(and(kind.greaterThan(0.5), kind.lessThan(2.5)), () => {
       const lead = kind.lessThan(1.5).toVar();
       const w0 = select(lead, float(ICE.lead[0]), float(ICE.ref[0])), w1 = select(lead, float(ICE.lead[1]), float(ICE.ref[1]));
       const w = w0.add(w1.sub(w0).mul(hq).mul(hq).mul(sst(-0.5, 0.6, vnoise(vec2(s.div(19.0).add(hq.mul(13.0)), 5.5))).mul(0.65).add(0.35))).toVar();
       const inner = float(1.0).sub(sst(w.sub(rw), w.add(rw), u));
       const rimW = select(lead, vnoise(vec2(s.div(3.1).add(hq.mul(5.0)), 8.8)).mul(0.5).add(0.5).mul(ICE.rim), float(0.0)).toVar();
-      const rimIn = float(1.0).sub(sst(w.add(rimW).sub(rw), w.add(rimW).add(rw), u));
+      const rimIn = float(1.0).sub(sst(w.add(rimW).sub(rw), w.add(rimW).add(rw), u)).toVar();
+      // (calm1, BANK: height.js) an open lead's bank the mesh can carry, in third person, its brink wandering and frayed
+      if (BANK && !PROF.has('c1l')) If(lead.and(u.lessThan(w.add(rimW).add(bkv.z.mul(ICE.leadBank.w / ICE.seaBank.w)).add(rw).add(ICE.leadBank.jag[0][0] + 1.8))), () => {
+        const LBk = ICE.leadBank;
+        const jag = noise1(s.div(LBk.jag[0][1]).add(hq.mul(11.0)), 73).mul(LBk.jag[0][0]);
+        leadEnd.assign(w.add(rimW).add(bkv.z.mul(LBk.w / ICE.seaBank.w)).add(jag));
+        rimIn.assign(float(1.0).sub(sst(w.add(rimW.mul(0.5)), leadEnd, u)));
+        // (its lower part wet, dark glassy ice, below a brink that wanders with the bank's own: thin as a refrozen lead's)
+        wetL.assign(step(jag.mul(LBk.wet[1]).add(LBk.wet[0]), rimIn));
+      });
       h.assign(mix(Ls, float(ICE.newIce), rimIn));
       h.assign(mix(h, select(lead, float(ICE.sea), float(ICE.refrozen)), inner));
       h.assign(min(h, max(Ls, float(ICE.newIce))));
@@ -584,10 +616,23 @@ export function createTslMaterials(values, tex, opts = {}) {
       const oA = hq.lessThan(0.5).toVar();
       const dO = select(oA, d.negate(), d).toVar();
       const LO = select(oA, LA, LB), LU = select(oA, LB, LA).toVar();
-      const ov = hash2(int(floor(hq.mul(4096.0))), int(5)).mul(vnoise(vec2(s.div(7.0).add(hq.mul(3.0)), 1.9)).mul(0.45).add(0.55)).mul(ICE.raft[1] - ICE.raft[0]).add(ICE.raft[0]).toVar();
-      const rb = hq.mul(hq).mul(ICE.raftRise[1] - ICE.raftRise[0]).add(ICE.raftRise[0]);
+      // (calm1, walk: the overlap's wander along the edge by the cheaper 1D noise, height.js)
+      const ov = hash2(int(floor(hq.mul(4096.0))), int(5)).mul((WALK ? noise1(s.div(7.0).add(hq.mul(3.0)), 19) : vnoise(vec2(s.div(7.0).add(hq.mul(3.0)), 1.9))).mul(0.45).add(0.55)).mul(ICE.raft[1] - ICE.raft[0]).add(ICE.raft[0]).toVar();
+      const rb = hq.mul(hq).mul(ICE.raftRise[1] - ICE.raftRise[0]).add(ICE.raftRise[0]).toVar();
+      // (calm1, height.js RAFT_WALK) the brink wanders; the rise dies down in stretches; a drift ramp against the face in others
+      const bw = float(0.0).toVar();
+      // (only where they can change the height: outside this window it is the same with or without them)
+      // (groundAt takes the noises once, only within the reach of the edge's shape, where they can change it: rn.w 1;
+      // the differences about a pixel move them along the edge by their slopes)
+      if (WALK && !PROF.has('c1h')) If(rn.w.greaterThan(0.5), () => {
+        const ds = s.sub(rd.w);
+        const nW = rn.x.add(rd.x.mul(ds)).toVar(), nF = rn.y.add(rd.y.mul(ds)).toVar(), nL = rn.z.add(rd.z.mul(ds)).toVar();
+        ov.addAssign(nW.mul(RWK.wander).add(nF.mul(RWK.fray)));
+        rb.mulAssign(sst(-0.6, -0.25, nL).mul(1 - RWK.lo).add(RWK.lo).mul(nF.mul(RWK.vary).add(1 - RWK.vary)).sub(1.0).mul(float(1.0).sub(sst(RWK.fadeTop[0], RWK.fadeTop[1], dO))).add(1.0));
+        bw.assign(sst(0.15, 0.5, nL).mul(RWK.bury).add(nW.mul(0.5).add(0.5).mul(RWK.slope)));
+      });
       const top = LO.add(rb.mul(float(1.0).sub(sst(0.0, 4.5, max(dO, 0.0)))));
-      const on = sst(ov.negate().sub(rw), ov.negate().add(rw), dO);
+      const on = sst(ov.negate().sub(rw).sub(bw), ov.negate().add(rw), dO);
       h.assign(mix(LU, max(top, LU.add(0.05)), on));
       h.assign(select(or(LO.lessThan(0.0), LU.lessThan(0.0)), Ls, h));
     });
@@ -605,6 +650,11 @@ export function createTslMaterials(values, tex, opts = {}) {
     If(and(and(hash2(int(own.x).sub(int(77)), int(own.y).add(int(33))).lessThan(ICE.pPool), Lown.greaterThan(0.12)), and(abs(kind.sub(3.0)).greaterThan(0.5), u.greaterThan(2.5))), () => {
       W.assign(Lown.sub(ICE.pool));
     });
+    // (calm1, BANK: height.js) a melt pool by a lead begins past its bank, its level sinking toward its inner end
+    if (BANK) If(leadEnd.greaterThan(-0.5).and(W.notEqual(0.0)), () => {
+      const uA = max(float(2.5), leadEnd.add(0.3)).toVar();
+      W.assign(select(u.greaterThan(uA), W.sub(float(1.0).sub(sst(uA, uA.add(1.5), u)).mul(0.15)), float(0.0)));
+    });
     lg.addAssign(mesa(p, rw));
     h.addAssign(lg);
     // (walk 4: the walk carries the hummock's own height out in the water's place, -200 less it: still far under
@@ -612,9 +662,10 @@ export function createTslMaterials(values, tex, opts = {}) {
     W.assign(select(lg.greaterThan(0.02), WALK ? float(-200.0).sub(lg) : float(-1e4), W));
     // (under water, z is how far into the water the point lies from the ice's edge)
     ridge.assign(select(and(h.lessThan(0.0), abs(kind.sub(1.0)).greaterThan(0.5)), u, ridge));
-    const thin = select(h.lessThan(ICE.newIce + 0.006), float(1.0), select(h.lessThan(ICE.refrozen + 0.01), float(0.8), select(h.lessThan(ICE.thin + 0.03), float(0.6), float(0.0))));
+    const thin = select(h.lessThan(ICE.newIce + 0.006), float(1.0), select(h.lessThan(ICE.refrozen + 0.01), float(0.8), select(h.lessThan(ICE.thin + 0.03), float(0.6), float(0.0)))).toVar();
+    if (BANK) thin.assign(select(and(wetL.greaterThan(0.5), thin.lessThan(0.9)), float(0.8), thin));
     return vec4(h, W, ridge, thin);
-  }).setLayout({ name: 'swIceGround', type: 'vec4', inputs: [{ name: 'p', type: 'vec2' }, { name: 'q', type: 'vec2' }, { name: 'A', type: 'vec4' }, { name: 'B', type: 'vec4' }, { name: 'E', type: 'vec4' }, { name: 'rw', type: 'float' }, { name: 'tw', type: 'float' }, { name: 'o0', type: 'float' }, { name: 'mk', type: 'float' }, { name: 'nb', type: 'float' }, ...(BANK ? [{ name: 'bk', type: 'vec4' }] : [])] });
+  }).setLayout({ name: 'swIceGround', type: 'vec4', inputs: [{ name: 'p', type: 'vec2' }, { name: 'q', type: 'vec2' }, { name: 'A', type: 'vec4' }, { name: 'B', type: 'vec4' }, { name: 'E', type: 'vec4' }, { name: 'rw', type: 'float' }, { name: 'tw', type: 'float' }, { name: 'o0', type: 'float' }, { name: 'mk', type: 'float' }, { name: 'nb', type: 'float' }, ...(BANK ? [{ name: 'bk', type: 'vec4' }] : []), ...(WALK ? [{ name: 'rn', type: 'vec4' }, { name: 'rd', type: 'vec4' }] : [])] });
   // ---- (round eight) the near ground's own relief (height.js polyline, fragAt, fore)
   // vec4(signed distance, s along, the nearest segment's direction)
   const polylineT = (pts, p) => {
@@ -705,11 +756,28 @@ export function createTslMaterials(values, tex, opts = {}) {
     const A = voro1(q).toVar();
     const B = voro2(q, A).toVar();
     const E = edgeInfo(A, B, q, tw, vec2(-1.0, 0.0)).toVar();
-    const g = (BANK ? iceGround(p, q, A, B, E, rw, tw, o, float(1.0), nb, bk || vec4(0.0, 0.0, ICE.seaBank.w, 0.0)) : iceGround(p, q, A, B, E, rw, tw, o, float(1.0), nb)).toVar();
+    // (calm1, walk) a rafted edge's noises here, once (iceGround rn, rd)
+    const rn = WALK ? vec4(0.0).toVar() : null, rd = WALK ? vec4(0.0).toVar() : null;
+    if (WALK && !PROF.has('c1n')) {
+      const kE = E.z.sub(select(E.z.greaterThan(9.5), float(10.0), float(0.0)));
+      const dO = select(E.w.lessThan(0.5), E.x.negate(), E.x);
+      // (the window: from the foot of the face's drift ramp at its widest, given this edge's own overlap, to where the rise's
+      // stretches fade into the plate's own 4.5 m ramp)
+      const ov0 = hash2(int(floor(E.w.mul(4096.0))), int(5)).mul(ICE.raft[1] - ICE.raft[0]).add(ICE.raft[0]);
+      If(kE.greaterThan(3.5).and(dO.greaterThan(rw.add(ov0).add(RWK.wander + RWK.fray + RWK.bury + RWK.slope).negate())).and(dO.lessThan(RWK.fadeTop[1])), () => {
+        const s = E.y, hq = E.w;
+        const nW = noise1D(s.div(RWK.wl).add(hq.mul(31.0)), 47).toVar(), nF = noise1D(s.div(RWK.frayL).add(hq.mul(17.0)), 53).toVar();
+        const nL = noise1D(s.div(RWK.len).add(hq.mul(23.0)), 61).toVar();
+        rn.assign(vec4(nW.x, nF.x, nL.x, 1.0));
+        rd.assign(vec4(nW.y.div(RWK.wl), nF.y.div(RWK.frayL), nL.y.div(RWK.len), s));
+      });
+    }
+    const args = [p, q, A, B, E, rw, tw, o, float(1.0), nb, ...(BANK ? [bk || vec4(0.0, 0.0, ICE.seaBank.w, 0.0)] : []), ...(WALK ? [rn, rd] : [])];
+    const g = iceGround(...args).toVar();
     // (round eight) the near ground's own relief, on the floe only
     const f = (PROF.has('nofore') ? float(0.0) : fore(p, rw).mul(sst(0.08, 0.15, g.x)).mul(step(-100.0, g.y))).toVar();
     g.x.addAssign(f);
-    return { q, A, B, E, g, f };
+    return { q, A, B, E, g, f, rn, rd };
   };
   // the river of sparks (height.js river), 0..1
   const river = (p) => {
@@ -1381,11 +1449,15 @@ export function createTslMaterials(values, tex, opts = {}) {
       const w0 = select(lead, float(ICE.lead[0]), float(ICE.ref[0])), w1 = select(lead, float(ICE.lead[1]), float(ICE.ref[1]));
       const w = w0.add(w1.sub(w0).mul(hq).mul(hq).mul(smoothstep(-0.5, 0.6, vnoise(vec2(s.div(19.0).add(hq.mul(13.0)), 5.5))).mul(0.65).add(0.35)));
       const rimW = select(lead, vnoise(vec2(s.div(3.1).add(hq.mul(5.0)), 8.8)).mul(0.5).add(0.5).mul(ICE.rim), float(0.0));
-      line.assign(w.add(rimW).mul(sign(d)));
+      // (calm1, BANK) an open lead has a bank several cells wide in third person: its vertices are not snapped
+      if (BANK) line.assign(select(lead, float(1e6), w.add(rimW).mul(sign(d))));
+      else line.assign(w.add(rimW).mul(sign(d)));
     });
     If(kind.greaterThan(3.5), () => {
-      const ov = hash2(int(floor(hq.mul(4096.0))), int(5)).mul(vnoise(vec2(s.div(7.0).add(hq.mul(3.0)), 1.9)).mul(0.45).add(0.55)).mul(ICE.raft[1] - ICE.raft[0]).add(ICE.raft[0]);
-      line.assign(select(hq.lessThan(0.5), ov, ov.negate()));
+      const ov = hash2(int(floor(hq.mul(4096.0))), int(5)).mul((WALK ? noise1(s.div(7.0).add(hq.mul(3.0)), 19) : vnoise(vec2(s.div(7.0).add(hq.mul(3.0)), 1.9))).mul(0.45).add(0.55)).mul(ICE.raft[1] - ICE.raft[0]).add(ICE.raft[0]);
+      const ovW = WALK ? ov.toVar() : ov;
+      if (WALK) If(abs(abs(d).sub(ov)).lessThan(cs.mul(1.6).add(RWK.wander + RWK.fray + 0.05)), () => { ovW.addAssign(raftWander(s, hq)); });
+      line.assign(select(hq.lessThan(0.5), ovW, ovW.negate()));
     });
     const target = line.add(sign(d.sub(line)).mul(0.015)).toVar();
     const delta = target.sub(d).toVar();
@@ -1490,7 +1562,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (the reach of the edge's shape, from its own number: a lead's width, a ridge's height, a raft's
     // overlap and rise)
     const wMax = select(kind.lessThan(1.5), hq.mul(hq).mul(ICE.lead[1] - ICE.lead[0]).add(ICE.lead[0] + ICE.rim), hq.mul(hq).mul(ICE.ref[1] - ICE.ref[0]).add(ICE.ref[0]));
-    const zone = select(kind.lessThan(0.5), max(rw, float(ICE.joint)).add(0.3), select(kind.lessThan(2.5), wMax.add(0.4),
+    const zone = select(kind.lessThan(0.5), max(rw, float(ICE.joint)).add(0.3), select(kind.lessThan(2.5), (BANK && !PROF.has('c1z')) ? wMax.add(select(kind.lessThan(1.5), bkW.z.mul(ICE.leadBank.w / ICE.seaBank.w).add(ICE.leadBank.jag[0][0]), float(0.0))).add(0.4) : wMax.add(0.4),
       select(kind.lessThan(3.5), WALK
         // (walk 2) a ridge cleared where the visitor stands (ridgeClear) reaches only as far as it stands, or
         // as its drifted joint: past that the ice is a plain floe, whose slope has the closed form. The
@@ -1579,8 +1651,9 @@ export function createTslMaterials(values, tex, opts = {}) {
       // (walk 4: a quad across a silhouette has a footprint metres wide; the step is held to what a pixel spans)
       const e = WALK && !strip ? max(min(e0, dist.mul(0.02)), 0.012) : e0;
       const qx = G0.q.add(vec2(e.div(ICE.floe.cell), 0.0)).toVar(), qz = G0.q.add(vec2(0.0, e.div(ICE.floe.cell))).toVar();
-      const hx = (BANK ? iceGround(xz.add(vec2(e, 0.0)), qx, A, B, edgeInfo(A, B, qx, tw, E.zw), rw, tw, oC, float(0.0), float(1.0), bkW) : iceGround(xz.add(vec2(e, 0.0)), qx, A, B, edgeInfo(A, B, qx, tw, E.zw), rw, tw, oC, float(0.0), float(1.0))).x;
-      const hz = (BANK ? iceGround(xz.add(vec2(0.0, e)), qz, A, B, edgeInfo(A, B, qz, tw, E.zw), rw, tw, oC, float(0.0), float(1.0), bkW) : iceGround(xz.add(vec2(0.0, e)), qz, A, B, edgeInfo(A, B, qz, tw, E.zw), rw, tw, oC, float(0.0), float(1.0))).x;
+      const xa = (pp, qq) => [pp, qq, A, B, edgeInfo(A, B, qq, tw, E.zw), rw, tw, oC, float(0.0), float(1.0), ...(BANK ? [bkW] : []), ...(WALK ? [G0.rn, G0.rd] : [])];
+      const hx = iceGround(...xa(xz.add(vec2(e, 0.0)), qx)).x;
+      const hz = iceGround(...xa(xz.add(vec2(0.0, e)), qz)).x;
       grad0.assign(vec2(hx.sub(h0), hz.sub(h0)).div(e).add(gMicro));
     });
     // (edge pass, BANK) the sea bank's slope, wherever the slope was not taken from the pixel quad's differences of
@@ -1647,7 +1720,12 @@ export function createTslMaterials(values, tex, opts = {}) {
     const Hf = isK(3.0).mul(1.6).add(isK(4.0).mul(0.6)).add(isK(0.0).mul(0.15));
     // (round seven: where a ridge has faded out near the visitor, its drift lies on both sides of the
     // seam; on one side only it drew a straight snow line along the seam)
-    const drift = mix(float(1.0), downwind, cfR.add(float(1.0).sub(isK(3.0))).min(1.0)).mul(exp(u.div(abs(dnw).add(0.25)).div(Hf.mul(3.0).add(0.4)).negate())).mul(Hf.div(Hf.add(0.3)));
+    // (calm1, walk: along a rafted edge the drift's reach wanders and frays along the edge, so its edge against the bare
+    // ice is not ruled parallel to the step: the pale band in after)
+    // (by the bare patches' own noise, read below: no fetch of its own)
+    const driftOf = (uu) => mix(float(1.0), downwind, cfR.add(float(1.0).sub(isK(3.0))).min(1.0)).mul(exp(uu.div(abs(dnw).add(0.25)).div(Hf.mul(3.0).add(0.4)).negate())).mul(Hf.div(Hf.add(0.3)));
+    const DRW = WALK && !strip && !PROF.has('c1s') && !PROF.has('c1d');
+    let drift = DRW ? null : driftOf(u);
     // (round six) bare patches are wind-cut: long along the wind and narrow across it, their outlines
     // combed into fingers and tails along the wind (the along-wind coordinate is sheared by a fine
     // noise across it) and frayed by the sastrugi; no tile in it, so nothing repeats
@@ -1655,6 +1733,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     const pa = ab.x.add(tailS).toVar();
     const patch = tnoise(vec2(pa.div(55.0), ab.y.div(4.5)).add(vec2(5.0, 2.0))).mul(0.62).add(tnoise(vec2(pa.div(13.0), ab.y.div(1.3))).mul(0.3))
       .add(tnoise(xz.div(90.0)).mul(0.25)).add(tnoise(vec2(pa.div(3.0), ab.y.div(0.3))).mul(0.07)).toVar();
+    if (DRW) drift = driftOf(max(u.add(isK(4.0).mul(patch).mul(1.4)), 0.0));
     const thickF = float(1.0).sub(smoothstep(0.55, 0.95, thin).mul(0.92)).sub(step(0.5, thin).mul(step(thin, 0.7)).mul(0.45));
     const snow0 = float(0.5).add(patch.mul(0.85)).add(tB.w.mul(0.15)).add(hS.mul(1.0)).add(clamp(lee.mul(1.4), -0.6, 0.9)).add(drift.mul(0.9)).sub(steep.mul(0.7)).mul(thickF).toVar();
     // on the ridges: snow on the blocks' tops and between them, bare clean faces
@@ -1780,12 +1859,21 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (its top a layer of snow, below it grey-blue ice in layers, changing along the edge)
     const albSnow0 = vec3(0.80, 0.835, 0.87);
     const faceY = positionWorld.y.sub(g.x).toVar();
-    const layers = tnoise(vec2(dot(xz, tan).div(2.5), P.y.mul(30.0))).mul(0.5).add(tnoise(vec2(dot(xz, tan).div(3.0), 3.0)).mul(0.15));
+    // (calm1, walk: the run along a face, read once: its layers and, on a rafted edge, its snow cap and its own shade)
+    const alongF = (WALK && !strip) ? tnoise(vec2(dot(xz, tan).div(3.0), 3.0)).toVar() : null;
+    const layers = tnoise(vec2(dot(xz, tan).div(2.5), P.y.mul(30.0))).mul(0.5).add((alongF || tnoise(vec2(dot(xz, tan).div(3.0), 3.0))).mul(0.15));
     const faceCol = mix(vec3(0.24, 0.35, 0.42), vec3(0.50, 0.57, 0.62), clamp(cloud.add(layers.mul(0.4)), 0.0, 1.0)).toVar();
     // (round six: the snow band on a face is read from the mesh's height, which is true only on the
     // rafted edges, whose mesh is snapped to the face; a ridge's faces take a dusting in patches instead,
     // and a few of their broken faces are clean blue-green ice)
-    faceCol.assign(mix(faceCol, albSnow0, smoothstep(-0.16, -0.05, faceY.add(tnoise(vec2(dot(xz, tan).div(0.8), 9.0)).mul(0.06))).mul(float(1.0).sub(isK(3.0))).mul(float(1.0).sub(humK))));
+    // (calm1, walk: on a rafted plate's broken edge the snow cap is broken along it, and never the snow's full white:
+    // far off the mesh's face and the formula's step part, so the band covered the whole face and drew a chalk line)
+    const RFW = WALK && !strip && !PROF.has('c1s') && !PROF.has('c1r');
+    const capK = RFW ? mix(float(1.0), smoothstep(-0.1, 0.45, alongF).mul(0.8), isK(4.0)) : float(1.0);
+    // (and the face in its own shade, by an amount wandering along the edge: a step, a lit brink over a shaded face)
+    const rfA = RFW ? mix(float(1.0), mix(float(0.55), float(0.85), alongF.mul(0.5).add(0.5)), isK(4.0)) : null;
+    faceCol.assign(mix(faceCol, (WALK && !strip) ? mix(albSnow0, albSnow0.mul(0.82), isK(4.0)) : albSnow0, smoothstep(-0.16, -0.05, faceY.add(tnoise(vec2(dot(xz, tan).div(0.8), 9.0)).mul(0.06))).mul(capK).mul(float(1.0).sub(isK(3.0))).mul(float(1.0).sub(humK))));
+    if (rfA) faceCol.mulAssign(mix(float(1.0), rfA, float(1.0).sub(foreK)));
     If(and(isK(3.0).greaterThan(0.5), steep.greaterThan(0.0)), () => {
       const dust = smoothstep(-0.15, 0.45, tnoise(xz.div(0.45).add(vec2(3.0, 8.0))).mul(0.6).add(tnoise(xz.div(0.13)).mul(0.3))).toVar();
       const clean = smoothstep(0.42, 0.7, tnoise(xz.div(1.4).add(vec2(11.0, 2.0)))).toVar();

@@ -192,6 +192,14 @@ export function floeLevel(C, qx, qy, o, bank = null) {
 }
 // (edge pass) the sea bank: on for the third-person walk (world.js), off for the look test and first person
 export const SEA_BANK = { on: false };
+// (calm1) a rafted edge in the walk: its brink wanders, its rise dies down and is drifted over in stretches
+// (ICE.raftWalk); on for the walk in both views (world.js), off for the look test and for the placements
+export const RAFT_WALK = { on: false };
+// (calm1) a 1D value noise along an edge, -1..1 (two hashes, not vnoise's four), the same in tsl-material.js noise1
+export function noise1(x, seed) {
+  const i = Math.floor(x), f = x - i, ii = i | 0, u = f * f * (3 - 2 * f);
+  return (hash2(ii, seed) + (hash2(ii + 1, seed) - hash2(ii, seed)) * u) * 2 - 1;
+}
 // the margin's jag (m) and its slope, at (x, z): two crossed waves (the long wander) and one value noise (the
 // broken run), params.js ICE.seaBank.jag
 export function seaJag(x, z) {
@@ -302,7 +310,7 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
   if (bank && Math.min(LA, LB) < 0) jw = Math.max(jw, I.joint);
   const side = sstep(-jw, jw, d);
   const Ls = LA + (LB - LA) * side;
-  let h = Ls, ridge = 0;
+  let h = Ls, ridge = 0, leadEnd = -1, wetL = 0;
   if (kind === 1 || kind === 2) {
     // a lead: open water with a rim of new ice, or refrozen; narrowing and widening along its length
     const lead = kind === 1;
@@ -310,7 +318,17 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
     const w = W0[0] + (W0[1] - W0[0]) * hq * hq * (0.35 + 0.65 * sstep(-0.5, 0.6, vnoise(s / 19 + hq * 13, 5.5)));
     const inner = 1 - sstep(w - rw, w + rw, u);
     const rimW = lead ? I.rim * (0.5 + 0.5 * vnoise(s / 3.1 + hq * 5, 8.8)) : 0;
-    const rimIn = 1 - sstep(w + rimW - rw, w + rimW + rw, u);
+    let rimIn = 1 - sstep(w + rimW - rw, w + rimW + rw, u);
+    if (lead && bank) {
+      // (calm1) a bank the mesh can carry, in third person: from the rim's middle up to the floe over leadBank.w (as wide
+      // as the sea bank is, bank[2] / seaBank.w of it), its brink wandering and frayed along the lead; never into the water
+      const LBk = I.leadBank, bw = LBk.w * bank[2] / I.seaBank.w;
+      const jag = LBk.jag[0][0] * noise1(s / LBk.jag[0][1] + hq * 11, 73);
+      rimIn = 1 - sstep(w + rimW * 0.5, w + rimW + bw + jag, u);
+      leadEnd = w + rimW + bw + jag;
+      // (its lower part wet, dark glassy ice below a brink that wanders with the bank's own: thin as a refrozen lead's)
+      wetL = rimIn >= LBk.wet[0] + jag * LBk.wet[1] ? 1 : 0;
+    }
     h = Ls + (I.newIce - Ls) * rimIn;
     h = h + ((lead ? I.sea : I.refrozen) - h) * inner;
     h = Math.min(h, Math.max(Ls, I.newIce));
@@ -388,10 +406,24 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
     const oA = hq < 0.5;                      // the overriding plate is the lesser floe's
     const dO = oA ? -d : d;                   // into the overriding plate (> 0), into the other (< 0)
     const LO = oA ? LA : LB, LU = oA ? LB : LA;
-    const ov = I.raft[0] + (I.raft[1] - I.raft[0]) * hash2(Math.floor(hq * 4096) | 0, 5) * (0.55 + 0.45 * vnoise(s / 7 + hq * 3, 1.9));
-    const rb = I.raftRise[0] + (I.raftRise[1] - I.raftRise[0]) * hq * hq;
+    let ov = I.raft[0] + (I.raft[1] - I.raft[0]) * hash2(Math.floor(hq * 4096) | 0, 5) * (0.55 + 0.45 * (RAFT_WALK.on ? noise1(s / 7 + hq * 3, 19) : vnoise(s / 7 + hq * 3, 1.9)));
+    let rb = I.raftRise[0] + (I.raftRise[1] - I.raftRise[0]) * hq * hq;
+    let bw = 0;
+    if (RAFT_WALK.on) {
+      // (calm1) the brink wanders; the rise dies down in stretches; a drift ramp lies against the face in others
+      const R = I.raftWalk;
+      // (two octaves: the long wander and a fray of notches)
+      const nW = noise1(s / R.wl + hq * 31, 47), nF = noise1(s / R.frayL + hq * 17, 53);
+      // (one noise for the low stretches and the drifted ones: they never meet)
+      const nL = noise1(s / R.len + hq * 23, 61);
+      // (the rise's stretches fade out over fadeTop m onto the plate that rides over: past it, its own ramp as before)
+      rb *= 1 + ((R.lo + (1 - R.lo) * sstep(-0.6, -0.25, nL)) * (1 - R.vary + R.vary * nF) - 1) * (1 - sstep(R.fadeTop[0], R.fadeTop[1], dO));
+      // (the face's own slope wanders too: crisp in places, broken down to a short slope in others)
+      ov += R.wander * nW + R.fray * nF;
+      bw = R.bury * sstep(0.15, 0.5, nL) + R.slope * (0.5 + 0.5 * nW);
+    }
     const top = LO + rb * (1 - sstep(0, 4.5, Math.max(dO, 0)));
-    const on = sstep(-ov - rw, -ov + rw, dO);
+    const on = sstep(-ov - rw - bw, -ov + rw, dO);
     h = LU + (Math.max(top, LU + 0.05) - LU) * on;
     if (LO < 0 || LU < 0) h = Ls;           // no rafting against open water
   }
@@ -407,13 +439,21 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
   const Lown = d < 0 ? LA : LB;
   let W = 0;
   if (hash2(own[0] - 77, own[1] + 33) < I.pPool && Lown > 0.12 && kind !== 3 && u > 2.5) W = Lown - I.pool;
+  // (calm1, a lead's bank in third person) a melt pool by a lead begins past the bank, its level sinking toward its
+  // inner end so its shore follows the ice's own relief: it had begun at a hard line 2.5 m from the lead, where its
+  // water stood over the bank's face and the grid drew the jump as saw teeth
+  if (leadEnd >= 0 && W !== 0) {
+    const uA = Math.max(2.5, leadEnd + 0.3);
+    W = u > uA ? W - 0.15 * (1 - sstep(uA, uA + 1.5, u)) : 0;
+  }
   const lg = hm + mesa(x, z, rw);
   h += lg;
   if (lg > 0.02) W = -1e4;
   // (under water, the third value is how far into the water the point lies from the ice's edge)
   if (h < 0 && kind !== 1) ridge = u;
   // thin: 1 new ice, 0.8 refrozen, 0.6 a thin floe, 0 a thick one
-  const thin = h < I.newIce + 0.006 ? 1 : h < I.refrozen + 0.01 ? 0.8 : h < I.thin + 0.03 ? 0.6 : 0;
+  let thin = h < I.newIce + 0.006 ? 1 : h < I.refrozen + 0.01 ? 0.8 : h < I.thin + 0.03 ? 0.6 : 0;
+  if (wetL && thin < 0.9) thin = 0.8;
   return [h, W, ridge, thin];
 }
 

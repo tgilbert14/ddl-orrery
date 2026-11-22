@@ -17,10 +17,13 @@
 //   transit=now|fast|off|<phase>   the transit (the engine's switch for an event, transit.js)
 
 import * as P from './params.js';
-import { ground, surface as iceOrWater, HUMMOCK_ON, SEA_BANK, openness, vnoise } from './height.js';
+import { ground, surface as iceOrWater, HUMMOCK_ON, SEA_BANK, RAFT_WALK, openness, vnoise } from './height.js';
 // (walk 2) the walk's ground carries the hummock of old pressure ice (params.js G.hummock), not the look
 // test's ledge: set before anything samples the ground
 HUMMOCK_ON.on = true;
+// (calm1) and its rafted edges are broken along their length (params.js ICE.raftWalk), in both views, the same in the
+// ground's shader (tsl-material.js WALK)
+RAFT_WALK.on = true;
 // (edge pass) a walk that starts in third person (the engine's default; not ?view=first, not the figure look
 // test) goes down to the open sea over a bank (params.js ICE.seaBank), the same in the ground's shader (scene.js
 // passes it with the figure's ground hook): the follow camera looks along the ice edge, where the floe's cut to

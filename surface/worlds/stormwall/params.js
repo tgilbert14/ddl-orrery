@@ -44,6 +44,13 @@ export const ICE = {
   raft: [0.6, 3.2],        // how far the overriding plate reaches over the other (m)
   raftRise: [0.08, 0.5],   // how far its edge stands over its own floe (a hand to most of a metre)
   rag: [0.24, 0.06],       // an edge's wander and its broken notches (m)
+  // (calm1, the walk only: height.js RAFT_WALK, tsl-material.js WALK) a rafted plate's broken edge is not one even
+  // step along its whole length: its brink wanders a further wander m over about wl m and is frayed by fray m over
+  // frayL; its rise dies down to lo of itself in stretches (len m) and varies by vary with the fray; in other stretches a
+  // drift ramp up to bury m wide lies against its face (the same noise as the low stretches), and everywhere its face slopes over up to slope m with
+  // the wander (one noise for both: where the brink juts out its face is broken down further); the rise's stretches fade
+  // out between fadeTop m onto the plate that rides over
+  raftWalk: { wander: 0.3, wl: 2.2, fray: 0.1, frayL: 0.55, lo: 0.35, len: 3.2, vary: 0.35, bury: 1.1, slope: 0.3, fadeTop: [0.4, 1.6] },
   joint: 0.7,              // a plain joint between floes is a drift of snow this wide (m), not a cut step
   microF: [1 / 9, 1 / 2.7], microA: [0.06, 0.016],  // hummocks and drifts on a floe
   pPool: 0.22, pool: 0.03,  // share of floes with melt pools, and how far below the floe's level they lie
@@ -65,6 +72,11 @@ export const ICE = {
   // to nothing in others
   seaBank: { w: 0.8, wFar: 0.012, jag: { waves: [[0.19, 0.13, 1.3, 1.6], [-0.17, 0.33, 4.1, 0.6]], noise: [6.0, 0.4] },
     slump: { k1: [0.43, -0.31], k2: [0.07, 0.11], ph: 1.7, max: 0.9, shelf: 2.5 } },
+  // (calm1) an open lead's bank in a walk in third person (with the sea bank, height.js SEA_BANK): the floe goes down
+  // to the rim of new ice over a bank w m wide (on the GPU as much wider as the sea bank widens with distance from the
+  // eye), from the rim's middle outward, its brink moved by jag [m, wavelength m]; wet: where the bank has come down past
+  // wet[0] of the way to the rim (moved by wet[1] per m of the jag) its ice is wet and dark (thin as a refrozen lead's)
+  leadBank: { w: 0.9, jag: [[0.3, 2.7]], wet: [0.6, 0.6] },
   windDeg: -40,            // the wind blows toward this heading (sastrugi, scour, drifts, blowing snow,
                            // rime): from behind the visitor's right, so the rimed faces look back at them
 };
