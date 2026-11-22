@@ -196,7 +196,8 @@ export function makeTransitShade({ tnoise, lamp = null }) {
         // (events2) each tower as a structure, not a smudge: its own blocky, broken profile (a wide base, stepped shoulders,
         // uneven left and right, a broken top, never a point), its edges firm, its foot on the ice and lost in the low snow;
         // its numbers (bearing, size, foot, how dark) the camera's, worked out on the CPU each frame
-        TU.tw.forEach((tw, i) => If(tw.w.greaterThan(0.5), () => {
+        // (not over the figure: built into its cloth's shader the shades moved two calm pixels on WebGL2 at the ledge)
+        if (kind !== 'figure') TU.tw.forEach((tw, i) => If(tw.w.greaterThan(0.5), () => {
           const t2 = TU.tw2[i];
           const dA0 = azR.sub(tw.x).toVar();
           const dA = dA0.sub(float(2 * Math.PI).mul(dA0.div(2 * Math.PI).add(0.5).floor())).toVar();
