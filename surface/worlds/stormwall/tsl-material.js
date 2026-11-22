@@ -2091,7 +2091,7 @@ export function createTslMaterials(values, tex, opts = {}) {
           vein.assign(float(1.0).sub(smoothstep(0.0, vw, nv)).mul(0.35).add(exp(nv.div(vw.mul(-2.5))).mul(0.5)).mul(float(1.0).sub(smoothstep(60.0, 90.0, dW))));
         });
         // (in stretches, and at depths varying along it)
-        const stretch = smoothstep(0.1, 0.55, tnoise(xz.div(7.5).add(vec2(11.0, 3.0)))).mul(tnoise(xz.div(3.1).add(vec2(2.0, 9.0))).mul(0.3).add(0.7)).toVar();
+        const stretch = smoothstep(0.15, 0.55, tnoise(xz.div(4.2).add(vec2(11.0, 3.0)))).mul(tnoise(xz.div(3.1).add(vec2(2.0, 9.0))).mul(0.3).add(0.7)).toVar();
         // (through the ice above it: clear and thin ice let it through, thicker ice a faint bloom, snow nothing; the thickness
         // varies by the ice's own noise)
         const thick = smoothstep(-0.3, 0.6, tnoise(xz.div(4.3).add(vec2(6.0, 6.0)))).mul(0.6).add(tB.x.mul(0.4)).toVar();
@@ -2102,7 +2102,9 @@ export function createTslMaterials(values, tex, opts = {}) {
         const grain = tI.x.mul(0.5).add(tB.z.mul(0.4)).add(0.55);
         const L = joint.mul(1.0).add(vein.mul(0.9)).mul(stretch).add(glowT).mul(fl.x).add(joint.add(vein.mul(0.5)).mul(stretch).mul(fl.y)).mul(thru).mul(grain).toVar();
         const Lc = float(1.0).sub(exp(L.mul(-2.0)));
-        col.addAssign(U.uSparkCol.mul(vec3(0.85, 0.85, 1.15)).mul(Lc).div(U.uExposure).mul(5.0));
+        // (events4: two to three times brighter within about 30 m of the walker, nearly gone in a flash)
+        const nearB = smoothstep(40.0, 12.0, dW).mul(1.6).add(1.0).mul(float(1.0).sub(TS.U.flash.x.mul(0.85)));
+        col.addAssign(U.uSparkCol.mul(vec3(0.85, 0.85, 1.15)).mul(Lc).mul(nearB).div(U.uExposure).mul(5.0));
       });
     });
     // (round seven) the light comes up through the floe's own fractures: the joints between floes (and

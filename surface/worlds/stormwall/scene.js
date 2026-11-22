@@ -102,6 +102,9 @@ export async function makeGraphics(opts = {}) {
   // person): every time's ground and ridge materials are built with it; first person builds them as before
   let figHook = null, traceHook = null;
   const figLight = createFigureLight();
+  // (events4) the figure's haze, for the transit to veil it toward the squall (no shader of the figure's changes); reset
+  // writes the time's own values back
+  TSTATE.fig = { haze: figLight.haze, horizon: figLight.U.uHorizon, reset: () => { const L = looks[active]; if (L) figLight.setTime(L.values, L.name); } };
 
   function lookOf(name) {
     if (!looks[name]) {

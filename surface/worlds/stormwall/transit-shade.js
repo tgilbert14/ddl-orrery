@@ -262,8 +262,13 @@ export function makeTransitShade({ tnoise, lamp = null }) {
         const az = max(dot(hzW, wd), 0.0);
         const wide = pow(az, 3.0).mul(tnoise(vec2(atan(hzW.y, hzW.x).mul(5.0), 6.6)).mul(0.35).add(0.75)).toVar();
         const el = atan(rd.y, length(rd.xz));
-        const topW = tnoise(vec2(atan(hzW.y, hzW.x).mul(9.0), 2.4)).mul(0.025).add(0.05);
-        const gap = wide.mul(float(1.0).sub(smoothstep(topW.mul(0.4), topW, el))).mul(smoothstep(-0.12, 0.0, el));
+        // (events4: its top a wide soft boundary torn at three scales, the murk hanging into it in ragged curtains; graded
+        // from the horizon at the sun's bearing; it widens over the phase, narrow at first)
+        const azA = atan(hzW.y, hzW.x).toVar();
+        const topW = tnoise(vec2(azA.mul(4.0), 2.4)).mul(0.02).add(tnoise(vec2(azA.mul(13.0), 7.7)).mul(0.012)).add(tnoise(vec2(azA.mul(37.0), 4.1)).mul(0.006)).add(0.055).toVar();
+        const hang = smoothstep(-0.1, 0.7, tnoise(vec2(azA.mul(9.0), el.mul(4.0).add(3.3))).mul(0.6).add(tnoise(vec2(azA.mul(23.0), el.mul(9.0).add(1.1))).mul(0.4))).mul(smoothstep(0.0, topW.mul(1.5), el)).mul(0.55);
+        const up = float(1.0).sub(smoothstep(topW.mul(-0.3), topW.mul(2.6), el)).toVar();
+        const gap = pow(az, mix(float(28.0), float(6.0), TU.warm.x)).mul(pow(up, 1.6)).mul(float(1.0).sub(hang)).mul(smoothstep(-0.12, 0.0, el));
         const rake = pow(az, 2.0).mul(smoothstep(0.0, -0.06, el)).mul(smoothstep(-0.5, -0.06, el)).mul(0.45);
         cm.addAssign(TU.warmCol.mul(TU.warm.x).mul(gap.mul(0.9).add(rake)));
       });

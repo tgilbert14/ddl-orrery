@@ -128,5 +128,6 @@ export function createFigureLight() {
       return col;
     },
   };
-  return { U, setTime, finish, light };
+  // (events4) haze: the cloth's haze per metre, which the transit drives (with uHorizon, its colour) while the squall is
+  return { U, setTime, finish, light, haze: uHaze };
 }

@@ -32,7 +32,8 @@
 // the ice is a still glow; the dome only clears the air.
 import { cameraPosition } from 'three/tsl';
 import { TU, TSTATE, TOWERS } from './transit-shade.js';
-import { LOOKS, DEG } from './params.js';
+import { LOOKS, DEG, FIGURE } from './params.js';
+const FIG_HAZE = Object.fromEntries(Object.entries(FIGURE).map(([k, v]) => [k, v.cloth.haze]));
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -345,6 +346,18 @@ function createTransit({ reduced, rnd, mode }) {
       // deep inside, nothing of the sky gets through
       const deep = S.F < -S.El - 60 && S.Tr > S.Et + 80 && S.presence > 0.999 && S.sigma > 0.04;
       TU.skyGone.value = deep ? 1 : 0;
+      // (events4) the figure, veiled toward the squall's own light through its existing haze (figure-light.js: col toward
+      // horizon x 0.6 by 1 - exp(-d haze)): per metre the squall's density about the camera and the figure, more in a flash
+      if (TSTATE.fig && view !== 'first') {
+        const dIn = densAt(S, cu, cv);
+        const ex = (LOOKS[TSTATE.active] || LOOKS.near).exposure;
+        const fe = S.flash ? S.flash.e : 0;
+        const k = dIn * S.sigma * 0.55 * (1 + 1.8 * fe);
+        const base = (FIG_HAZE[TSTATE.active] ?? 0.002);
+        TSTATE.fig.haze.value = base + (k - base) * Math.min(1, dIn * 1.5);
+        const c = S.cEye.map((v, i) => (v + T.flashCol[i] * fe * 0.55) / ex / 0.6);
+        TSTATE.fig.horizon.value.set(c[0], c[1], c[2]);
+      }
       // (scripts, timing: parts switched off; TSTATE.dbg)
       const D = TSTATE.dbg;
       TU.dbgK.value.set(D?.has('face') ? 1 : 0, D?.has('lamp') ? 1 : 0, D?.has('rag') ? 1 : 0, 0);
@@ -406,6 +419,7 @@ function createTransit({ reduced, rnd, mode }) {
     release() {
       S = null; hold = { k: 0, on: false, x: 0, z: 0 }; ending = null; asked = null; camK = 0; rIdx = -1; flashes = [];
       TU.on.value = 0; TU.skyGone.value = 0; TU.dim.value = 0;
+      TSTATE.fig?.reset();
       TU.front.value.set(1e5, 1e5, T.El, T.Et);
       TU.med.value.set(T.sigma.core, T.pocket.third, T.H[0], 0);
       TU.med2.value.set(0, 0, T.hazeLam, T.hazeH);
