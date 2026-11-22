@@ -292,9 +292,10 @@ export function makeTransitShade({ tnoise, lamp = null }) {
         // (dome1: its width by the phase's clock, TU.gap.x the exponent: a few degrees at first, opening slowly; the rake on
         // the ice as narrow as the gap at first. Before it, a thin warm line along the ice at the horizon, broken along it)
         const gap = pow(az, TU.gap.x).mul(pow(up, 1.6)).mul(float(1.0).sub(hang)).mul(smoothstep(-0.12, 0.0, el)).mul(TU.gap.w);
-        const rake = pow(az, max(TU.gap.x.mul(0.35), 2.0)).mul(smoothstep(0.0, -0.06, el)).mul(smoothstep(-0.5, -0.06, el)).mul(0.45).mul(TU.gap.w.mul(0.7).add(0.3));
+        const rake = pow(az, max(TU.gap.x.mul(0.12), 2.0)).mul(smoothstep(0.0, -0.06, el)).mul(smoothstep(-0.5, -0.06, el)).mul(0.45).mul(TU.gap.w.mul(0.7).add(0.3));
         const lq = el.add(0.002).div(0.0045);
-        const line = pow(az, 6.0).mul(exp(lq.mul(lq).negate())).mul(tnoise(vec2(azA.mul(40.0), 1.3)).mul(0.35).add(0.75)).mul(TU.gap.z).mul(0.6);
+        // (a few degrees each side of the sun's bearing, fading out along the horizon, broken into lit stretches)
+        const line = pow(az, 70.0).mul(exp(lq.mul(lq).negate())).mul(smoothstep(-0.8, 0.6, tnoise(vec2(azA.mul(45.0), 1.3))).mul(0.6).add(0.4)).mul(TU.gap.z).mul(0.7);
         cm.addAssign(TU.warmCol.mul(TU.warm.x.mul(gap.mul(0.9).add(rake)).add(line)));
       });
       // (display values: the time's exposure taken out)
