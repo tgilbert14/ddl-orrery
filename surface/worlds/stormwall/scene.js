@@ -409,7 +409,7 @@ export async function makeGraphics(opts = {}) {
       for (const M of [L.mats, L.matsT]) {
         if (!M) continue;
         for (const k in UNIFORM_TYPES) if (k !== 'uPxA') M.set(k, k === 'uSparkCol' || k === 'uBudCol' ? C.u[k].map((x) => x * xg) : C.u[k]);
-        M.set('uFigK', figK); M.set('uFigK2', figK2); M.set('uShL', shL); M.set('uSkyD1', sk1); M.set('uSkyD2', sk2); M.set('uSkyD3', sk3);
+        M.set('uFigK', figK); M.set('uFigK2', M === L.matsT && TSTATE.poolK !== undefined && TSTATE.poolK !== 1 ? [figK2[0] * TSTATE.poolK, figK2[1], figK2[2], figK2[3]] : figK2);   // (dome1: the transit's set only, the hold's wider pool) M.set('uShL', shL); M.set('uSkyD1', sk1); M.set('uSkyD2', sk2); M.set('uSkyD3', sk3);
       }
     }
     // every frame: the change's clock, the sets on screen, their numbers, the bakes

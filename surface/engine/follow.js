@@ -271,6 +271,9 @@ export function createFollow({ reduced = false } = {}) {
     // stay readable in 8 m of visibility; f.storm is eased by the caller (about 3 s). Also under
     // reduced motion: it is slow, and without it the figure is lost in the dust
     if (f.storm > 0) Lt += (Math.min(Lt, f.stormBoom) - Lt) * f.storm;
+    // (dome1) an event's view let out and tilted up (f.evOut m, f.evUp rad; both eased); inert when neither is given
+    if (f.evUp || s.evUp) { s.evUp = (s.evUp || 0) + ((f.evUp || 0) - (s.evUp || 0)) * (1 - Math.exp(-dt / 1.6)); if (s.evUp < 1e-4 && !f.evUp) s.evUp = 0; }
+    if (f.evOut) Lt = Math.max(Lt, f.evOut);
     s.Lt = Lt;
     const tauL = Lt > s.L ? (airK > 0.1 ? 0.7 : 2.2) : 0.9;
     s.L += (Lt - s.L) * (1 - Math.exp(-dt / tauL));
@@ -323,7 +326,7 @@ export function createFollow({ reduced = false } = {}) {
       [s.piv[1], s.pv[1]] = spring(s.piv[1], s.pv[1], pt[1], (4.5 + 4.5 * s.sm) * (1 - (1 - FOLLOW.airLag) * airK), dt);
     }
     // in a leap the boom also tilts up a little, so the landing past a brink is seen over its lip
-    const b = clearBoom(s.piv, s.yaw, Math.min(FOLLOW.elevMax, s.elev + FOLLOW.airTilt * airK), s.L);
+    const b = clearBoom(s.piv, s.yaw, Math.min(FOLLOW.elevMax, s.evUp ? s.elev + FOLLOW.airTilt * airK + s.evUp : s.elev + FOLLOW.airTilt * airK), s.L);
     // the slide view relaxes the line clearance; not while a leap's landing past a brink settles
     // (the feet would drop behind the lip)
     const relax = 0.6 * sm * (1 - airK);

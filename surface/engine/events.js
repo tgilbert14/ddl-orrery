@@ -191,8 +191,11 @@ export function createDirector({ defs, seed = null, url = null, testMode = false
       const c = e.ev.camera();
       if (c) {
         camAmt = c.amount; if (c.boom !== undefined) camBoom = c.boom;
-        return { storm: camAmt, stormBoom: camBoom, lift: c.lift || 0, toward: reduced ? null : c.toward || null, shake: reduced ? 0 : c.shake || 0,
+        const o = { storm: camAmt, stormBoom: camBoom, lift: c.lift || 0, toward: reduced ? null : c.toward || null, shake: reduced ? 0 : c.shake || 0,
           cutTo: reduced ? c.cutTo || null : null };
+        // (dome1) optional, none under reduced motion: the boom tilted up by `up` rad and let out to at least `out` m
+        if (!reduced && (c.up || c.out)) { o.evUp = c.up || 0; o.evOut = c.out || 0; }
+        return o;
       }
     }
     return { storm: camAmt, stormBoom: camBoom === Infinity ? 0 : camBoom, lift: 0, toward: null, shake: 0 };

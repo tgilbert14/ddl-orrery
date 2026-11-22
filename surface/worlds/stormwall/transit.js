@@ -90,10 +90,22 @@ export const TRANSIT = {
     // none under reduced motion); the camera's own clear pocket `pocket` m, as without the hold (it was shrunk to 2.5 m:
     // from 9.5 m off, the dome then sat behind 7 m of snow and the hold made the view murkier); the lantern's pool
     // brighter by `lamp` at full hold (the engine's storm lamp multiplier; was 1.8)
-    back: 2.5, pocket: 7, lamp: 3.0 },
+    back: 2.5, pocket: 7, lamp: 3.0,
+    // (dome1) the view while it holds (not under reduced motion, not in first person): the boom let out to `out` m and
+    // tilted up `up` rad (landscape; `outP`, `upP` in portrait, so the pocket's whole width is in the narrow frame); the
+    // lantern's pool wider (its fall-off's exponent x `pool` at full hold); the figure's veil thinned to `veil` of itself
+    out: 13.5, up: 0.2, outP: 17, upP: 0.3, pool: 0.45, veil: 0.25,
+    // the drift piling at its foot: builds over `pile` s of holding; once let go, blown away over `blow` s
+    pile: 7, blow: 26 },
   // the trace fills in (heal rate multiplier) in the squall
   heal: { front: 3, inside: 12 },
+  // (dome1) the clearing's warm gap: its half width (deg) by the phase's time [t, deg, deg/s] (a few degrees at first,
+  // opening slowly), the share of its height by then, and the thin warm line along the ice before it
+  gapHw: [[0, 1.2, 0], [4, 1.6, 0.2], [8, 3.5, 0.6], [12, 7, 1.0], [16, 12, 1.1], [20, 16, 0.8]],
+  gapAfter: 17,     // after: the exponent as it was (16 degrees half width)
 };
+// the exponent of cos(azimuth) whose value is a half at hw degrees
+const gapExp = (hw) => Math.log(0.5) / Math.log(Math.cos(hw * DEG));
 
 export const def = {
   name: 'transit',
@@ -135,6 +147,7 @@ function createTransit({ reduced, rnd, mode }) {
   let clock = 0, runsClock = 0;  // curtains (m advected along the wind), runs (m)
   let flashes = [], nextFlash = 2;
   let hold = { k: 0, on: false, x: 0, z: 0 };
+  let ring = { x: 0, z: 0, k: 0, e: 0, held: 0 };   // (dome1) the drift at the dome's foot: amount, how far blown away, time held
   let answer = null;            // { x, z, t }
   let ending = null;            // { name, t }
   let asked = null;             // the time last asked for
@@ -146,7 +159,7 @@ function createTransit({ reduced, rnd, mode }) {
 
   function reset() {
     flashes = []; nextFlash = 2 + rnd() * 2; asked = null; ending = null; rIdx = -1;
-    hold = { k: 0, on: false, x: 0, z: 0 };
+    hold = { k: 0, on: false, x: 0, z: 0 }; ring = { x: 0, z: 0, k: 0, e: 0, held: 0 };
   }
 
   // the sheet light's envelope at the live time, and its bearing
@@ -216,10 +229,12 @@ function createTransit({ reduced, rnd, mode }) {
       s.windK = lerp(0.9, 0.2, sstep(4, D.clearing, t)); s.heal = lerp(T.heal.inside, 1, sstep(8, 16, t));
       s.camT = 1 - sstep(9, 15, t); s.inside = 1 - sstep(10, 14, t); s.time = 'after'; s.timeS = t / D.clearing;
       s.warm = sstep(0, 10, t) * (1 - sstep(14, 20, t) * 0.5); s.toward = t > 4 ? 'trail' : null; s.trag = T.trag;
+      // (dome1) the gap a few degrees wide and low at first, opening over the phase; before it, a thin warm line on the ice
+      s.gap = [gapExp(knots(T.gapHw, t)), lerp(0.3, 1, sstep(3, 15, t)), sstep(0.5, 3.5, t) * (1 - sstep(7, 12, t)), sstep(2.5, 7, t)];
       s.cEye = lerp3(T.cEye, T.cEyeClear, sstep(8, 18, t)); s.cUp = lerp3(T.cUp, T.cEye, sstep(14, 20, t));   // (events3: the murk overhead dark until it has thinned)
     } else if (phase === 'after') {
       s.F = -2000; s.Tr = -320 - 55 * t; s.presence = 1 - sstep(25, 50, t); s.H = T.H[2]; s.sigma = T.sigma.clearing; s.time = 'after'; s.trag = T.trag;
-      s.cEye = T.cEyeClear; s.cUp = T.cEye; s.warm = 0.5 * (1 - sstep(10, 40, t));
+      s.cEye = T.cEyeClear; s.cUp = T.cEye; s.warm = 0.5 * (1 - sstep(10, 40, t)); s.gap = [T.gapAfter, 1, 0, 1];
     } else if (phase === 'return') {
       s.time = 'far'; s.timeS = Math.min(1, t / 20);
     }
@@ -283,6 +298,14 @@ function createTransit({ reduced, rnd, mode }) {
         if (moved > 0.5 || speed > 0.35 || local < 0.15) hold.on = false;
       }
       hold.k = hold.on ? Math.min(1, hold.k + dt / T.dome.rise) : Math.max(0, hold.k - dt / T.dome.fall);
+      // (dome1) the drift at its foot: piles up while it holds (none under reduced motion), stays where it was when let go
+      // and is blown away there (its noise eaten through, not faded evenly)
+      if (!reduced) {
+        if (hold.on) {
+          if (ring.e > 0 || ring.held === 0 || Math.hypot(ring.x - hold.x, ring.z - hold.z) > 0.5) ring = { x: hold.x, z: hold.z, k: 0, e: 0, held: 1e-6 };
+          ring.held += dt * hold.k; ring.k = sstep(0, T.dome.pile, ring.held); ring.e = 0;
+        } else if (ring.k > 0) { ring.e += dt / T.dome.blow; if (ring.e >= 1) ring = { x: 0, z: 0, k: 0, e: 0, held: 0 }; }
+      }
       camK += ((view === 'third' ? S.camT : 0) - camK) * (1 - Math.exp(-dt / 2.5));
       if (camK < 1e-3 && !S.camT) camK = 0;
       // the time of day this phase wants. (light1) A change of light the transit drives by its own clock (light.js):
@@ -336,6 +359,11 @@ function createTransit({ reduced, rnd, mode }) {
       TU.warm.value.set(S.warm, kd[0], kd[1], kd[2]); TU.warmCol.value.set(...T.warmCol);
       TU.curt.value.set(clock, reduced ? 0.55 : 0.75, 0.32, 3 / Math.max(S.sigma, 0.02));
       TU.dome.value.set(hold.x, hold.z, T.dome.r, hold.k);
+      TU.ring.value.set(ring.x, ring.z, ring.k, ring.e);
+      const g = S.gap || [T.gapAfter, 1, 0, 1];
+      TU.gap.value.set(g[0], g[1], g[2], g[3]);
+      // (the lantern's pool in the transit's set only: its fall-off wider while the dome holds)
+      TSTATE.poolK = 1 - (1 - T.dome.pool) * hold.k;
       TU.bend.value.set(S.bend, 0.5);
       TU.trag.value = S.trag || 0;
       // (the light goes as the face comes: the shelf over the plain; none once inside, where the squall's own light is)
@@ -350,7 +378,7 @@ function createTransit({ reduced, rnd, mode }) {
         const dIn = densAt(S, cu, cv);
         const ex = TU.expo.value;
         const fe = S.flash ? S.flash.e : 0;
-        const k = dIn * S.sigma * 0.55 * (1 + 1.8 * fe);
+        const k = dIn * S.sigma * 0.55 * (1 + 1.8 * fe) * (1 - (1 - T.dome.veil) * hold.k);
         const base = TSTATE.light?.cur ? TSTATE.light.cur.cloth.haze : (FIG_HAZE[TSTATE.active] ?? 0.002);
         TSTATE.fig.haze.value = base + (k - base) * Math.min(1, dIn * 1.5);
         const c = S.cEye.map((v, i) => (v + T.flashCol[i] * fe * 0.55) / ex / 0.6);
@@ -377,7 +405,11 @@ function createTransit({ reduced, rnd, mode }) {
       if (!S || !pos) return null;
       // (events2: toward the bearing where the face takes the nearest towers (820 m at -21, 4.2 km at -60): two in view)
       const tw = S.toward === 'lead' ? [pos[0] + Math.cos(T.watchDeg * DEG) * 600, pos[1] + Math.sin(T.watchDeg * DEG) * 600, 'transit-lead'] : S.toward === 'trail' ? [pos[0] + nT[0] * 600, pos[1] + nT[1] * 600, 'transit-trail'] : null;
-      return { boom: T.boom + T.dome.back * hold.k * (view === 'third' && !reduced ? 1 : 0), amount: camK, lift: S.lift, toward: tw, shake: S.inside ? 0.3 * (S.gust ?? 0.5) : 0, cutTo: reduced && tw ? tw : null };
+      // (dome1) while it holds: let out and tilted up, more in portrait (none under reduced motion, nor in first person)
+      const hk = view === 'third' && !reduced ? hold.k : 0;
+      const port = typeof window !== 'undefined' && window.innerWidth < window.innerHeight;
+      return { boom: T.boom + T.dome.back * hk, amount: camK, lift: S.lift, toward: tw, shake: S.inside ? 0.3 * (S.gust ?? 0.5) * (1 - hk) : 0, cutTo: reduced && tw ? tw : null,
+        up: hk > 0 ? (port ? T.dome.upP : T.dome.up) * hk : 0, out: hk > 0.05 ? (port ? T.dome.outP : T.dome.out) : 0 };
     },
     trace() { return S ? { healMul: S.heal } : null; },
     figure() {
@@ -395,7 +427,7 @@ function createTransit({ reduced, rnd, mode }) {
     },
     state() {
       return { F: S ? +S.F.toFixed(1) : null, Tr: S ? +S.Tr.toFixed(1) : null, sigma: S ? +S.sigma.toFixed(4) : 0, presence: S ? S.presence : 0,
-        flash: S ? +(S.flash?.e ?? 0).toFixed(3) : 0, flood: S && S.flood ? +S.flood.c.toFixed(1) : null, hold: +hold.k.toFixed(3), answer: answer ? +answer.t.toFixed(2) : null,
+        flash: S ? +(S.flash?.e ?? 0).toFixed(3) : 0, flood: S && S.flood ? +S.flood.c.toFixed(1) : null, hold: +hold.k.toFixed(3), ring: +ring.k.toFixed(3), ringE: +ring.e.toFixed(3), answer: answer ? +answer.t.toFixed(2) : null,
         camK: +camK.toFixed(3), active: TSTATE.active, want: S ? S.time : null, ending: ending ? ending.name : null };
     },
     sound() {
@@ -415,14 +447,14 @@ function createTransit({ reduced, rnd, mode }) {
       if (o.how === 'skip') camK = ['inside'].includes(o.phase) || (o.phase === 'clearing') ? 1 : 0;
     },
     release() {
-      S = null; hold = { k: 0, on: false, x: 0, z: 0 }; ending = null; asked = null; camK = 0; rIdx = -1; flashes = [];
+      S = null; hold = { k: 0, on: false, x: 0, z: 0 }; ring = { x: 0, z: 0, k: 0, e: 0, held: 0 }; TSTATE.poolK = 1; ending = null; asked = null; camK = 0; rIdx = -1; flashes = [];
       TU.on.value = 0; TU.skyGone.value = 0; TU.dim.value = 0;
       TSTATE.fig?.reset();
       TU.front.value.set(1e5, 1e5, T.El, T.Et);
       TU.med.value.set(T.sigma.core, T.pocket.third, T.H[0], 0);
       TU.med2.value.set(0, 0, T.hazeLam, T.hazeH);
       TU.flash.value.set(0, 1, 0, 0); TU.warm.value.set(0, 0, 1, 0);
-      TU.dome.value.set(0, 0, T.dome.r, 0); TU.bend.value.set(0, 0.5);
+      TU.dome.value.set(0, 0, T.dome.r, 0); TU.ring.value.set(0, 0, 0, 0); TU.gap.value.set(T.gapAfter, 1, 0, 1); TU.bend.value.set(0, 0.5);
       TU.flood.value.set(0, 40, 0, 0);
       TU.glow.value = answer ? 1 : 0;
     },
