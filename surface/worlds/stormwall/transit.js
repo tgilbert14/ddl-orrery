@@ -101,8 +101,11 @@ export const def = {
   graphics: (gctx) => {
     // the lantern's uniforms for the glow in the snow (scene.js builds the materials after this)
     TSTATE.lamp = gctx.lamp || null;
-    // (?prof=nofigfog, timing scripts only: no squall over the figure)
-    if (typeof location !== 'undefined' && (new URLSearchParams(location.search).get('prof') || '').split(',').includes('nofigfog')) return {};
+    // (events3) no squall over the figure: any of it built into the figure's materials (even the lean form, murkFig, with its
+    // uniforms in the render group) cost WebGL2 0.3 to 0.4 ms a walking frame in calm (`work/events3/logs/walkperf*.jsonl`:
+    // base 9.87 to 9.98, with it 10.28 to 10.35, without it 10.00 to 10.06). The figure stands in the camera's clear pocket;
+    // ?prof=figfog builds it again (scripts only)
+    if (!(typeof location !== 'undefined' && (new URLSearchParams(location.search).get('prof') || '').split(',').includes('figfog'))) return {};
     return {
       // over the figure's pixels (the engine's Pilgrim): the squall, softened so the figure stays readable; the
       // lantern's glass only a little

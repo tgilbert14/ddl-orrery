@@ -104,7 +104,23 @@ export function makeTransitShade({ tnoise, lamp = null }) {
   // The squall over col (a vec3 var, changed in place) for a view ray from ro along unit rd ending at dist.
   // o.expo: the time's exposure node; o.kind: 'ground' | 'sky' | 'thing' | 'figure' | 'glass'
   // o.alphaOut (a float var): the squall's own opacity is written there (the sky's veil: col starts black)
+  // (events3) over the figure, a lean form: the slab's two ramps, the camera's pocket and the dome, at half density, in the
+  // squall's own light; the full form built into the cloth's shaders cost WebGL2 about 0.35 ms a walking frame in calm
+  function murkFig(col, { ro = cameraPosition, rd, dist, expo }) {
+    If(TU.on.greaterThan(0.5), () => {
+      const rel = ro.xz.sub(TU.org.xz);
+      const L = min(dist, 200.0);
+      const p = max(rampInt(dot(rel, nL).sub(TU.front.x).div(TU.front.z), dot(rd.xz, nL).div(TU.front.z), L)
+        .add(rampInt(TU.front.y.sub(dot(rel, nT)).div(TU.front.w), dot(rd.xz, nT).negate().div(TU.front.w), L)).sub(L), 0.0).toVar();
+      const Lb = min(L, TU.med.y);
+      p.subAssign(TU.med2.x.mul(Lb.sub(Lb.mul(Lb).div(TU.med.y.mul(2.0)))).add(TU.dome.w.mul(min(L, TU.dome.z.mul(1.5)))));
+      const a = float(1.0).sub(exp(max(p, 0.0).mul(TU.med.x).mul(TU.med.w).mul(TU.bend.y).negate()));
+      const cm = mix(TU.cEye, TU.cUp, smoothstep(0.02, 0.75, rd.y)).add(TU.flashCol.mul(TU.flash.x).mul(0.5)).div(expo);
+      col.assign(mix(col, cm, a));
+    });
+  }
   function murk(col, { ro = cameraPosition, rd, dist, expo, kind = 'thing', alphaOut = null }) {
+    if (kind === 'figure') return murkFig(col, { ro, rd, dist, expo });
     If(TU.on.greaterThan(0.5), () => {
       const org = TU.org;
       const L = min(dist, 30000.0).toVar();
