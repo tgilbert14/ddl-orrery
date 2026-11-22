@@ -98,14 +98,16 @@ export async function makeGraphics() {
   const stand = [POSES.stand.x, POSES.stand.z];
   // (fig1) the figure's ground hook (engine figure.js groundHook), when the engine asks for it (third
   // person): every time's ground and ridge materials are built with it; first person builds them as before
-  let figHook = null;
+  let figHook = null, traceHook = null;
   const figLight = createFigureLight();
 
   function lookOf(name) {
     if (!looks[name]) {
       const values = lookUniforms(name, 'a', 0, stand);
       const figure = figHook ? { hook: figHook, ...FIGURE[name] } : undefined;
-      looks[name] = { name, values, mats: createTslMaterials(values, ice, { walk: true, sky: WALK_SKY[name], prof: PROF, ...(figure ? { figure } : {}) }), extras: null, compiled: false, fog: false };
+      // (trace1) the walker's trace (trace.js hook) with the figure's ground: a walk started in third person
+      const trace = figure && traceHook && !PROF.has('notrace') ? traceHook : null;
+      looks[name] = { name, values, mats: createTslMaterials(values, ice, { walk: true, sky: WALK_SKY[name], prof: PROF, ...(figure ? { figure } : {}), ...(trace ? { trace } : {}) }), extras: null, compiled: false, fog: false };
     }
     return looks[name];
   }
@@ -114,6 +116,7 @@ export async function makeGraphics() {
   function createMaterials(values, opts = {}) {
     active = values.name;
     figHook = opts.walk?.figure || null;
+    traceHook = opts.walk?.trace || null;
     const L = lookOf(active);
     figLight.setTime(L.values, L.name);
     return {

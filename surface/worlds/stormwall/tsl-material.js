@@ -171,6 +171,11 @@ export function createTslMaterials(values, tex, opts = {}) {
   // (edge pass) the sea bank (height.js SEA_BANK, params.js ICE.seaBank): built with the figure's ground (the walk
   // in third person); world.js turns the CPU's on for the same walks. Without it the floes go at the level line
   const BANK = WALK && !!opts.figure && !PROF.has('nobank');
+  // (trace1) the walker's trace (trace.js hook; scene.js passes it with the figure's ground): a trodden trail in the
+  // snow, seen by its shading only, a scuff and the staff's ticks on bare ice; nothing on water or a bank's face.
+  // Every term is inside a branch on the trace's own uniform (on once something is stamped), so a ground that
+  // has not been walked on is drawn exactly as before
+  const TR = FIG && opts.trace ? opts.trace : null;
   // ---------------------------------------------------------------- uniforms
   const GLOWLOOK = values.uRiverB[1] > 0.3;   // (round eight) near: the lit fracture is built
   const U = {};
@@ -1697,6 +1702,22 @@ export function createTslMaterials(values, tex, opts = {}) {
     }
     const inSC = inS;
     snowM.mulAssign(float(1.0).sub(inSC.mul(0.97)));
+    // (trace1) the walker's trace here (trace.js): its slope, relief, trodden snow, scuff and staff ticks, read once
+    // at the top level; where it may show: the snow (trS) and bare ice (trI), neither on a steep face, nor within a
+    // couple of centimetres of the water's level (a floe's melt pool lies 3 cm under it) nor on the sea bank's face,
+    // and its relief eased off where a pixel spans more
+    // than a dozen centimetres (beyond, only the trodden tone: a greyer, flatter line)
+    const TRc = TR && !strip ? FIG.trace : null;
+    const trH = TRc ? TR({ xz, fw }) : null;
+    const trS = TRc ? float(0.0).toVar() : null, trI = TRc ? float(0.0).toVar() : null, trR = TRc ? float(0.0).toVar() : null;
+    if (TRc) If(trH.live, () => {
+      // (the bank's face as the bank's shading takes it: low over the open sea's water and sloping)
+      const face = BANK ? float(1.0).sub(smoothstep(0.1, 0.3, g.x)).mul(smoothstep(0.12, 0.4, slope)).mul(bankOf) : float(0.0);
+      const dry = sst(0.006, 0.03, g.x.sub(g.y)).mul(float(1.0).sub(face)).mul(float(1.0).sub(steep));
+      trS.assign(snowM.mul(dry));
+      trI.assign(float(1.0).sub(snowM).mul(dry));
+      trR.assign(float(1.0).sub(smoothstep(0.12, 0.5, fw)));
+    });
 
     // ---- the normal: the floes, the ice's own scour and fractures where it is bare, sastrugi in the
     // snow, frost grain
@@ -1705,6 +1726,8 @@ export function createTslMaterials(values, tex, opts = {}) {
     const gFace = tan.mul(sl(tZ).x.mul(0.3)).mul(float(1.0).sub(foreK)).mul(float(1.0).sub(humK.mul(0.8)));
     const bareW = float(1.0).sub(snowM).toVar();
     const gD = gI.mul(0.9).add(gF.mul(0.35)).mul(bareW.mul(bareW)).add(gS.mul(U.uIce.z).add(gF.mul(0.3)).mul(snowM)).mul(float(1.0).sub(steep.mul(0.6))).add(gFace.mul(steep)).toVar();
+    // (trace1) trodden snow: its sastrugi pressed flatter
+    if (TRc) If(trH.live, () => { gD.subAssign(gS.mul(U.uIce.z).mul(trS).mul(clamp(trH.trodden, 0.0, 1.0).mul(TRc.flat)).mul(float(1.0).sub(steep.mul(0.6)))); });
     // (round eight) the snow lies on the bare ice as a crust a couple of centimetres thick: its edge is a
     // small step, lit on one side and shaded on the other (its slope from the pixel quad's differences)
     // (walk 4: its slope from the snow's edge spread over a few pixels: an edge a pixel or two wide fell
@@ -1715,6 +1738,8 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (and not on the hummock, for the same reason: its snow's edges are its spalls, broken by their own noise)
     gD.addAssign(clamp(slopeOf(snowMc.mul(0.012)), vec2(-1.5), vec2(1.5)).mul(float(1.0).sub(steep)).mul(WALK ? float(1.0).sub(smoothstep(0.0, 0.05, humK)) : float(1.0)));
     const grad = grad0.add(gD).add(gR.mul(bareW.mul(0.65).add(0.35))).toVar();
+    // (trace1) the trail's own slope, in the snow
+    if (TRc) If(trH.live, () => { grad.addAssign(trH.grad.mul(trS.mul(trR).mul(TRc.relief))); });
     // (round nine: the lip's low face is mostly drifted over: a fifth of its tilt, so it takes the sky as snow does)
     const n = normalize(vec3(grad.x.negate(), 1.0, grad.y.negate()).mul(vec3(float(1.0).sub(foreK.mul(0.8)), 1.0, float(1.0).sub(foreK.mul(0.8))))).toVar();
     const ndv = max(dot(n, V), 0.04).toVar();
@@ -1777,6 +1802,22 @@ export function createTslMaterials(values, tex, opts = {}) {
     });
     const albSnow = vec3(0.80, 0.835, 0.87).mul(tS.w.sub(0.5).mul(0.25).add(0.97)).mul(tF.w.sub(0.5).mul(0.12).add(1.0));
     const alb = mix(albIce, albSnow, snowM.mul(float(1.0).sub(jc.mul(0.85)))).toVar();
+    // (trace1) trodden snow a little greyer; on bare ice the staff's tick, pale frost in a small soft mark
+    if (TRc) If(trH.live, () => {
+      // (and a dent's floor takes less of the sky: darker by its depth, the only way a print reads under overcast)
+      alb.mulAssign(float(1.0).sub(clamp(trH.trodden, 0.0, 1.0).mul(TRc.tone).add(smoothstep(0.0, 0.026, trH.relief.negate()).mul(TRc.ao)).mul(trS)));
+      alb.assign(mix(alb, vec3(0.62, 0.67, 0.71), clamp(trH.tick, 0.0, 1.0).mul(TRc.tick).mul(trI)));
+      // a dent's floor and near wall in its own shade from a low key (after's sun; built only where it casts): the
+      // key's share of the light here taken off. (Folded into the albedo: taken off the lit colour below, the branch
+      // alone moved three calm pixels by a level, the compiler's doing)
+      if (TRc.shade > 0) If(trS.greaterThan(0.0).and(trH.relief.lessThan(-0.002)), () => {
+        const o = trH.shade(U.uKeyDir, grad0, float(TRc.shade).mul(trS).mul(trR));
+        // (per channel, so what is left in the shade is the sky's colour: cold, not a darker warm)
+        const kL = U.uKeyCol.mul(max(dot(U.uKeyDir, n), 0.0)).toVar();
+        const aL = mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5)).add(U.uWallGlow.mul(0.5));
+        alb.mulAssign(vec3(1.0).sub(kL.div(kL.add(aL).add(1e-4)).mul(float(1.0).sub(o))));
+      });
+    });
     // (edge2, BANK) the sea bank's face is wet, waterline-stained ice, darker than the floe's top (edge1's took the
     // snow and its face, lit by after's low sun, read as a white kerb round the water). It begins at a rough brink
     // (snow broken back unevenly), its tone wanders over metres along the shore, and the slumped shelf above it is
@@ -1940,6 +1981,10 @@ export function createTslMaterials(values, tex, opts = {}) {
     const toWall = smoothstep(-0.1, 0.35, dot(normalize(Rs.xz), U.uWallN));
     const skyR = mix(skyBase(Rs), fc.mul(1.1), toWall).toVar();
     col.addAssign(skyR.mul(fr).mul(float(1.0).sub(snowM.mul(0.9))).mul(float(1.0).sub(rough.mul(0.6))).mul(occ).mul(float(1.0).sub(inSC.mul(0.55))));
+    // (trace1) bare ice where feet and hem have scuffed it: its wet sheen broken, a little duller
+    if (TRc) If(trH.live, () => {
+      col.subAssign(skyR.mul(fr).mul(float(1.0).sub(snowM.mul(0.9))).mul(float(1.0).sub(rough.mul(0.6))).mul(occ).mul(float(1.0).sub(inSC.mul(0.55))).mul(clamp(trH.scuff, 0.0, 1.0).mul(TRc.scuff).mul(trI)));
+    });
     // (fig1) the lantern's highlight: a normalised Blinn-Phong lobe of the lamp (a point, 1/d^2) with
     // Schlick's Fresnel (F0 0.02), in a surface of normal nn and sharpness m, weight kk; within 25 m
     const glint = FIG ? (nn, m, kk) => {
@@ -2186,6 +2231,11 @@ export function createTslMaterials(values, tex, opts = {}) {
 
     const fog = fogAmount(rd, dist).toVar();
     outc.assign(airOver(outc, fc, fog, P, rd, dist));
+    // (trace1, scripts only: ?prof=snowdbg the snow, the dry ground and the water as colour; trdbg the trace's masks and
+    // relief; trdbg2 its relief, trodden and slope)
+    if (TRc && PROF.has('snowdbg')) return vec4(snowM, sst(0.03, 0.12, g.x.sub(g.y)).mul(float(1.0).sub(steep)), wAmt, 1.0);
+    if (TRc && PROF.has('trdbg2')) return vec4(trH.relief.mul(-40.0), trH.trodden, length(trH.grad).mul(3.0), 1.0);
+    if (TRc && PROF.has('trdbg')) return vec4(trS, trR, trH.relief.mul(-30.0).add(trH.trodden.mul(0.3)), 1.0);
     if (PROF.has('showdiff')) return vec4(select(interior, float(0.0), float(1.0)), select(onHum ?? interior, float(0.6), float(0.0)), kind.div(4.0), 1.0);
     return vec4(finish(outc), 1.0);
   })();

@@ -655,7 +655,9 @@ export async function start(world) {
     if (G.pour) G.pour.update(dt, { x: ws.x, z: ws.z, sx: ws.sx, sz: ws.sz, amount: third ? Math.max(ws.sliding, pourKick) : 0, speed: Math.hypot(ws.vx + ws.sx, ws.vz + ws.sz) });
     const tc = traceCentre();
     G.traceMod.TRACE.healMul = director ? director.trace().healMul : 1;
-    const traceDid = G.trace.update(dt, tc[0], tc[1], !G.fig);
+    // (a world's trace may age by the time on screen, or under reduced motion by the distance walked: the sixth
+    // argument; the Dust Sea's ignores it)
+    const traceDid = G.trace.update(dt, tc[0], tc[1], !G.fig, false, { time: timeNow.name, reduced, walked: ws.distance });
     G.mats.set('uTime', simTime);
     G.world?.update(dt, G.camera);
     G.eventSky?.render(G.camera);
@@ -789,7 +791,7 @@ export async function start(world) {
     distance: r3(ws.distance), steps: ws.steps, target: ws.target ? { x: r3(ws.target.x), z: r3(ws.target.z) } : null,
     time: timeNow.name, timeFade: timeFade ? { to: timeFade.to.name, phase: timeFade.phase, t: r3(timeFade.t) } : null,
     bake: G ? { state: G.shadows.stats.state, job: G.shadows.job, current: G.shadows.current, mix: r3(G.shadows.mix), bakes: G.shadows.stats.bakes, slicesRun: G.shadows.stats.slicesRun, centres: G.shadows.centres } : null,
-    trace: G ? { passes: G.trace.passes, queued: G.trace.queued, centre: G.trace.centre } : null,
+    trace: G ? { passes: G.trace.passes, queued: G.trace.queued, centre: G.trace.centre, ...(G.trace.stats ? { stats: G.trace.stats } : {}) } : null,
     view: G && G.pil ? viewMode : FIGURE ? 'figure-test' : viewMode,
     cam: G ? { x: r3(G.camera.position.x), y: r3(G.camera.position.y), z: r3(G.camera.position.z), aboveGround: r3(G.camera.position.y - height(G.camera.position.x, G.camera.position.z)),
       boom: G.follow ? r3(G.follow.state.L) : null, boomTarget: G.follow ? r3(G.follow.state.Lt) : null, yawDeg: G.follow ? r3(G.follow.state.yaw / DEG) : null, elevDeg: G.follow ? r3(G.follow.state.elev / DEG) : null,

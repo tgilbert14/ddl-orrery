@@ -8,7 +8,7 @@
 // The figure is the engine's (pilgrim.js, follow.js); this world gives it its ground (the figure's hooks
 // in tsl-material.js), its light and tone (figure-light.js), its wind, lantern and camera boom (below,
 // from params.js FIGURE), and what the camera stays above (surface: the ice or the water).
-// Not yet: the walker's trace, events, sound.
+// (trace1) the walker's trace (trace.js). Not yet: events, sound.
 //
 // URL switches of this world's own (the engine's are in engine/main.js):
 //   start=stand|ledge|edge  where the walk starts (default stand): see starts() below
@@ -154,7 +154,8 @@ export async function graphics() {
   return {
     createMaterials: G.createMaterials,
     createScene: G.createScene,
-    trace: await import('./trace-none.js'),
+    // (trace1) the walker's trace on the snow (trace.js; the ground draws it only in a walk started in third person)
+    trace: await import('./trace.js'),
     // (no snow puffs yet: an inert stand-in for the engine's calls)
     pour: null, puffs: { createPuffs: () => ({ live: 0, sprite: { visible: false }, clear() {}, land() {}, foot() {}, update() {} }) }, air: null,
     events: [],
