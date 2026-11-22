@@ -32,7 +32,7 @@
 
 import * as THREE from 'three/webgpu';
 import { heightD } from './world.js';
-import { Fn, If, uniform, texture, uv, vec2, vec3, vec4, float, mx_noise_float, clamp, smoothstep, max, min, abs, dot, length, exp, mix, positionLocal, step } from 'three/tsl';
+import { select, Fn, If, uniform, texture, uv, vec2, vec3, vec4, float, mx_noise_float, clamp, smoothstep, max, min, abs, dot, length, exp, mix, positionLocal, step } from 'three/tsl';
 
 export const TRACE = {
   N: 1280,             // texels a side
@@ -48,7 +48,10 @@ export const TRACE = {
   // (trace2) the trail is a continuous shallow trough the hem sweeps, laid by the trace itself along the walker's path
   // (capsules every `step` m, overlapping): half width (m, before its wander), depth (m), the shoulders' height as a share
   // of the depth, how much stronger the downhill shoulder is per unit of slope
-  trough: { half: 0.27, depth: 0.03, step: 0.25, shoulder: 0.4, downhill: 3.0, back: 0.3 },
+  trough: { half: 0.2, depth: 0.03, step: 0.25, shoulder: 0.25, downhill: 3.0, back: 0.3,
+    // (trace3) its centre line wanders about the walker's path (m, over metres, fixed on the ground), and it takes only
+    // where the snow is soft: the depth and shoulders scaled by patches of crust and drift (scale m) that leave gaps
+    wander: 0.08, wanderScale: 3.5, softScale: [11, 3.7] },
   // the steps inside it: secondary, elongated along the heading, a small offset left and right, jittered (semi-axes m)
   print: { len: 0.15, wid: 0.06, depth: 0.022, side: 0.05, jitter: [0.05, 0.025, 0.15] },
   staff: { r: 0.05, depth: 0.005, tick: 0.09 },               // the staff's hole (barely: a row of holes read as dots) and its tick on bare ice
@@ -105,6 +108,8 @@ export function createTrace(renderer) {
     });
     const p = L.sub(0.5).mul(size).toVar();
     const PR = TRACE.print, TR = TRACE.trough;
+    // (trace3) soft snow or crust at a ground point: patches some metres to tens of metres long, gaps where the crust held
+    const softAt = (w) => smoothstep(-0.35, 0.25, mx_noise_float(vec3(w.div(TR.softScale[0]), 13.7)).add(mx_noise_float(vec3(w.div(TR.softScale[1]), 17.9)).mul(0.45))).mul(0.8).add(0.2);
     for (let i = 0; i < TRACE.slots; i++) {
       const A = slotA[i], B = slotB[i], C = slotC[i];
       // a step: an elongated soft dip pressed into the trough's floor (added to what is there, so it deepens the floor
@@ -114,7 +119,7 @@ export function createTrace(renderer) {
         const u = dot(q, A.zw), v = dot(q, vec2(A.w.negate(), A.z));
         If(abs(u).lessThan(0.4).and(abs(v).lessThan(0.25)), () => {
           const d = length(vec2(u.div(PR.len), v.div(PR.wid))).toVar();
-          const dent = B.y.mul(float(1.0).sub(smoothstep(0.2, 1.3, d))).mul(smoothstep(-1.2, 0.2, u.div(PR.len)).mul(0.5).add(0.5));
+          const dent = B.y.mul(float(1.0).sub(smoothstep(0.2, 1.3, d))).mul(smoothstep(-1.2, 0.2, u.div(PR.len)).mul(0.5).add(0.5)).mul(softAt(uTC.add(p)).mul(0.8).add(0.2));
           c.assign(vec4(max(c.x.sub(dent), -0.07), max(c.y, float(1.0).sub(smoothstep(0.8, 1.6, d))), max(c.z, float(1.0).sub(smoothstep(0.5, 1.3, d)).mul(0.75)), c.w));
         });
       });
@@ -128,8 +133,12 @@ export function createTrace(renderer) {
         const dd = length(off).toVar();
         If(dd.lessThan(B.z.mul(2.6)), () => {
           const w = uTC.add(p).toVar();
-          const Wd = B.z.mul(mx_noise_float(vec3(w.div(1.6), 3.1)).mul(0.26).add(mx_noise_float(vec3(w.div(0.4), 7.7)).mul(0.18)).add(1.0)).toVar();
-          const D = B.y.mul(mx_noise_float(vec3(w.div(2.2), 11.3)).mul(0.35).add(1.0)).toVar();
+          // (trace3) each edge wanders on its own: the side of the line this texel lies on picks its noise
+          const sd = select(ab.x.mul(off.y).sub(ab.y.mul(off.x)).greaterThan(0.0), float(5.3), float(9.1));
+          const Wd = B.z.mul(mx_noise_float(vec3(w.div(1.6), sd)).mul(0.3).add(mx_noise_float(vec3(w.div(0.4), sd.add(2.4))).mul(0.18)).add(1.0)).toVar();
+          // (trace3) soft snow or crust: patches some metres to tens of metres long, with gaps where the crust held
+          const soft = softAt(w).toVar();
+          const D = B.y.mul(mx_noise_float(vec3(w.div(2.2), 11.3)).mul(0.35).add(1.0)).mul(soft).toVar();
           const fl = D.mul(float(1.0).sub(smoothstep(Wd.mul(0.3), Wd, dd))).negate();
           const asym = clamp(dot(off.div(max(dd, 1e-4)), C.xy).mul(TR.downhill).add(1.0), 0.4, 2.2);
           const sz = dd.sub(Wd.mul(1.2)).div(Wd.mul(0.35));
@@ -138,7 +147,7 @@ export function createTrace(renderer) {
           x.assign(mix(x, max(x, sh), step(-0.0015, c.x).mul(smoothstep(Wd.mul(0.85), Wd.mul(1.05), dd))));
           const cover = float(1.0).sub(smoothstep(Wd.mul(1.7), Wd.mul(2.2), dd));
           const inT = float(1.0).sub(smoothstep(Wd.mul(0.75), Wd.mul(1.15), dd));
-          c.assign(vec4(mix(c.x, x, cover), max(c.y, inT), max(c.z, inT.mul(0.5)), c.w));
+          c.assign(vec4(mix(c.x, x, cover), max(c.y, inT.mul(soft)), max(c.z, inT.mul(0.5)), c.w));
         });
       });
       // a landing's skid, a slide's groove: a shallow soft groove along a segment
@@ -235,6 +244,10 @@ export function createTrace(renderer) {
   let since = Infinity;    // e-foldings since the last stamp (the map is idle and cleared past TRACE.idle)
   let lastWalked = null;
   let lastT = null;        // (trace2) where the last trough capsule ended
+  // (trace3) a smooth value noise in -1..1 on the ground (for the trough's wander)
+  const h2 = (i, j) => { const v = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+  const vnoise2 = (x, z) => { const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j, sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
+    return (h2(i, j) * (1 - sx) + h2(i + 1, j) * sx) * (1 - sz) + (h2(i, j + 1) * (1 - sx) + h2(i + 1, j + 1) * sx) * sz; };
   const hash = (x, z, k) => { const v = Math.sin(x * 127.1 + z * 311.7 + k * 74.7) * 43758.5453; return v - Math.floor(v); };
   const snap = (x) => Math.round(x / texel) * texel;
 
@@ -260,7 +273,10 @@ export function createTrace(renderer) {
         const dx = info.x - lastT[0], dz = info.z - lastT[1], L = Math.hypot(dx, dz);
         const x1 = info.x - (dx / L) * TR.back, z1 = info.z - (dz / L) * TR.back, x0 = lastT[0] - (dx / L) * TR.back, z0 = lastT[1] - (dz / L) * TR.back;
         const g = heightD((x0 + x1) / 2, (z0 + z1) / 2);
-        queue.push({ type: 'trough', x0, z0, x1, z1, gx: -g[1], gz: -g[2] });
+        // (trace3) the centre line's wander, across the way of travel, from a smooth noise of the ground point
+        const wv = (x, z) => TR.wander * vnoise2(x / TR.wanderScale, z / TR.wanderScale);
+        const px = -dz / L, pz = dx / L, w0 = wv(x0, z0), w1 = wv(x1, z1);
+        queue.push({ type: 'trough', x0: x0 + px * w0, z0: z0 + pz * w0, x1: x1 + px * w1, z1: z1 + pz * w1, gx: -g[1], gz: -g[2] });
         if (queue.length > 64) queue.splice(0, queue.length - 64);
         lastT = [info.x, info.z];
       }

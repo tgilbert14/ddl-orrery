@@ -1740,7 +1740,8 @@ export function createTslMaterials(values, tex, opts = {}) {
     gD.addAssign(clamp(slopeOf(snowMc.mul(0.012)), vec2(-1.5), vec2(1.5)).mul(float(1.0).sub(steep)).mul(WALK ? float(1.0).sub(smoothstep(0.0, 0.05, humK)) : float(1.0)));
     const grad = grad0.add(gD).add(gR.mul(bareW.mul(0.65).add(0.35))).toVar();
     // (trace1) the trail's own slope, in the snow
-    if (TRc) If(trH.live, () => { grad.addAssign(trH.grad.mul(trS.mul(trR).mul(TRc.relief))); });
+    // (trace3: and more where the snow lies thick (drift, lee tails) than on thin cover near bare ice)
+    if (TRc) If(trH.live, () => { grad.addAssign(trH.grad.mul(trS.mul(trR).mul(TRc.relief).mul(smoothstep(0.3, 0.75, snowA)))); });
     // (round nine: the lip's low face is mostly drifted over: a fifth of its tilt, so it takes the sky as snow does)
     const n = normalize(vec3(grad.x.negate(), 1.0, grad.y.negate()).mul(vec3(float(1.0).sub(foreK.mul(0.8)), 1.0, float(1.0).sub(foreK.mul(0.8))))).toVar();
     const ndv = max(dot(n, V), 0.04).toVar();
@@ -1806,9 +1807,10 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (trace1) trodden snow a little greyer; on bare ice the staff's tick, pale frost in a small soft mark
     if (TRc) If(trH.live, () => {
       // (and a dent's floor takes less of the sky: darker by its depth, the only way a print reads under overcast)
-      // (packed: its grain evened out toward the drift's mean, then greyer)
-      alb.assign(mix(alb, vec3(0.776, 0.81, 0.844), clamp(trH.trodden, 0.0, 1.0).mul(TRc.flat * 0.5).mul(trS)));
-      alb.mulAssign(float(1.0).sub(clamp(trH.trodden, 0.0, 1.0).mul(TRc.tone).add(smoothstep(0.0, 0.026, trH.relief.negate()).mul(TRc.ao)).mul(trS)));
+      // (trace3: no tone of its own. The floor's albedo evened out and greyed, with its pressed-flat grain, read as a paler
+      // band in far (the sastrugi's shaded sides gone), a darker one in after: the trail is seen by its walls only. TRc.tone
+      // and TRc.ao stay as switches, 0 in every time)
+      if (TRc.tone > 0 || TRc.ao > 0) alb.mulAssign(float(1.0).sub(clamp(trH.trodden, 0.0, 1.0).mul(TRc.tone).add(smoothstep(0.0, 0.026, trH.relief.negate()).mul(TRc.ao)).mul(trS)));
       alb.assign(mix(alb, vec3(0.62, 0.67, 0.71), clamp(trH.tick, 0.0, 1.0).mul(TRc.tick).mul(trI)));
       // (bare ice where feet and hem have scuffed it: a faint dull, paler matte, the glaze broken. Folded into the
       // albedo: a branch taking the sheen off the lit colour moved a few calm pixels on the hummock by a level)
