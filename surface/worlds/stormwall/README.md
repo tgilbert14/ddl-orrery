@@ -508,6 +508,73 @@ run; see below). This pass: `work/edge1/` (`sheets/edge-before-after.jpg`, `edge
 - The ledge-far, ledge-near, ledge-after and stand-near third-person stills on WebGL2 are not repeatable run to run
   at fig2's code either; they are gated on where they differ.
 
+## The edge, second pass (edge2, 21 Nov 2026)
+
+Logs, scripts and sheets: `.claude/stormwall/work/edge2/` (`sheets/bank-before-after.jpg`, `bank-far.jpg`,
+`seam-third.jpg`, `clip-edge-after.mp4`); "before" is edge1 (93c79bf), served from a worktree of its own.
+
+- **After's white kerb** was two things. The joint's drift where a floe edge meets a floe gone to the sea (1.4 m of
+  smooth snow sloping into the water) took the snow and after's low sun; and the bank's own face did too. Now any
+  slope going down to the open sea's water (by its height over the water and its steepness; not a lead's rim) is
+  wet, waterline-stained ice, darker than the floe's top, its tone wandering over metres, its brink rough. It keeps
+  under a third of its light except in stretches where it turns squarely to the key (after's sun catches it there,
+  warm). Far off, where the face is a few pixels tall, it is only shaded toward that tone (no black line). The ice
+  sags toward the bank in bands about 12 m across (`ICE.seaBank.slump`: the face tall in places, slumped to
+  nothing in others), the shelf above it greyed with wet. (`tsl-material.js` BANK, `height.js` floeLevel's bank.)
+- **The rings of ice in the water**: the margin's jag had a slope up to 2.3, so the line folded back on itself and
+  closed in small islands. Its slope now stays under 0.8 (waves of 27 and 17 m, 1.6 and 0.6 m; noise 6 m, 0.4 m),
+  so the level line of the bank can never close: none in any frame.
+- **The dark line along the brink in near**: the far quad's slope (differences of the height across the pixel
+  quad, taken wherever a pixel spans over 5 cm) ran across the waterline, where the height drops to the sea's floor
+  under the water. On and about the bank the slope is now the closed form's with the bank's own, and the branch is
+  chosen for the whole pixel quad as before. Edges between a floe and a floe gone to the sea now step down over the
+  joint's width at least (a rafted plate's or a ridge's edge was a cut of a few centimetres: a dark stair-stepped
+  line).
+- **The water seam** (`edge1/seam-fix.patch`): no lead mirror where the water lies wholly outside the lead's width,
+  walk only. First person at the stand changes at far lead rims only (rows 520 to 585; 4.7 to 6.1 thousand pixels,
+  up to 92 levels); re-baselined to `work/baseline-fp6-seam/` (the old six stay in `work/baseline-669ec0e/run1`).
+  In third person the seam showed as the lead's mirror greying part of a melt pool joined to the lead
+  (`seam-third.jpg`, after, the lead ahead of the stand, orbit +225); with the fix the pool is one tone.
+
+### Gates (edge2, dde0186)
+
+- Look test 12 and Dust Sea 16 byte-identical to `baseline-669ec0e/run1`; first person 6 of 6 byte-identical to
+  `baseline-fp6-seam/`; consoles empty on all 46.
+- Third person stand and ledge: against edge1, the bank's changes are on the open sea's margins on the horizon (2.1
+  to 4.0 thousand pixels; in the one counted, stand after on WebGPU, nothing over 1 % below row 600); the seam fix's on far lead rims (rows 495 to 602).
+- Camera at the edge (both backends, near and after; landscape and phone upright): no frame over water in any
+  scenario, now including 18 s walking along the shore (the water kept 2.3 to 4 m off); largest move 0.51 m; lowest
+  3.29 m; shortest boom 20.1 m; figure at most 0.150 of the frame (phone 0.103), along the shore 0.124.
+- Hem: the 60 m walk 1.7 cm over / 9.7 in (as before); walking to the sea 0.8 / 8.9 (edge1 7.0 / 15.0); along the
+  bank -0.1 / 7.7 (edge1 5.2 / 13.4).
+- Keys 1 to 3 and V on both backends, with and without reduced motion; `still.mjs` fails without reduced motion
+  (11.3 to 11.8 thousand figure pixels) and passes with it on both backends. Consoles empty.
+- Frame time, 2880 x 1800, lowest of three, fig2 (669ec0e) and edge1 in the same session in brackets.
+  WebGPU batched: stand h0..h315 6.82 (6.59, 6.71), 6.38 (6.18, 6.27), 5.87 (5.98, 5.79), 5.34 (5.18, 5.28), 5.42
+  (5.26, 5.35), 5.43 (5.25, 5.35), 5.81 (5.65, 5.73), 6.33 (6.15, 6.24); ledge 6.16 (5.95, 6.04); edge orbit 0 /
+  +120 / +180 5.98 (5.50, 5.76), 5.47 (5.06, 5.31), 5.62 (5.15, 5.46); far 6.45 (6.19, 6.33); after 7.05 (6.78,
+  6.92). WebGL2 synced: stand 7.8 (7.5, 7.8), 7.3 (7.0, 7.2), 6.8 (6.8, 6.7), 6.2 (6.0, 6.2), 6.4 (6.1, 6.3), 6.3
+  (6.0, 6.2), 6.7 (6.4, 6.6), 7.2 (6.9, 7.2); ledge 7.2 (6.9, 7.1); edge 7.1 (6.5, 6.9), 6.3 (5.8, 6.2), 6.5 (5.9,
+  6.4); far 7.5 (7.1, 7.3); after 8.1 (7.8, 8.0). The 60 m walk: WebGPU 5.97 / 8.4 (5.68 / 7.6), WebGL2 10.12 /
+  14.8 (9.87 / 14.8); no frame over 16.7.
+- **Not met**: on WebGL2, no worse than fig2 by more than 0.3 ms: the edge start is 0.5 to 0.6 over and far 0.4
+  (edge1 was already 0.4 to 0.5 over at the edge); stand h0 and h45 sit at +0.3. This pass adds 0.1 to 0.2 ms to
+  edge1 at the edge on both backends (the face's shading and the slump), 0.05 to 0.1 elsewhere.
+
+### Wrong or not done (edge2)
+
+- The cost above.
+- After, orbit -120: a narrow tan band still runs along the near shore where it faces the sun (the face catching
+  the key over a stretch longer than the noise breaks); it reads as a rim, if far less than edge1's.
+- A thin pale dotted line lies along some of the waterline (the round-nine slush and fragments at a floe's rim,
+  where the shore follows a floe edge).
+- The lead's own banks near the stand, seen from across the water, still show small saw teeth (`seam-third.jpg`,
+  lower right): those are the lead's snapped bank, not the sea's; not touched.
+- Walking with the camera following, a walker that turns back on itself pulls the trailing camera across the
+  boom's arc to within a few metres (fig2's camera, unchanged; 0.41 of the frame in a test walk that reversed). The
+  clip's walk is steered not to reverse.
+- Not checked: the GPU's heights against the CPU's on the bank.
+
 ## Measured (walk 2, 19 Nov 2026, headless Chrome, M5 Pro; logs and sheets in `sw/work/walk2/`)
 
 - **Frame time standing at 2880 x 1800**, eight headings from each start in each time (WebGPU batched, WebGL2
