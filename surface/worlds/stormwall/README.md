@@ -1278,3 +1278,5 @@ Logs, frames, sheets and the clip: `.claude/stormwall/work/last1/` (`sheets/cost
   (`still2.mjs ?transit=inside`), both backends (WebGL2 calm: 4079 pixels outside the figure, the ridge band's worker landing as
   polish1 saw).
 - Not done: the 9.0 target in the approach; the clip on WebGL2; first person on the phone.
+- micro1 (ea27b06): the streak through the lantern was its glow worked out at the ground mesh's far vertices (now per pixel); the arch over the figure was a curtain slice's sheet on the sphere about the eye (curtains now gone by about 9 deg up); the hold's wall top and the flash's lit low snow are torn and lower, no straight bar.
+  Gates: look 12, Dust Sea 16, first person 6 byte-identical; third-person calm on WebGPU identical to 447dcf0; consoles empty; every inside and hold phase no slower than 447dcf0 (`W/work/micro1/`).
