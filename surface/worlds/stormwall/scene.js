@@ -109,12 +109,20 @@ export async function makeGraphics(opts = {}) {
       const figure = figHook ? { hook: figHook, ...FIGURE[name] } : undefined;
       // (trace1) the walker's trace (trace.js hook) with the figure's ground: a walk started in third person
       const trace = figure && traceHook && !PROF.has('notrace') ? traceHook : null;
-      // (events1) the transit's shading, with the lantern's uniforms (transit.js graphics() keeps them in TSTATE.lamp)
-      // (the last one made is kept for the figure's fog: the uniforms and the noise texture are shared by all)
-      const transit = opts.transit && !PROF.has('notransit') ? { transit: (fns) => (TSTATE.shade = makeTransitShade({ ...fns, lamp: TSTATE.lamp || null })) } : {};
-      looks[name] = { name, values, mats: createTslMaterials(values, ice, { walk: true, sky: WALK_SKY[name], prof: PROF, ...(figure ? { figure } : {}), ...(trace ? { trace } : {}), ...transit }), extras: null, compiled: false, fog: false };
+      const o = { walk: true, sky: WALK_SKY[name], prof: PROF, ...(figure ? { figure } : {}), ...(trace ? { trace } : {}) };
+      looks[name] = { name, values, o, mats: createTslMaterials(values, ice, o), matsT: null, extras: null, extrasT: null, compiled: false, compiledT: false, fog: false, fogT: false };
     }
     return looks[name];
+  }
+  // (events1) each time's second set of materials, with the transit's shading (transit-shade.js; the lantern's uniforms
+  // from transit.js graphics(), TSTATE.lamp). The scene draws it only while the squall or the light under the ice is
+  // drawn: the calm frame is drawn by the calm set, exactly as before (the transit's code built into the calm shaders,
+  // even behind branches never taken, cost 0.15 to 0.2 ms a frame on WebGPU and moved calm pixels). The last shading
+  // made is kept for the figure's fog: its uniforms and the noise texture are shared by all
+  const TRANSIT = opts.transit && !PROF.has('notransit');
+  function matsTOf(L) {
+    if (!L.matsT) L.matsT = createTslMaterials(L.values, ice, { ...L.o, transit: (fns) => (TSTATE.shade = makeTransitShade({ ...fns, lamp: TSTATE.lamp || null })) });
+    return L.matsT;
   }
   // the names the engine writes that this world's shaders do not have (the shadow map, the time)
   const IGNORE = new Set(['uTime', 'uGroundY', 'uShMix', 'uShC', 'uShCB', 'uShPA', 'uShPB', 'uBakeC', 'uBakeSun1', 'uBakeSun2', 'uBakeK', 'uFill', 'uFade']);
@@ -124,6 +132,7 @@ export async function makeGraphics(opts = {}) {
     figHook = opts.walk?.figure || null;
     traceHook = opts.walk?.trace || null;
     const L = lookOf(active);
+    if (TRANSIT) matsTOf(L);   // (now, so the figure's fog has its shading)
     figLight.setTime(L.values, L.name);
     return {
       // (fig1) uniforms: the figure's light (figure-light.js), the names the engine's figure reads; the
@@ -132,8 +141,7 @@ export async function makeGraphics(opts = {}) {
       set(name, v) {
         if (name === '__look') { if (sceneApi) sceneApi.want(v); return; }
         if (IGNORE.has(name)) return;
-        const M = looks[active].mats;
-        if (name in M.uniforms) M.set(name, v);
+        for (const M of [looks[active].mats, looks[active].matsT]) if (M && name in M.uniforms) M.set(name, v);
       },
     };
   }
@@ -153,7 +161,7 @@ export async function makeGraphics(opts = {}) {
       B.meshes = B.geoms.map((g) => { const m = new THREE.Mesh(g, lookOf(active).mats.ground); m.frustumCulled = false; scene.add(m); meshes.push(m); return m; });
     }
     // (events1) the squall's veil over the sky (tsl-material.js skyVeil): drawn just inside the sky, only while it is
-    const veil = lookOf(active).mats.skyVeil ? new THREE.Mesh(sky.geometry, lookOf(active).mats.skyVeil) : null;
+    const veil = TRANSIT ? new THREE.Mesh(sky.geometry, matsTOf(lookOf(active)).skyVeil) : null;
     if (veil) { veil.scale.setScalar(0.995); veil.renderOrder = 2; veil.frustumCulled = false; veil.visible = false; scene.add(veil); }
     const ridge = new THREE.Mesh(new THREE.BufferGeometry(), lookOf(active).mats.ridge);
     ridge.frustumCulled = false; ridge.renderOrder = -1; ridge.visible = false;
@@ -161,7 +169,10 @@ export async function makeGraphics(opts = {}) {
     const towers = { mesh: null, cell: null, count: 0 };
     let originOverride = null, ridgeHold = false;   // (scripts: the pop checks)
     let origin = null, stripO = [0, 0], stripR = [0, 0], ridgeJob = null, ridgeInfo = null, ridgeId = 0;
-    const setAll = (name, v) => { for (const L of Object.values(looks)) L.mats.set(name, v); };
+    const setAll = (name, v) => { for (const L of Object.values(looks)) { L.mats.set(name, v); if (L.matsT) L.matsT.set(name, v); } };
+    // (events1) which set is drawn: the transit's while the squall or the light under the ice is
+    let tMode = false;
+    const cur = (L) => (tMode && L.matsT ? L.matsT : L.mats);
 
     // ---- the ridge mesh, laid in a worker
     let worker = null;
@@ -191,16 +202,17 @@ export async function makeGraphics(opts = {}) {
     };
 
     // ---- each time's placed things
-    function extrasFor(L) {
-      if (L.extras) return L.extras;
+    function extrasFor(L, T = false) {
+      if (!T && L.extras) return L.extras;
+      if (T && L.extrasT) return L.extrasT;
       const t0 = performance.now();
       // (edge pass) placed on the ground without the sea bank (height.js SEA_BANK): which candidates are water
       // decides the draws that follow, so a margin moved far off would move every spark, light and berg after it
       const bankOn = SEA_BANK.on; SEA_BANK.on = false;
-      let P;
-      try { P = placeLook(L.name, L.values); } finally { SEA_BANK.on = bankOn; }
+      let P = L.P;
+      if (!P) { try { P = placeLook(L.name, L.values); } finally { SEA_BANK.on = bankOn; } L.P = P; } else SEA_BANK.on = bankOn;
       const grp = new THREE.Group();
-      const M = L.mats;
+      const M = T ? matsTOf(L) : L.mats;
       if (P.streaks.A.length) grp.add(M.makeStreaks(P.streaks.A.length / 3, P.streaks.A, P.streaks.B, P.streaks.D, false));
       if (P.refl.A.length) grp.add(M.makeStreaks(P.refl.A.length / 3, P.refl.A, P.refl.B, P.refl.D, true, true));
       const lit = [], refl = [];
@@ -218,10 +230,9 @@ export async function makeGraphics(opts = {}) {
       spr(lit, false); spr(refl, true);
       if (P.growths.pos.length) { const m = new THREE.Mesh(growthGeometry(THREE, P.growths), M.makeBudMaterial()); m.frustumCulled = false; grp.add(m); }
       // the streamed towers in this time's material (the geometry is shared)
-      L.towerMat = M.makeBudMaterial();
+      if (T) L.towerMatT = M.makeBudMaterial(); else L.towerMat = M.makeBudMaterial();
       if (SW.has('nosparks')) grp.children.forEach((c) => { if (!c.geometry?.attributes?.aBud) c.visible = false; });
-      L.extras = grp;
-      L.placed = { ...P.counts, ms: Math.round(performance.now() - t0) };
+      if (T) L.extrasT = grp; else { L.extras = grp; L.placed = { ...P.counts, ms: Math.round(performance.now() - t0) }; }
       return grp;
     }
 
@@ -241,7 +252,7 @@ export async function makeGraphics(opts = {}) {
         g.setAttribute('normal', new THREE.BufferAttribute(m.normal, 3));
         g.setAttribute('aBud', new THREE.BufferAttribute(m.dat, 4));
         g.setIndex(new THREE.BufferAttribute(m.idx, 1));
-        towers.mesh = new THREE.Mesh(g, looks[active].towerMat);
+        towers.mesh = new THREE.Mesh(g, tMode && looks[active].towerMatT ? looks[active].towerMatT : looks[active].towerMat);
         towers.mesh.frustumCulled = false;
         scene.add(towers.mesh);
       }
@@ -259,20 +270,42 @@ export async function makeGraphics(opts = {}) {
     const fade = { el: null, t: 0, dur: reduced ? 0.4 : 2.4, cur: reduced ? 0.4 : 2.4 };
     function show(name) {
       const L = looks[name];
-      for (const m of meshes) m.material = L.mats.ground;
-      ridge.material = L.mats.ridge;
+      if (tMode && !L.compiledT) tMode = false;
+      const M = cur(L);
+      for (const m of meshes) m.material = M.ground;
+      ridge.material = M.ridge;
       sky.material = L.mats.sky;
-      if (veil) veil.material = L.mats.skyVeil;
-      for (const o of Object.values(looks)) if (o.extras) o.extras.visible = o === L;
-      if (towers.mesh) towers.mesh.material = L.towerMat;
+      if (veil && L.matsT) veil.material = L.matsT.skyVeil;
+      for (const o of Object.values(looks)) { if (o.extras) o.extras.visible = o === L && !tMode; if (o.extrasT) o.extrasT.visible = o === L && tMode; }
+      if (towers.mesh) towers.mesh.material = tMode ? L.towerMatT : L.towerMat;
       active = name;
       TSTATE.active = name;
       figLight.setTime(L.values, L.name);
     }
     function prime(L) {
-      if (origin) L.mats.set('uGridOrigin', origin);
-      L.mats.set('uStripO', stripO); L.mats.set('uStripR', stripR);
+      for (const M of [L.mats, L.matsT]) {
+        if (!M) continue;
+        if (origin) M.set('uGridOrigin', origin);
+        M.set('uStripO', stripO); M.set('uStripR', stripR);
+      }
       if (!L.fog) { L.mats.bakeFog(renderer); L.fog = true; }
+      if (L.matsT && !L.fogT) { L.matsT.bakeFog(renderer); L.fogT = true; }
+    }
+    // (events1) the transit's set for a time, compiled off the frame (a scene of stand-ins, as build below)
+    async function ensureT(L) {
+      if (!TRANSIT || L.compiledT || L.compilingT) return;
+      L.compilingT = true;
+      const MT = matsTOf(L);
+      const grp = extrasFor(L, true);
+      grp.visible = false;
+      if (!grp.parent) scene.add(grp);
+      prime(L);
+      const tmp = new THREE.Scene();
+      tmp.add(new THREE.Mesh(ring.bands[1].geoms[0], MT.ground), new THREE.Mesh(ring.bands[1].geoms[0], MT.ridge), new THREE.Mesh(sky.geometry, MT.skyVeil));
+      const g2 = grp.clone(); g2.visible = true; tmp.add(g2);
+      if (towers.mesh) tmp.add(new THREE.Mesh(towers.mesh.geometry, L.towerMatT));
+      try { await Promise.race([renderer.compileAsync(tmp, camera), new Promise((res) => setTimeout(res, 1500))]); } catch { /* compiled on first use instead */ }
+      L.compiledT = true; L.compilingT = false;
     }
     async function build(name) {
       const L = lookOf(name);
@@ -285,11 +318,12 @@ export async function makeGraphics(opts = {}) {
       const tmp = new THREE.Scene();
       tmp.add(new THREE.Mesh(ring.bands[1].geoms[0], L.mats.ground), new THREE.Mesh(ring.bands[1].geoms[0], L.mats.ridge), new THREE.Mesh(sky.geometry, L.mats.sky));
       const g2 = grp.clone(); g2.visible = true; tmp.add(g2);
-      if (L.mats.skyVeil) tmp.add(new THREE.Mesh(sky.geometry, L.mats.skyVeil));
       if (towers.mesh) tmp.add(new THREE.Mesh(towers.mesh.geometry, L.towerMat));
       // (on WebGL2 compileAsync did not settle here: at most 1.5 s, then the first draw compiles what is left)
       try { await Promise.race([renderer.compileAsync(tmp, camera), new Promise((res) => setTimeout(res, 1500))]); } catch { /* compiled on first use instead */ }
       L.compiled = true;
+      // (events1) and its transit set, before it is shown (an event's own change of time happens under the squall)
+      if (TRANSIT) await ensureT(L);
       return L;
     }
     async function settle() {
@@ -389,9 +423,16 @@ export async function makeGraphics(opts = {}) {
         setAll('uGridOrigin', origin);
         for (const m of meshes) m.position.set(origin[0], 0, origin[1]);
       }
-      // (events1) the veil follows the sky; deep in the squall the sky itself is not drawn
-      if (veil) { veil.position.copy(sky.position); veil.visible = TU.on.value > 0.5; sky.visible = !SW.has('nosky') && !(TU.skyGone.value > 0.5 && !SW.has('keepsky')); }
+      // (events1) the transit's set while the squall or the light under the ice is drawn (once compiled); the veil
+      // follows the sky; deep in the squall the sky itself is not drawn
+      if (TRANSIT) {
+        const wantT = TU.on.value > 0.5 || TU.glow.value > 0.5;
+        if (wantT !== tMode) { if (!wantT || looks[active].compiledT) { tMode = wantT; show(active); } else ensureT(looks[active]); }
+        veil.position.copy(sky.position); veil.visible = tMode && TU.on.value > 0.5;
+        sky.visible = !SW.has('nosky') && !(tMode && TU.skyGone.value > 0.5 && !SW.has('keepsky'));
+      }
       const L = looks[active];
+      if (L.matsT) L.matsT.set('uPxA', (2 * Math.tan((cam.fov * DEG) / 2)) / Math.max(1, renderer.domElement.height));
       L.mats.set('uPxA', (2 * Math.tan((cam.fov * DEG) / 2)) / Math.max(1, renderer.domElement.height));
       cull();
       if (!ridgeHold && !ridgeJob && (!ridgeInfo || Math.hypot(ex - stripO[0], ez - stripO[1]) > WALKGRID.RIDGE_RELAY)) askRidge([Math.round(ex / st) * st, Math.round(ez / st) * st]);
@@ -410,6 +451,8 @@ export async function makeGraphics(opts = {}) {
       prime(L);
       L.compiled = true;
       show(active);
+      // (events1) the transit's set for the time on screen: at once for scripts (stills), else a few seconds after the start
+      if (TRANSIT) { if (ctx.testMode) await ensureT(L); else setTimeout(() => ensureT(L), 2500); }
       // (both workers were asked in update above; wait for whichever has not answered yet)
       if (worker && !ridgeInfo) await new Promise((res) => { ridgeResolve = res; });
       if (tworker && towers.centre === undefined) await new Promise((res) => { towerResolve = res; });

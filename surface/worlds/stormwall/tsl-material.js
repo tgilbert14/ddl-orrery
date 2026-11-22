@@ -2067,7 +2067,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       const cover = float(1.0).sub(snowM.mul(0.6)).mul(float(1.0).sub(steep.mul(0.85))).mul(float(1.0).sub(humK)).toVar();
       const spark = smoothstep(0.55, 0.95, tnoise(xz.mul(1.7).add(vec2(TS.U.floodD.z.mul(0.05), 3.0)))).mul(TS.U.floodD.w).mul(edgeL);
       const sx = edgeL.mul(1.3).add(frac.mul(0.45)).add(tB.y.mul(0.3)).add(0.1).mul(thinL).mul(spark.mul(2.5).add(1.0));
-      const sy = edgeL.mul(1.4).add(frac.mul(0.45)).add(0.12);
+      const sy = edgeL.mul(1.6).add(frac.mul(0.45)).add(0.04);
       col.addAssign(U.uSparkCol.mul(fl.x.mul(sx).add(fl.y.mul(sy)).mul(cover)).div(U.uExposure).mul(1.6));
     });
     // (round seven) the light comes up through the floe's own fractures: the joints between floes (and
