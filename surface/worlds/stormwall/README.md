@@ -1608,3 +1608,76 @@ material set or its live uniforms; the engine change is two optional camera fiel
 - In a flash, from the follow camera, the cleared floor reads as a lit hollow in the snow; strong, perhaps too clean.
 - The clearing's early warm line is broken into stretches; at 100 % it can read as a few dashes on the horizon.
 - The light under the ice (item 3): not looked at.
+
+## The hold's rim, the clearing's first warmth, the flash's floor (dome2, 22 Nov 2026, code 06de443)
+
+Sheets, clip, logs and scripts: `.claude/stormwall/work/dome2/` (`sheets/hold-before-after.jpg`, `clearing-before-after.jpg`,
+`clip-hold.mp4` with sound, `clip-hold-silent.mp4`, `clip-frames.jpg` every 3 s; `scripts/final.sh`, `final3.sh` (the gates in order),
+`cliphold.mjs` (last1's, plus `--stills=DIR --from --until` for whole-second grabs, `--root`, `--dbg`), `walkhold.mjs` (dome1's,
+plus the slow frames by index, `seg` frames 300 to 699 and `--js`), `segstat.py` (those frames in 20-frame bins)). "Before" is
+76db22f, served as `base` from the detached worktree `W/domebase2`.
+
+- **The pale vertical bars round the hold** were mostly aliasing. Two of dome1's streaming terms multiplied the curtains' clock
+  (metres advected, hundreds of them by the core) by something that varies smoothly across the rim: the curtains' rim Gaussian
+  (`rimF`, 2.4x) and the wall's which-way-round factor (`sp`). The noise coordinate then ran through many cells a pixel: fine,
+  hard, vertical bars, worse the longer the squall had run. Both gone (`transit-shade.js`): the curtains stream at the wind's rate
+  everywhere, the wall one way round at an even rate (0.6 of the clock). Also turned down: the rim's thickening 0.5 (was 2.6),
+  its pale additive 0.05 (was 0.2), the curtains' contrast 0.7 of itself while it holds; while it holds they lean harder with
+  the wind (slant + 0.6) and break up in height (1/16 + 0.2 per m); the snow thins toward the figure from 1.8 radii (was 1.3); the
+  wall half as thick (0.22 + 0.15) and leaning.
+- **The clearing's first warmth**: no longer a stroke but a low glow on the horizon, 7 to 17 mrad deep along it by a slow noise,
+  its top ragged (two finer noises), falling into the ice over 11 mrad, dimmed in broad stretches, fading out by bearing
+  (`pow(az, 45)`), at 0.45 (was 0.7), dimmer than the lantern. Worked out only where it can show (within about 26 degrees of the
+  sun's bearing, 0.08 rad of the horizon, while it is on). 10 s on is as dome1.
+- **The flash's floor** (`tsl-material.js`, the transit set's ground vertices): the floor's edge 1.3 to 0.25 radii (was 1.2 to
+  0.45, and the vertex branch reaches 1.5 radii); the snow's light let go as f squared while the ground shows as f, so the edge
+  passes from snow-covered to clear with no band darker than either; in a flash 0.75 of the murk let go (was 0.85 throughout) and
+  the floor lit by the flash (up to 1.9x).
+- **The drift at the foot**: its window faded at both ends (its cut at 0.7 radii drew a sharp ellipse round the floor), the ground
+  under it brighter (relief 0.9, base 0.8; were 0.55, 0.35), and the snow's light over it raised by about 1.2 k: a quarter of that
+  while the dome holds (held, it lay over the floor's near edge and hid the floor), all of it once let go.
+- **The walk after a hold on WebGL2**: no hold-specific hitch was found. Over ten paired runs today 76db22f had as many frames over
+  16.7 ms as dome2 (0 to 5 a run each; one 889 ms frame once in dome2's first run, not seen again). What there is: the first 1.5 s
+  of walking after a hold cost 2 to 3 ms more than walking without one (frames 0.7 to 1.7 s into the walk at 13.5 to 14.5 ms mean,
+  against 12 without a hold; `walkhold-strike.jsonl` / `walkhold-nostrike.jsonl`), the walk's own start plus the let-out view
+  still out while the dome faded. The boom now comes in as soon as the staff is let go (`transit.js` camera(): `out` only while
+  `hold.on`), not once the dome has faded.
+
+### Gates (logs in `work/dome2/logs/`)
+
+- Byte-identical (06de443's calm shaders are 76db22f's: every change is inside the transit set or under `dome.w`, `ring.z`,
+  `gap.z`): look test 12/12 and Dust Sea 16/16 against `baseline-669ec0e/run1`; first person 6/6 against `baseline-humm1b/fp6`;
+  third person 14/18 against `tp18`, all 9 WebGPU; the 4 WebGL2 that differ are the known ridge band (rows 522 to 630, columns 761
+  on) and the edge's rows 523 to 536, as dome1 (`cmp-final.log`, run at af631e6 + the boom).
+- Calm cost (`perf-*.log`): WebGPU within 0.018 ms on all 14 views, the 60 m walk 6.41 / 6.41 (worst 8.2 / 8.2); WebGL2 equal on
+  13 views, +0.1 / -0.1 on two, the walk 10.76 / 10.67 (worst 16.3 / 15.3), none over 16.7.
+- Event cost (`perfph.mjs`, four bearings, lowest of two; `phf5-*.log` at 06de443, `phf-*.log` at 9f71479): WebGL2 hold 7.5 / 7.5,
+  in a flash 8.2 / 8.3, clearing 3 s 9.0 / 9.2, 8 s 12.2 / 12.3, 12 s 12.0 / 11.8 (worst view; per bearing the clearing is within
+  0.3 but for bearing 90 at 8 and 12 s, +0.5 and +0.6 at a tenth's resolution). WebGPU clearing 3 s 7.66 / 7.80, 8 s 10.09 / 10.14,
+  12 s 9.60 / 9.65; hold 8.13 / 8.20 and flash 8.71 / 8.79 (at 9f71479). In `phf3`, `phf4` and `phf5` one WebGPU page drew the core
+  and the hold about 1.7 ms cheaper than the other, cur's in two runs, base's in the third, with the same code under it: a harness
+  artefact (likely the transit set not yet drawn on that page); those rows are not used.
+- Walking after a hold (`walkhold.log`, two runs, `walkhold3.log` at 6790977): WebGPU mean 6.44 to 6.63 / 6.33 to 6.53, worst 10.2
+  / 10.7; WebGL2 mean 10.71 to 10.81 / 10.61 to 10.84, worst 16.6 / 17.9; dome2 none over 16.7 in three runs, 76db22f one (17.9).
+- Consoles empty (`gates-final3.log`): `?transit=fast` with a hold, WebGPU and WebGL2, third and first person; the phone page by a
+  long press, both backends. `still3.mjs` holding inside the squall: 0 pixels under reduced motion on both backends, fails without
+  (575 k pixels); `still.mjs` calm under reduced motion passes (WebGL2 4492 far-ice pixels, the ridge band).
+- Phone portrait 390 x 844 DPR 3, both backends: the hold sheet's last two rows.
+- The clip (`clip3.log`): 30 s WebGPU 1280 x 800, the staff at 9 s, a flash 13 to 15.5 s, walking on at 22 s, sound peak -5.3 dBFS,
+  console empty. Made at 6790977 (the last commit only gates the clearing's glow).
+
+### Wrong or not done (dome2)
+
+- With the bars gone, the hold's surround in the dark core is close to an even mist: the curtains near it are faint and the rim
+  reads by the floor alone. If the lead wants more weather round it, the rim's thickening (0.5) is the number, now that the aliasing
+  is gone.
+- In a flash, from the follow camera, the floor is seen through more snow than before (it reads snow-dusted, not a pit); in a
+  flash the pocket is weaker.
+- In the flash stills and the clip, the fog strip at the figure's height stands as a level pale band across the frame (as before
+  dome2; not touched).
+- The clearing's glow: its lower edge is the horizon itself, so it is straight; at 6 s a thin pale streak on the ice right of the
+  staff and a dotted dark line at the far horizon are there in 76db22f too.
+- The drift once let go is visible as pale wind-streaked patches about the figure, not yet as a clearly heaped bank.
+- The WebGL2 walk's frames over 16.7 ms are not cured, only matched to 76db22f: the walk's start after standing costs 2 to 3 ms for
+  about 1.5 s on WebGL2, with or without the hold.
+- First person, the light under the ice: not looked at.
