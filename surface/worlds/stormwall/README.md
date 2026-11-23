@@ -1681,3 +1681,53 @@ plus the slow frames by index, `seg` frames 300 to 699 and `--js`), `segstat.py`
 - The WebGL2 walk's frames over 16.7 ms are not cured, only matched to 76db22f: the walk's start after standing costs 2 to 3 ms for
   about 1.5 s on WebGL2, with or without the hold.
 - First person, the light under the ice: not looked at.
+
+## Lead meets ridge: the black saw teeth (teeth1, 23 Nov 2026, code 7f991de)
+
+Scripts, frames, logs and the sheet: `.claude/stormwall/work/teeth1/` (`scripts/scan.mjs` the CPU ground's jumps and the edges either
+side, `joins.mjs` the lead-ridge corners within 160 m, `joinshots.mjs` the views, `probe.mjs` the GPU ground against height.js (scene.js's
+own probe no longer runs: its `ground` is shadowed), `gates.sh`, `sheets.sh`, `cliplead.mjs`; `sheets/teeth-before-after.jpg`: the +200 view and four more corners, both backends, full frame
+and 100% crops). "Before" is 36c4591 (`W/teethbase`).
+
+- **The cause.** Only the nearest edge is shaped. At a corner of three floes, inside floe A the nearest edge switches from A|B to A|C
+  along a line through the floe; where A|C was an open lead and A|B a pressure ridge, the water stopped at that line and the ridge's
+  sail stood up out of it, 0.9 to 1.3 m in one sample (at the lead ahead of the stand, (25.5..27.3, 7.7..9.9)). The grid drew the step
+  as black teeth (third person, the lead's bank ahead of the stand, the player's orbit +200). Lead-lead corners stepped the same way
+  (two leads' widths, up to 0.87 m) and so did lead-refrozen and lead-raft corners.
+- **The change** (`height.js` voro23, isLeadEdge, leadShape, cornerLeads, iceGround; `tsl-material.js` the same; `params.js
+  ICE.leadJoin`). With the sea bank on (third person only: first person and the look test keep the old path, byte for byte), each
+  point also takes the floe across its next bisector (C) and the corner's two other edges, A|C and B|C. Each that is an open lead
+  cuts into the ground with its own shape and bank (the lowest cut wins, its water's distance, wet bank and pool rules with it).
+  Past the corner a lead ends over a cap (the distance past the corner counts 3 times; 1, a round end as wide as the lead, flooded
+  the next floe beside a wide lead). A ridge's sail (its height, so its width too), a rafted plate and a refrozen lead come down to
+  the floe over 4 m outside such a lead's bank. Every point about a corner sees the same three edges, so the ground is continuous
+  across the switch lines and across the edges there. CPU scan 60 x 60 m about the lead: jumps of over 0.25 m at a change of edge
+  711 to 7 (the 7 are the lead's own water wall); about the j5 corner (81.5, 54.5) lead-ridge 11 to 0, lead-refrozen 55 to 1,
+  lead-raft 28 to 1. GPU against height.js at 49 x 64 points about the lead: largest difference 2e-4 m.
+
+### Gates (logs in `work/teeth1/logs/`)
+
+- Look test 12/12 and Dust Sea 16/16 byte-identical to `baseline-669ec0e/run1`; first person 6/6 byte-identical to
+  `baseline-humm1b/fp6` (`cmp-look-ds.log`, `cmp-fp6.log`).
+- Third person 18/18 changed against `baseline-humm1b/tp18` (`cmp-tp18.log`, `diffs-tp18/`): stand and ledge 26 to 32 thousand
+  pixels, rows 489 to 755, up to 169 levels; edge 0.8 to 1.8 thousand, rows 496 to 536. Every change seen is at the far lead
+  corners in the middle distance (a lead corner now a pond where two leads join, not two widths meeting at a line); the WebGL2
+  ridge band is inside those rows.
+- **Cost: not met.** WebGPU batched, lowest of three, interleaved with 36c4591 (`perf-gpu.log`): +0.7 to +1.0 ms on every view
+  (stand h0 7.98 / 7.02, h180 6.71 / 5.82, after 8.18 / 7.20, edge o120 6.53 / 5.82); the 60 m walk 7.17 / 6.37, worst 9.4 / 8.1,
+  none over 16.7. WebGL2 not measured: its page did not come ready within 180 s on the first run (the same timeout hit 36c4591's
+  page later in the session, so it is not only this code).
+- Consoles empty: `?transit=fast` with a hold WebGPU third and first, WebGL2 first; WebGL2 third timed out loading (as above); the
+  phone page by a long press, both backends; keys 1 to 3 and V both backends. `still.mjs` with reduced motion passes (WebGPU 0,
+  WebGL2 3623 far pixels, the ridge band) and fails without it (`gates-console.log`).
+
+### Wrong or not done (teeth1)
+
+- The cost above: every ground evaluation in third person now takes a second Voronoi neighbour and two lead tests (two value
+  noises), and pixels near a corner lead take their slope by differences. It needs culling (the lead tests only where the next
+  bisector is within reach; the noise for a lead line read once per corner) before it can stand.
+- Where a lead meets a ridge the ridge's drift now runs down to the water as a smooth white bank (o200): the teeth are gone, but
+  the bank reads soft, not as broken ice.
+- Corners where the next bisector's floe changes (four edges in play: a short edge between two corners, or a wide lead) still step;
+  at the j5 corner a ridge-raft join beside the lead keeps a row of small dark teeth (smaller than before).
+- The walk clip past the join (`cliplead.mjs`, written) was not made, nor the WebGL2 timing: the pass stopped at its time limit.
