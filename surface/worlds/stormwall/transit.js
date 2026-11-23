@@ -94,7 +94,7 @@ export const TRANSIT = {
     // (dome1) the view while it holds (not under reduced motion, not in first person): the boom let out to `out` m and
     // tilted up `up` rad (landscape; `outP`, `upP` in portrait, so the pocket's whole width is in the narrow frame); the
     // lantern's pool wider (its fall-off's exponent x `pool` at full hold); the figure's veil thinned to `veil` of itself
-    out: 13.5, up: 0.2, outP: 17, upP: 0.3, pool: 0.45, veil: 0.25,
+    out: 13.5, up: 0.1, outP: 17, upP: 0.3,   // (up 0.2 in landscape cost WebGL2 1.3 ms a frame: more of the near ground's bands in view) pool: 0.45, veil: 0.25,
     // the drift piling at its foot: builds over `pile` s of holding; once let go, blown away over `blow` s
     pile: 7, blow: 26 },
   // the trace fills in (heal rate multiplier) in the squall

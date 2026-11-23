@@ -1541,7 +1541,41 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (last1: one pass, not two: xyz over black, w what white's red becomes)
     const bw = vec4(0.0, 0.0, 0.0, 1.0).toVar();
     TS.murk(bw, { rd: rdV, dist: dV, expo: U.uExposure, kind: 'ground', wide: true, glow: false });
-    return vec4(bw.xyz, bw.w.sub(bw.x));
+    const A = bw.w.sub(bw.x).toVar();
+    // (dome1) at the vertices too (per pixel in the ground's shader they cost WebGL2 a millisecond a frame inside the squall,
+    // held or not): the hold's floor seen clear (the squall let go over the ground inside the dome, a soft uneven edge), and
+    // the drift piled at its foot (a soft broken ring of disturbed snow, heaped on its windward side, its relief lit toward
+    // the staff; it stays when let go and is eaten through by its own noise). The drift brightens the ground under the murk:
+    // a factor on A (col A + B)
+    const xzV = Pm.xz;
+    If(TS.U.dome.w.greaterThan(0.0), () => {
+      const R = TS.U.dome.z;
+      const rq = length(xzV.sub(TS.U.dome.xy)).toVar();
+      If(rq.lessThan(R.mul(1.25)), () => {
+        const nz = tnoise(xzV.div(1.3).add(vec2(5.3, 2.1)));
+        const f = smoothstep(R.mul(1.2), R.mul(0.45), rq.mul(nz.mul(0.14).add(1.0))).mul(TS.U.dome.w).mul(0.85);
+        bw.xyz.mulAssign(float(1.0).sub(f)); A.assign(mix(A, float(1.0), f));
+      });
+    });
+    If(TS.U.ring.z.greaterThan(0.001), () => {
+      const R = TS.U.dome.z;
+      const dd = xzV.sub(TS.U.ring.xy).toVar();
+      const rr = length(dd).toVar();
+      If(rr.greaterThan(R.mul(0.7)).and(rr.lessThan(R.mul(1.95))), () => {
+        const up = dot(dd, WD).negate().div(rr).toVar();
+        const nz = tnoise(vec2(dot(xzV, WD).div(1.1), dot(xzV, WP).div(0.45)).add(vec2(3.1, 7.7))).toVar();
+        const c = R.mul(up.mul(0.12).add(1.15)), w = R.mul(up.mul(0.12).add(0.42)).mul(nz.mul(0.4).add(1.0));
+        const pr = rr.sub(c).div(w);
+        const patch = smoothstep(-0.35, 0.45, tnoise(xzV.div(2.3).add(vec2(7.2, 3.9))));
+        const gone = smoothstep(TS.U.ring.w.mul(1.4).sub(0.2), TS.U.ring.w.mul(1.4).add(0.05), nz.mul(0.5).add(0.5));
+        const g0 = exp(pr.mul(pr).negate());
+        const k = g0.mul(up.mul(0.3).add(0.75)).mul(nz.mul(0.45).add(0.65)).mul(patch.mul(0.75).add(0.25)).mul(TS.U.ring.z).mul(gone);
+        const sl = pr.mul(g0).mul(-1.6);
+        const st = tnoise(vec2(dot(xzV, WD).div(0.5), dot(xzV, WP).div(0.12)).add(vec2(2.6, 6.3)));
+        A.mulAssign(float(1.0).add(k.mul(sl.mul(0.55).add(st.mul(0.35)).add(0.35))));
+      });
+    });
+    return vec4(bw.xyz, A);
   })(), 'vMurk') : null;
   groundMat.fragmentNode = Fn(() => {
     const ro = cameraPosition;
@@ -2437,45 +2471,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     if (TRc && PROF.has('trdbg2')) return vec4(trH.relief.mul(-40.0), trH.trodden, length(trH.grad).mul(3.0), 1.0);
     if (TRc && PROF.has('trdbg')) return vec4(trS, trR, trH.relief.mul(-30.0).add(trH.trodden.mul(0.3)), 1.0);
     if (PROF.has('showdiff')) return vec4(select(interior, float(0.0), float(1.0)), select(onHum ?? interior, float(0.6), float(0.0)), kind.div(4.0), 1.0);
-    // (dome1) the drift piled at the hold's dome's foot (the transit's set only, only while there is one): a soft uneven
-    // ring of disturbed snow just outside the dome, heaped on its windward side and trailing off downwind; once let go it is
-    // eaten through by its own noise and gone
-    if (TS) If(TS.U.ring.z.greaterThan(0.001), () => {
-      const dd = xz.sub(TS.U.ring.xy).toVar();
-      const rr = length(dd).toVar();
-      const R = TS.U.dome.z;
-      // (only over the annulus it can reach, and three taps of the baked noise: over the follow camera's tilted view it
-      // covers much of the frame)
-      If(rr.greaterThan(R.mul(0.7)).and(rr.lessThan(R.mul(1.95))), () => {
-        const up = dot(dd, WD).negate().div(rr).toVar();
-        const nz = tnoise(vec2(dot(xz, WD).div(1.1), dot(xz, WP).div(0.45)).add(vec2(3.1, 7.7))).toVar();
-        const c = R.mul(up.mul(0.12).add(1.15)), w = R.mul(up.mul(0.12).add(0.42)).mul(nz.mul(0.4).add(1.0));
-        const pr = rr.sub(c).div(w);
-        const patch = smoothstep(-0.35, 0.45, tnoise(xz.div(2.3).add(vec2(7.2, 3.9))));
-        const gone = smoothstep(TS.U.ring.w.mul(1.4).sub(0.2), TS.U.ring.w.mul(1.4).add(0.05), nz.mul(0.5).add(0.5));
-        const g0 = exp(pr.mul(pr).negate());
-        const k = g0.mul(up.mul(0.3).add(0.75)).mul(nz.mul(0.45).add(0.65)).mul(patch.mul(0.75).add(0.25)).mul(TS.U.ring.z).mul(gone).mul(float(1.0).sub(smoothstep(0.02, 0.2, fw))).toVar();
-        // (its relief: the face toward the staff (and the lantern) lit, the outer face in shade; fine streaks along the wind)
-        const sl = pr.mul(g0).mul(-1.6);
-        const st = tnoise(vec2(dot(xz, WD).div(0.5), dot(xz, WP).div(0.07)).add(vec2(2.6, 6.3))).toVar();
-        outc.mulAssign(float(1.0).add(k.mul(sl.mul(0.55).add(st.mul(0.35)).add(0.35))));
-      });
-    });
-    if (TS) {
-      // (dome1) the hold's floor seen clear: the squall worked out at the mesh's vertices is let go over the ground inside the
-      // dome (per pixel, a soft uneven edge, never a line), so the ground's texture, the trail and the hem are sharp inside it
-      const mo = outc.mul(vMurk.w).add(vMurk.xyz).toVar();
-      If(TS.U.dome.w.greaterThan(0.0), () => {
-        const R = TS.U.dome.z;
-        const rq = length(xz.sub(TS.U.dome.xy)).toVar();
-        If(rq.lessThan(R.mul(1.25)), () => {
-          const nz = tnoise(xz.div(1.3).add(vec2(5.3, 2.1)));
-          const f = smoothstep(R.mul(1.2), R.mul(0.45), rq.mul(nz.mul(0.14).add(1.0))).mul(TS.U.dome.w).mul(0.85);
-          mo.assign(mix(mo, outc, f));
-        });
-      });
-      outc.assign(mo); TS.lampGlow(outc, { rd, dist });
-    }
+    if (TS) { outc.assign(outc.mul(vMurk.w).add(vMurk.xyz)); TS.lampGlow(outc, { rd, dist }); }
     return vec4(finish(outc), 1.0);
   })();
   return groundMat;
