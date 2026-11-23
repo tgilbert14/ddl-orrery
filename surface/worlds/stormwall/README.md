@@ -1731,3 +1731,48 @@ and 100% crops). "Before" is 36c4591 (`W/teethbase`).
 - Corners where the next bisector's floe changes (four edges in play: a short edge between two corners, or a wide lead) still step;
   at the j5 corner a ridge-raft join beside the lead keeps a row of small dark teeth (smaller than before).
 - The walk clip past the join (`cliplead.mjs`, written) was not made, nor the WebGL2 timing: the pass stopped at its time limit.
+
+## Lead meets ridge, the cost (teeth2, 23 Nov 2026, code 5e90501)
+
+Scripts and logs: `.claude/stormwall/work/teeth2/` (`scripts/ttff.mjs` time to first frame, a cold Chrome per load;
+`perfcfg.mjs` standing frame time for several roots or `?prof=` builds interleaved; `frac.mjs`, `frac2.mjs` how much
+of the ground lies near a corner; teeth1's scripts copied). Bases: 36c4591 (`W/teethbase`), teeth1 250e7f0 (`W/teeth1base`).
+
+- **What changed.** A corner's two lead tests read two texels of a lead-mask texture (`height.js leadMasks`: per floe,
+  25 bits, the edges to the floes within two that are open leads, by `isLeadEdge`; 128 x 128 floes about the start,
+  built once in 8 ms; outside it the tests run as teeth1's). The second floe comes out of the bisector search with
+  its feature. A corner lead's width, rim and jag are taken once a pixel; the slope's differences move its distance
+  along its own slope (4 numbers kept, not three floes and the corner). A lead's reach is its widest at its own hq
+  (CPU and GPU), which changes no height.
+- **Where the cost is** (`?prof=` builds, since removed; WebGPU stand h0 against 36c4591, noise about 0.1 ms): the
+  second floe's search +0.1; the two lead tests +0.15 to +0.35 (+0.4 before the masks); the lead's own edge
+  numbers at a lead corner (16 to 22% of pixels) +0.2; the lead's shape inside the ground's three evaluations a
+  pixel +0.2; +0.1 for the ground function's extra inputs even when dead. No one part; the forced differences near a
+  corner lead cost nothing measurable. A distance cull does not help: 99% of the ground lies within a corner lead's
+  widest reach (17 m) of its second bisector.
+
+### Gates (logs in `work/teeth2/logs/`)
+
+- **Cost: not met.** WebGPU batched, lowest of two, interleaved (`iter3-gpu.jsonl`, `bisect5b-gpu.jsonl`): stand h0
+  6.98 / 7.88 / 7.82 (36c4591 / teeth1 / teeth2), h180 5.78 / 6.63 / 6.56, edge o120 5.76 / 6.46 / 6.39 (`iter2`),
+  after 7.10 / 8.08 / 7.99 (`iter2`). WebGL2 synced (`perf-gl.jsonl`): stand h0 8.2 / 9.2 / 9.1, h180 6.8 / 7.7 / 7.5,
+  edge o120 6.7 / 7.4 / 7.3. The walk was not timed.
+- **The load stall is not the page.** Cold loads (`ttff.jsonl`, median of three, ms to the first frame drawn): WebGPU
+  1724 / 1783 / 1875 (+8.8% on 36c4591), WebGL2 3044 (2125 to 3045) / 2180 / 2296. The harness's WebGL2 timing ran
+  without a stall this pass (`perf-gl`); teeth1's 180 s timeouts came with other servers and timing runs on the
+  machine. A first try with a 256-floe mask (0.1 s to build) was +11% on WebGPU.
+- GPU against height.js (`probe.mjs`, 85 origins x 64 points about the +200 lead and j2 to j5): largest 1.1e-3 m
+  at (31.96, 20.12), under water, the same as teeth1's; the rest 6e-4 or less. The mask matches `isLeadEdge` at
+  480 000 pairs.
+- Look test 12 and Dust Sea 16 byte-identical to `baseline-669ec0e/run1`; first person 6/6 byte-identical to
+  `baseline-humm1b/fp6`.
+- Third person 18/18 differ from teeth1's stills (`cmp-tp18.log`, `diffs-tp18/`): WebGPU 50 to 2771 pixels in rows
+  496 to 611 (far lead corners, a pixel row along a ridge's foot); WebGL2 1.5 to 8 thousand, mostly the known ridge
+  band. The heights are teeth1's, so the teeth cannot come back, but +200, j3 and j4 were not shot again.
+
+### Not done (teeth2)
+
+- Both cost targets. What it would take: the corner's lead numbers looked up per floe pair, not worked out per pixel
+  (the lead's hq and its line in the mask texture), and its shape out of the ground's two difference evaluations (its
+  slope in closed form from u's slope, which is now at hand). Expect each about 0.2 ms; together likely still over +0.2.
+- The consoles, `still.mjs`, the walk, the sheets (`teeth-before-after.jpg`), the clip and the bank's look.
