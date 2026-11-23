@@ -273,7 +273,7 @@ export function snowWalkRows(y0, y1) {
     const mid = 0.011 * pnoise(U * 12, V * 12, 12, 25) + 0.004 * pnoise(U * 30, V * 30, 30, 27);
     const rip = pnoise2(U * 70, V * 14, 70, 14, 77) * sstep(-0.2, 0.5, pnoise2(U * 20, V * 9, 20, 9, 78));
     const grain = 0.0026 * pnoise(U * 220, V * 220, 220, 28) + 0.0013 * pnoise(U * 460, V * 460, 460, 29);
-    const rough = 0.0026 * pnoise(U * 100, V * 100, 100, 80);
+    const rough = 0.002 * pnoise(U * 100, V * 100, 100, 80);
     const h = 0.0071 + 0.055 * crest + swell + mid * (0.6 + 0.45 * fR + 0.3 * fS) + 0.0025 * rip * fR + rough * (0.2 + 0.8 * fR) + grain * (0.5 + 1.1 * fR + 0.4 * fS);
     // the tone carries where thin snow catches (the walk's shader reads it more for the cover than the old tile's): a
     // ragged field over half a metre to a couple of metres, so a thinly covered stretch is broken, not bare or white

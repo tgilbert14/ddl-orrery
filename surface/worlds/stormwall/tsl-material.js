@@ -25,7 +25,7 @@ import {
   floor, mix, smoothstep, clamp, max, min, pow, exp, sqrt, acos, normalize, dot, reflect,
   length, abs, step, fwidth, positionLocal, positionWorld, cameraPosition, uv, screenCoordinate,
   texture, instancedBufferAttribute, normalWorld, attribute, cross, log, and, or,
-  log2, luminance, sign, atan, dFdx, dFdy, screenUV, cos,
+  log2, luminance, sign, atan, dFdx, dFdy, screenUV,
 } from 'three/tsl';
 import { G, ICE, GRID, DEG, POSES, RIDGE_MESH, FORE, UNIFORM_TYPES, figDir } from './params.js';
 import { leadMasks } from './height.js';
@@ -33,9 +33,6 @@ import { ICE_T, SNOW_T, SNOWW_T, FROST_T, DEC } from './ice-bake.js';
 
 const CX = Math.cos(ICE.windDeg * DEG), CZ = Math.sin(ICE.windDeg * DEG);
 const WDX0 = CX, WDZ0 = CZ;   // (walk 2: the wind, for the hummock's windward ramp)
-// (near1) the snow's broad swells in the walk's shading: [bearing of the slope from the wind (rad), wavelength (m),
-// largest slope, phase]
-const SNOW_SWELL = [[0.0, 19, 0.016, 0.0], [0.61, 31, 0.012, 1.7], [-0.87, 53, 0.009, 4.1]];
 // a riser is at least this share of its distance from the eye wide (about four grid cells), in the
 // mesh and in the shading alike, so a far riser never draws a sawtooth across the polar grid
 const RISER_R = 0.006;
@@ -1699,15 +1696,6 @@ export function createTslMaterials(values, tex, opts = {}) {
   })().toVar();
   groundMat.positionNode = vec3(meshV.x.sub(org.x), meshV.z, meshV.y.sub(org.y));
   const vXZ = varying(meshV.xy, 'vXZ');
-  // (near1, walk) broad low swells over 20 to 50 m, three waves at their own bearings about the wind, added to the floe's
-  // micro slope: the hummock retry's idea, slopes of a few hundredths in the shading only, so a plain stretch is not lit
-  // flat and the drift lies a little deeper in their lee. At the vertices (rings centimetres apart near, a few metres far
-  // off, a sixth of the shortest wave): per pixel the three cosines cost after's register-bound shader 0.07 ms
-  const swell = (WALK && tex.snowW) ? varying(SNOW_SWELL.map(([th, L, sl, ph]) => {
-    const c = Math.cos(th), sn = Math.sin(th), k = 2 * Math.PI / L;
-    const dx = CX * c - CZ * sn, dz = CZ * c + CX * sn;          // the slope's direction: the wind turned by th
-    return vec2(dx * sl, dz * sl).mul(cos(meshV.x.mul(dx * k).add(meshV.y.mul(dz * k)).add(ph)));
-  }).reduce((a, b2) => a.add(b2)), 'vSwell') : null;
   // (events1) the squall over the ground, worked out at the mesh's vertices (rings a pixel or so apart far off, centimetres
   // near), not at every pixel: it is linear in the colour under it (col A + B: B over black, A what is left of white), so
   // it passes as one vec4. Worked out per pixel inside the ground's own shader it cost about a millisecond on WebGL2
@@ -1845,9 +1833,9 @@ export function createTslMaterials(values, tex, opts = {}) {
     const thick = smoothstep(0.08, 0.15, g.x);
     const m0 = vnoiseD(xz.mul(ICE.microF[0]).add(vec2(-3.7, 5.1))).toVar();
     const m1 = vnoiseD(xz.mul(ICE.microF[1]).add(vec2(7.7, -1.3))).toVar();
-    // (near1, walk: and the snow's broad low swells, worked out at the mesh's vertices: vSwell)
-    const gMicro = (swell ? m0.yz.mul(ICE.microA[0] * ICE.microF[0]).add(m1.yz.mul(ICE.microA[1] * ICE.microF[1])).add(swell)
-      : m0.yz.mul(ICE.microA[0] * ICE.microF[0]).add(m1.yz.mul(ICE.microA[1] * ICE.microF[1]))).mul(thick).toVar();
+    // (near1: broad low swells over 20 to 50 m were tried here, three waves added to this slope per vertex: barely seen,
+    // these hummocks already undulate the floe, and they cost after's register-bound shader 0.045 ms. Not kept)
+    const gMicro = m0.yz.mul(ICE.microA[0] * ICE.microF[0]).add(m1.yz.mul(ICE.microA[1] * ICE.microF[1])).mul(thick).toVar();
     // (round seven) on the ridge mesh the slope is taken from the height's own differences across the
     // pixel quad (the height is the formula's at each pixel, not the mesh's, so no triangle shows): two
     // fewer evaluations of the ground on every ridge pixel. Taken here, where control flow is uniform
