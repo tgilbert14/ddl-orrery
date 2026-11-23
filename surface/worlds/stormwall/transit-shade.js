@@ -297,12 +297,17 @@ export function makeTransitShade({ tnoise, lamp = null }) {
         // 1440 x 900), its top ragged by two finer noises, falling into the ice below over 11 mrad (the ground's murk is worked out at its
         // vertices: a sharper fall drew the horizon's edge as a hard bright stroke); broad stretches of it dimmed by
         // the murk; fading out along the horizon by its bearing (no tips), dimmer than the lantern)
-        const thk = smoothstep(-0.5, 0.7, tnoise(vec2(azA.mul(7.0), 5.1))).mul(0.01).add(0.007);
-        const rag = tnoise(vec2(azA.mul(61.0), el.mul(90.0).add(2.0))).mul(0.35).add(tnoise(vec2(azA.mul(23.0), 8.4)).mul(0.3)).add(1.0);
-        const eu = max(el.sub(0.002), 0.0).div(thk.mul(rag)), ed = min(el.sub(0.002), 0.0).div(0.011);
-        const hide = smoothstep(-0.7, 0.5, tnoise(vec2(azA.mul(11.0), 1.3))).mul(0.65).add(0.35);
-        const line = pow(az, 45.0).mul(exp(eu.mul(eu).add(ed.mul(ed)).negate())).mul(hide).mul(TU.gap.z).mul(0.45);
-        cm.addAssign(TU.warmCol.mul(TU.warm.x.mul(gap.mul(0.9).add(rake)).add(line)));
+        cm.addAssign(TU.warmCol.mul(TU.warm.x.mul(gap.mul(0.9).add(rake))));
+        // (only where it can show: while it is on, within about 26 degrees of the sun's bearing (pow(az, 45) under 0.01
+        // beyond) and near the horizon; its four noises cost WebGL2 a few tenths of a millisecond over the whole sky)
+        If(TU.gap.z.greaterThan(0.001).and(az.greaterThan(0.9)).and(abs(el).lessThan(0.08)), () => {
+          const thk = smoothstep(-0.5, 0.7, tnoise(vec2(azA.mul(7.0), 5.1))).mul(0.01).add(0.007);
+          const rag = tnoise(vec2(azA.mul(61.0), el.mul(90.0).add(2.0))).mul(0.35).add(tnoise(vec2(azA.mul(23.0), 8.4)).mul(0.3)).add(1.0);
+          const eu = max(el.sub(0.002), 0.0).div(thk.mul(rag)), ed = min(el.sub(0.002), 0.0).div(0.011);
+          const hide = smoothstep(-0.7, 0.5, tnoise(vec2(azA.mul(11.0), 1.3))).mul(0.65).add(0.35);
+          const line = pow(az, 45.0).mul(exp(eu.mul(eu).add(ed.mul(ed)).negate())).mul(hide).mul(TU.gap.z).mul(0.45);
+          cm.addAssign(TU.warmCol.mul(line));
+        });
       });
       // (display values: the time's exposure taken out)
       cm.divAssign(expo);
