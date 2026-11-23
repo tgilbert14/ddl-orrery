@@ -407,10 +407,12 @@ function createTransit({ reduced, rnd, mode }) {
       // (events2: toward the bearing where the face takes the nearest towers (820 m at -21, 4.2 km at -60): two in view)
       const tw = S.toward === 'lead' ? [pos[0] + Math.cos(T.watchDeg * DEG) * 600, pos[1] + Math.sin(T.watchDeg * DEG) * 600, 'transit-lead'] : S.toward === 'trail' ? [pos[0] + nT[0] * 600, pos[1] + nT[1] * 600, 'transit-trail'] : null;
       // (dome1) while it holds: let out and tilted up, more in portrait (none under reduced motion, nor in first person)
+      // (dome2: the boom comes in as soon as it lets go, not once the dome has faded: walking on in the let-out view while
+      // it faded cost WebGL2 2 to 3 ms a frame for a second and a half, frames over 16.7 ms)
       const hk = view === 'third' && !reduced ? hold.k : 0;
       const port = typeof window !== 'undefined' && window.innerWidth < window.innerHeight;
       return { boom: T.boom + T.dome.back * hk, amount: camK, lift: S.lift, toward: tw, shake: S.inside ? 0.3 * (S.gust ?? 0.5) * (1 - hk) : 0, cutTo: reduced && tw ? tw : null,
-        up: hk > 0 ? (port ? T.dome.upP : T.dome.up) * hk : 0, out: hk > 0.05 ? (port ? T.dome.outP : T.dome.out) : 0 };
+        up: hk > 0 ? (port ? T.dome.upP : T.dome.up) * hk : 0, out: hold.on && hk > 0.05 ? (port ? T.dome.outP : T.dome.out) : 0 };
     },
     trace() { return S ? { healMul: S.heal } : null; },
     figure() {
