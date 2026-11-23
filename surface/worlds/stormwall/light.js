@@ -19,6 +19,9 @@
 //   wall   the wall: its bearing, distance, lean, shelf, billows; the wind
 //   wcol   (light2) the wall's body colours and haze: they follow the light (keys: the wall's place, shape and its sunlit
 //          face lag it; a sunlit face on a wall not yet drawn back read as a lit curtain over the whole sky)
+//   wlit   (lead1) the wall's sunlit face and fringe: with the wall's place (above), unless a key change's plan gives it
+//          its own window (into near: the face goes out with the sun, ahead of the wall's coming; a lit face on a wall
+//          coming near was mirrored in the leads and turned them grey mid-change)
 //   glow   the wall's own light (deep inside it, on the ice), the light under the ice (the river), near's lit seam
 //   ice    the ice's sheen and shadows, the water's sky, the ripples
 //   expo   the exposure (the eye adapting)
@@ -55,7 +58,11 @@ export const LIGHT_T = {
     // slowly, as clouds do), and the ground's swap (swap) is where the outgoing set's own light has gone.
     // the light going: the sky and the sun dim together, the wall's own light takes over from a third of the way, the
     // ice keeps its relief until the wall's light is there to give it its own
-    'far>near': { keyDir: [0.0, 0.85], key: [0.04, 0.8], ice: [0.25, 0.85], sky: [0.0, 0.72], wall: [0.0, 1.0], wcol: [0.05, 0.8], glow: [0.22, 0.92], expo: [0.15, 0.95], lamp: [0.25, 0.9], win: [0.05, 0.96], swap: 0.42 },
+    // (lead1) keys: the wall comes most of its way with its own light (keyWall the glow's window, keyCap 0.85), its sunlit
+    // face goes out ahead of it (wlit). With a third of the way (0.35) under near's light, the leads mirrored a far,
+    // pale wall and went grey mid-change (the leads' contrast 7.5 at far, 5.0 at 0.74, 6.5 at near), and came back only
+    // as the wall drifted in over the next minute.
+    'far>near': { keyDir: [0.0, 0.85], key: [0.04, 0.8], ice: [0.25, 0.85], sky: [0.0, 0.72], wall: [0.0, 1.0], wcol: [0.05, 0.8], glow: [0.22, 0.92], expo: [0.15, 0.95], lamp: [0.25, 0.9], win: [0.05, 0.96], swap: 0.42, keyWall: [0.22, 0.92], keyCap: 0.85, wlit: [0.12, 0.8] },
     // the light coming back from the other side: the sun's bearing swings round to the clearing while it is still dim,
     // then low warm light rakes in along the ice and the shadows lengthen; the sky goes from black-violet to washed rose,
     // and the wall pales and draws back before the sky warms under it
@@ -63,6 +70,14 @@ export const LIGHT_T = {
     // the slow return to the cold calm: the warm sun and the sky's rose go together; the wall comes most of its way with
     // the light (its dark base in the leads' water: with a third, the leads went flatter mid-change than at rest)
     'after>far': { keyDir: [0.05, 0.85], key: [0.05, 0.8], ice: [0.2, 0.9], sky: [0.0, 0.8], wall: [0.0, 1.0], wcol: [0.05, 0.85], glow: [0.25, 1.0], expo: [0.1, 0.9], lamp: [0.1, 0.9], win: [0.05, 0.96], keyWall: [0.15, 0.95], keyCap: 0.8 },
+    // (lead1) a plan named '<from>><to> key' is a key's only (the transit's own changes keep the plain one)
+    // after to near: the warm sun goes out before it swings round (its glint swept across the near
+    // leads mid-way and turned them grey); the wall comes most of its way with the light, its warm lit face going out a
+    // little ahead of it (with the wall's lag, the leads mirrored a far wall's face and went grey, 8.0 to 4.4 to 6.5)
+    'after>near key': { keyDir: [0.35, 0.95], key: [0.0, 0.55], ice: [0.1, 0.9], sky: [0.0, 0.85], wall: [0.0, 1.0], wcol: [0.05, 0.85], glow: [0.15, 0.95], expo: [0.1, 0.9], lamp: [0.1, 0.9], win: [0.05, 0.96], keyWall: [0.15, 0.95], keyCap: 0.85, wlit: [0.15, 0.8] },
+    // (lead1) near to far: the wall's body pales with its place, not ahead of it (a near wall gone pale early
+    // was mirrored in the leads and turned them grey a third of the way in)
+    'near>far key': { keyDir: [0.0, 0.8], key: [0.0, 0.8], ice: [0.1, 0.9], sky: [0.0, 0.85], wall: [0.0, 1.0], wcol: [0.3, 0.95], glow: [0.15, 0.95], expo: [0.1, 0.9], lamp: [0.1, 0.9], win: [0.05, 0.96] },
     // the others (keys only): everything together, the sun a little ahead
     any: { keyDir: [0.0, 0.8], key: [0.0, 0.8], ice: [0.1, 0.9], sky: [0.0, 0.85], wall: [0.0, 1.0], wcol: [0.05, 0.85], glow: [0.15, 0.95], expo: [0.1, 0.9], lamp: [0.1, 0.9], win: [0.05, 0.96] },
   },
@@ -77,7 +92,7 @@ const GROUP = {
   uKeyDir: 'keyDir', uGlowDir: 'keyDir', uBandDir: 'keyDir',
   uKeyCol: 'key', uGlowCol: 'key', uGlowW: 'key', uBand: 'key', uBandK: 'key', uStreak: 'key', uStreakCol: 'key',
   uZenith: 'sky', uHorizon: 'sky', uAmbSky: 'sky', uAmbGround: 'sky', uFog: 'sky', uMist: 'sky', uWallHigh: 'sky',
-  uWallN: 'wall', uWallT: 'wall', uWallGeo: 'wall', uWallTop: 'wall', uWallCol: 'wcol', uWallLit: 'wall', uFringe: 'wall', uUnder: 'wcol',
+  uWallN: 'wall', uWallT: 'wall', uWallGeo: 'wall', uWallTop: 'wall', uWallCol: 'wcol', uWallLit: 'wlit', uFringe: 'wlit', uUnder: 'wcol',
   uShelf: 'wall', uStrip: 'wall', uWallShape: 'wall', uWallHaze: 'wcol', uBillow: 'wall', uShelf2: 'wall', uFace2: 'wall', uFace3: 'wall', uFace4: 'wall',
   uSheet0: 'glow', uSheet1: 'glow', uSheet2: 'glow', uSheet3: 'glow', uSheetCol: 'glow', uWallGlow: 'glow', uWallLDir: 'wall',
   uRiverO: 'glow', uRiverD: 'glow', uRiverA: 'glow', uRiverB: 'glow', uRain: 'glow', uBudVeil: 'glow',
@@ -180,12 +195,13 @@ export const LIGHT = {
   version: 0,              // bumped whenever cur changes
 };
 
-const GROUPS = ['keyDir', 'key', 'sky', 'wall', 'wcol', 'glow', 'ice', 'expo', 'lamp'];
+const GROUPS = ['keyDir', 'key', 'sky', 'wall', 'wlit', 'wcol', 'glow', 'ice', 'expo', 'lamp'];
 function groupWeights(s) {
   const g = {};
   const P = LIGHT.plan, tgt = pure(LIGHT.target);
   for (const k of GROUPS) {
-    const f = k === 'wall' ? LIGHT.q : LIGHT.reduced ? s : sstep(P[k][0], P[k][1], s);
+    // (lead1: the lit face has its own window only in a key change that gives one; else it is the wall's)
+    const f = k === 'wall' || (k === 'wlit' && !(P.wlit && LIGHT.lag)) ? LIGHT.q : LIGHT.reduced ? s : sstep(P[k][0], P[k][1], s);
     g[k] = LIGHT.w0g[k].map((w, i) => w + (tgt[i] - w) * f);
   }
   return g;
@@ -247,7 +263,7 @@ export function begin(name, { drawnFrom, dur, driven = false, reduced = false } 
   LIGHT.w0 = LIGHT.w0g.sky;
   if (reduced) LIGHT.U0 = LIGHT.cur ? { ...LIGHT.cur.u } : lookUniforms(LIGHT.target, 'a', 0, STAND);
   const dom = NAMES[LIGHT.w0.indexOf(Math.max(...LIGHT.w0))];
-  LIGHT.plan = LIGHT_T.plan[`${dom}>${name}`] || LIGHT_T.plan.any;
+  LIGHT.plan = (!driven && !reduced && LIGHT_T.plan[`${dom}>${name} key`]) || LIGHT_T.plan[`${dom}>${name}`] || LIGHT_T.plan.any;
   LIGHT.lag = !driven && !reduced;
   LIGHT.target = name; LIGHT.s = 0; LIGHT.q = 0; LIGHT.qd = 0; LIGHT.from = drawnFrom || dom; LIGHT.driven = driven; LIGHT.reduced = reduced;
   LIGHT.dur = dur ?? (reduced ? LIGHT_T.durReduced : LIGHT_T.dur);
