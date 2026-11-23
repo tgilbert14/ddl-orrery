@@ -1788,3 +1788,80 @@ Only teeth2 looked right. teeth3 drew a large corner pond and a ruled-looking ri
 The owner chose to keep teeth2 and its cost: +0.6 to +0.9 ms a frame on both backends, with standing at about 7.8 ms
 on WebGPU and 9.1 ms on WebGL2. The standing target of 7.5 ms no longer holds for third person. Treat about 7.9 ms as
 the new calm ceiling there, and keep every other gate as before.
+
+## The corner fix's gates; the leads through a change (lead1, 23 Nov 2026, code afc37c6)
+
+Scripts, frames, logs and sheets: `.claude/stormwall/work/lead1/` (`sheets/teeth-before-after.jpg`, `clip-lead.mp4` and
+`clip-lead-silent.mp4`, `contrast-chart.png`, `change-strip.jpg`, `change-strip-crops.jpg`; `scripts/strip.mjs` frames through a
+key change with each group's weights, `measure.py` the leads' contrast, `probe.mjs` a change held at s with one group at a time
+held at its start or end, `chart.py`, `changestrip.sh`, `strips.sh`, `gates.sh`, `sheets-teeth.sh`, `still.mjs` (harness's,
+writing under `lead1/tmp`)). Bases: 36c4591 (`W/teethbase`) and 98f3698 (`W/lead1base`). New calm baselines: `work/baseline-teeth2/`
+(`fp6/`, `tp18/`, rendered at 98f3698).
+
+### Part A: the lead-corner fix's gates (98f3698)
+
+- The 60 m walk, third person (`harness/perf.mjs --only=walk`): WebGPU mean 7.06 ms, worst 8.9 (36c4591 6.46 / 8.1); WebGL2 10.83,
+  worst 14.2 (10.72 / 14.7); no frame over 16.7 on either.
+- Consoles empty (`logs/gates-a.log`): `?transit=fast` with a hold, both backends, third and first person; the phone page 390 x 844
+  with a long press, both backends; keys 1 to 3 and V, both backends. `still.mjs` with reduced motion: WebGPU 0 pixels, WebGL2 3624,
+  all in a band just under the horizon (the ridge band's landing, as teeth1's 3623); without reduced motion it fails, as it should.
+- `teeth-before-after.jpg` (36c4591 | 98f3698, +200, j2, j3, j4, after, both backends, full frame and 100% crops). At 100% the black
+  saw teeth are gone at +200 (a soft white bank runs down to the water), at j3 (the row beside the figure) and at j4 (the lead's end);
+  j2 had none to lose. Both backends alike. Still there, in both: a row of small regular dark notches along the far ridge's foot
+  right of the figure at j3 and j4 (a ridge on ice, no lead).
+- `clip-lead.mp4`: 20 s WebGPU, walking 11 m to the lead's bank ahead of the stand, then the player's orbit round to the +200 join;
+  sound by `events4/scripts/renderlog.mjs` (peak -14.9 dBFS), the silent copy kept. Console empty. The join at the end has no teeth.
+- `baseline-teeth2/`: tp18 and fp6 rendered at 98f3698; fp6 byte-identical to `baseline-humm1b/fp6` (6/6); tp18 twice more, 18/18
+  identical run to run.
+
+### Part B: the leads going grey mid-change
+
+- **Measured** (`strip.mjs`, the stand, the follow camera settled 10 s first, 12 frames through a key's 11.2 s and the settled rest;
+  `measure.py`: linear luminance, the leads in the middle distance as the darkest 4% of a band (rows 520 to 600) against its median,
+  and the lead at lower left against the snow below it). Before, far to near the leads went 7.5, 7.0, 6.5, 6.2, 5.7, 5.0 at s 0.74,
+  5.5 at s 1, then 6.5 only as the wall drifted in over the next minute. After to near: 8.0 down to 4.4 (s 0.56), the lower-left
+  lead 11.3 down to 1.9 (its rest 4.3). Near to far: 6.7, 6.1, 7.5. Near to after 6.7, 5.9, 9.1, 7.95; after to far 8.0, 6.9, 7.5;
+  far to after no dip.
+- **Why** (`probe.mjs`, the change held at its worst point, one group at a time at its start or end). Far to near at 0.74: the
+  wall's place at its end lifts the leads 5.0 to 6.9; the rest a few tenths each. The keys' wall goes only 0.35 of its way while the
+  light changes, so under near's dimmed ice the leads mirrored a far wall with most of far's pale lit face. After to near: the sun's
+  direction mid-sweep put its glint across the lower-left lead (the sun's direction held at after's: 1.9 back to 9.6), and the warm
+  lit face of a wall not yet come. Near to far: the wall's body went pale (wcol) while the wall still stood near.
+- **The change** (`light.js`, plan numbers only, no shader work). A group `wlit` (the wall's sunlit face and fringe) moves with the
+  wall unless a key change's plan gives it a window. Far to near (keys): the wall 0.85 of its way inside the glow's window
+  (0.22 to 0.92), its lit face out ahead (0.12 to 0.8); the rest drifts in as before. `'after>near key'`: the sun's colour goes
+  (0 to 0.55) before its direction swings (0.35 to 0.95), the wall 0.85 of its way with the light, its face 0.15 to 0.8.
+  `'near>far key'`: the wall's body colour 0.3 to 0.95. A plan named `'<from>><to> key'` serves keys only; the transit's own
+  changes and reduced motion use what they had.
+- **After** (`contrast-chart.png`, `change-strip.jpg`): far to near the leads 7.5, 7.5, 7.4, 7.1, 7.3, 7.3, 7.5, 7.2, 7.1, 6.8, 6.6,
+  6.7, settled 6.5: inside its two ends throughout, no dip; wiggles of up to 0.35 on the way. At 100% (`change-strip-crops.jpg`) the
+  leads stay dark lines through the change where before they went grey from 0.65 to 0.93. After to near 8.0 down to 7.1 at worst,
+  6.5 settled; near to far 6.7 up to 7.3, a 0.3 wiggle, 7.7, settled 7.5.
+
+### Gates (code afc37c6; logs in `work/lead1/logs/`)
+
+- Look test 12/12 and Dust Sea 16/16 byte-identical to `baseline-669ec0e/run1` (a first look-test run had 8 pixels in
+  look-after-ledge-gpu, rows 648 to 658; a second run 12/12, as the cold-cache note in light1).
+- Stormwall rest stills against `baseline-teeth2/`: fp6 6/6 identical; tp18 16/18, the two others WebGL2 ridge-band only (rows 522
+  to 630, cols 761 on: ledge far, and stand near or stand after by run); those three with the ridge laid again and held
+  (`events1/scripts/one3.mjs`) are byte-identical to 98f3698.
+- Calm cost (`harness/perf.mjs`, 2880 x 1800, lowest of three, interleaved with 98f3698): WebGPU every view +0.00 to +0.03 ms (stand h0
+  7.906 / 7.900, after 8.055 / 8.058, far 7.413 / 7.440); WebGL2 synced, every view equal or 0.1 either way (the timer's step).
+- Consoles empty (`logs/gates-b.log`): `?transit=fast` with a hold, both backends, third and first; the phone page; keys 1 to 3 and V,
+  both backends; the three changed key changes on WebGL2 (`frames/gl/strip.jsonl`) and on WebGPU. `still.mjs` with reduced motion
+  WebGPU 0, WebGL2 3624 (the ridge band), as at 98f3698.
+- Reduced motion: far to near, after to near and near to far byte-identical to 98f3698 (18/18 frames). The other three key changes
+  draw byte for byte as before (spot-checked 4 frames each).
+
+### Wrong or not done (lead1)
+
+- Not strictly monotone. Far to near the leads wiggle by up to 0.35 on the way down; the lower-left lead now overshoots instead
+  (8.0 up to 9.5 at s 0.56, darker than either end), then falls to 4.1 at s 1 and drifts up to its rest 4.3. After to near the
+  lower-left lead goes 11.3 up to 13.0 then down to 4.9, back to 7.0, rest 4.3; in first person the leads overshoot (4.8 up to 7.0
+  mid-change, rest 4.1), which before stayed near 4.5 to 5.2. These are the leads darker than at rest, not grey.
+- The keys' wall now comes 0.85 of its way into near with the light (far to near, after to near), not a third: the weather lags the
+  light less on key 2. That is a call for the owner; the transit is unchanged.
+- Near to after (6.7 down to 5.9, up to 9.1 at s 1, settled 7.95) and after to far (8.0 down to 6.9, settled 7.5) still dip; both
+  plans are shared with the transit's clearing and return, so they were measured and left.
+- The metric reads the leads by the darkest 4% of a band; a fixed mask failed because a page's camera framing shifts by a pixel or
+  two between loads. Not looked at: WebGL2 strips by eye (consoles only), a phone during a change, the transit's own changes.
