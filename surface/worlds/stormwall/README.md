@@ -1540,3 +1540,71 @@ code; `lantern-streak.jpg`, `near-sky-south.jpg`, `hummock.jpg` of 26f5281, with
 - The hummock still reads draped (above).
 - Near's sky south costs 0.1 to 0.2 ms where it shows (accepted).
 - The glitter is seldom seen: the walker mostly stands on snow; not looked at on a long bare-ice walk.
+
+## Hold your ground, the clearing's gap (dome1, 22 Nov 2026)
+
+Sheets, clip, logs and scripts: `.claude/stormwall/work/dome1/` (`sheets/hold-before-after.jpg`, `clearing-before-after.jpg`,
+`clip-hold.mp4` with sound by events4's offline method; `scripts/holdshots.mjs`, `shots.mjs`, `hold-list.json`, `clear-list.json`,
+`perfph.mjs` (last1's, with `hold`, `holdflash`, `clearing3`, `clearing12`), `walkhold.mjs`, `still3.mjs`, `gates.sh`, `sheets.sh`,
+`final2.sh`). "Before" is c5e5733, served as `base` from the detached worktree `W/domebase`. Everything is in the transit's own
+material set or its live uniforms; the engine change is two optional camera fields, inert when absent.
+
+- **The pocket from the follow camera and on a phone.** While the staff holds (none of this under reduced motion, where the dome only
+  clears the air as before):
+  - the floor inside the dome is seen clear: the squall worked out at the ground's vertices is let go over the ground inside it
+    (`tsl-material.js`, in the vertex function that makes `vMurk`; a soft edge from 0.45 to 1.2 radii, broken by one noise), so the
+    ground's texture, the trail and the hem are sharp inside and the lantern's pool lies on the snow. The snow round it is 30 %
+    thicker and the hole deeper (2.2 of the snow's mean at its middle, 0.85 radii; the ground's share fades from 22 to 34 m, was
+    16 to 30). Per pixel in the ground's shader the floor and the drift cost WebGL2 about 1 ms a frame inside the squall whether
+    held or not; at the vertices the core is equal to c5e5733.
+  - the curtains stream 2.4x faster along the dome's rim (their wind clock sped up by a Gaussian about 1.25 radii); the hold's wall
+    streams faster (3.4, was 2.2) and is thinned to 0.45 when the camera is high above it (from the let-out boom its far side drew a
+    pale arc over the pocket); the rim's pale additive in the curtains is 0.2 (was 0.55).
+  - the lantern's pool wider: the transit set's `uFigK2.x` (the pool's fall-off) times `TSTATE.poolK`, 0.45 at full hold (`scene.js`
+    writes it into the transit set only); the figure's squall veil thinned to a quarter.
+  - a drift piled at the dome's foot (`TU.ring`: built over 7 s of holding, a broken ring of disturbed snow 1.15 radii out, heaped
+    windward, its relief lit toward the staff, fine streaks along the wind; worked out at the vertices as a factor on the ground's
+    colour under the murk). Let go, it stays where it was and is eaten through by its own noise over 26 s.
+  - the camera: the boom let out to 13.5 m and tilted up 0.1 rad in landscape, 17 m and 0.3 rad in portrait (`camera()` returns
+    `up` and `out`; `events.js` passes them as `evUp`/`evOut`, none under reduced motion; `follow.js` eases the tilt over 1.6 s and
+    lets the boom out to `evOut`). A 0.2 rad tilt in landscape cost WebGL2 1.3 ms a frame (more near ground in view); 0.1 is within
+    the noise. The camera's shake goes while it holds.
+  - the sound: `sound().dome` is `hold.k` as before (the outer world ducked and low-passed under the dome); checked in the clip's log.
+- **The clearing's warm gap** (`TU.gap`, `transit.js TRANSIT.gapHw`): its half width follows the phase's clock, 1.2 degrees at
+  first, 1.6 at 4 s, 3.5 at 8 s, 7 at 12 s, 12 at 16 s, 16 at 20 s (after keeps its old 16), its height from a third of the old to
+  all of it by 15 s, its strength from 2.5 to 7 s; the rake on the ice as narrow as the gap at first. Before it, from 0.5 s to about
+  10 s, a thin warm line along the horizon a few degrees each side of the sun's bearing, broken into soft stretches.
+- **The light under the ice** (item 3): not done.
+
+### Gates (code 2f44de8; logs in `work/dome1/logs/`)
+
+- Byte-identical: look test 12/12 and Dust Sea 16/16 against `baseline-669ec0e/run1`; first person 6/6 against `baseline-humm1b/fp6`;
+  third person 14/18 against `baseline-humm1b/tp18`, all 9 WebGPU, the 4 WebGL2 that differ only in the ridge band (rows 522 to 630,
+  columns 761 on; edge near rows 523 to 536), as every pass (`cmp-final2.log`).
+- Calm cost (`harness/perf.mjs`, 2880 x 1800, lowest of two, interleaved): WebGPU within 0.011 ms on all 14 views, the 60 m walk
+  6.38 / 6.36 (worst 7.9 / 7.9); WebGL2 equal on 13 views, -0.1 on one, the walk 10.56 / 10.48 (worst 15.0 / 14.8), none over 16.7.
+- Event cost (`perfph.mjs`, four bearings, worst view, lowest of two): WebGPU hold 6.41 against 6.97, hold in a flash 7.11 / 7.41,
+  clearing at 3 s 7.70 / 7.54, at 8 s 10.01 / 9.91, at 12 s 9.69 / 9.57 (`phf2-gpu.log`). WebGL2 clearing at 3 s 8.9 / 9.2, at 8 s
+  12.1 / 12.1, at 12 s 12.1 / 11.8; **the hold 7.5 against 6.6 and in a flash 8.2 against 7.0: over the 0.3 ms budget** (`gl-recheck.log`).
+  With the hold's camera switched off (`up`, `out` 0) the hold is 6.6 / 6.6 and 7.1 / 7.0 (`gl-recheck-nocam.log`): the shading is free,
+  the cost is the let-out view (more near ground in frame).
+- Walking (`walkhold.mjs`: the staff planted 6 s inside, then 50 m on; synced): WebGPU mean 6.59 / 6.43, worst 10.1 / 8.2, none over
+  16.7; **WebGL2 mean 10.98 / 10.64, worst 18.9 / 16.5, 4 frames over 16.7 against base's 0** (an earlier run: 3 against 1).
+- Consoles empty: `?transit=fast` with a hold by F, WebGPU and WebGL2, third and first person; by a scripted 700 ms long press (CDP
+  touch) on a phone portrait page, both backends (`gates-final2.log`). `still3.mjs` inside the squall while holding (15 s after the
+  staff: the Pilgrim's brace settles over several seconds, on c5e5733 too): 0 pixels with reduced motion on both backends, fails
+  without; `still.mjs` in calm passes with reduced motion (WebGL2 4531 far-ice pixels, the ridge band).
+- Phone portrait 390 x 844 DPR 3, headless, both backends: the pocket reads (the sheet's last two rows).
+- The clip: 30 s WebGPU 1280 x 800, walk, the staff at 9 s, a flash 13 to 15.5 s, walking on at 22 s (let go by 23.2 s); sound peak
+  -5.5 dBFS; console empty.
+
+### Wrong or not done (dome1)
+
+- The WebGL2 cost of the hold's view (above): the lead's call between the framing and the budget (with `up` 0.2 it was +1.3 ms).
+- In the clip, deep in the gusty core and in a flash, the curtains crowding the dome's rim stand round the pocket as a ring of pale
+  vertical streaks: nearer a cylinder than weather. The rim's streaming and thickening (`murk`: `rim`, `rimF`) want turning down.
+- The drift at the dome's foot is faint: from the follow camera, just after letting go, it is hardly seen in a still.
+- First person: as before (a paler band at eye level); not reworked.
+- In a flash, from the follow camera, the cleared floor reads as a lit hollow in the snow; strong, perhaps too clean.
+- The clearing's early warm line is broken into stretches; at 100 % it can read as a few dashes on the horizon.
+- The light under the ice (item 3): not looked at.
