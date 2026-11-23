@@ -2444,11 +2444,11 @@ export function createTslMaterials(values, tex, opts = {}) {
       const dd = xz.sub(TS.U.ring.xy).toVar();
       const rr = length(dd).toVar();
       const R = TS.U.dome.z;
-      If(rr.lessThan(R.mul(2.4)), () => {
-        const up = dot(dd, WD).negate().div(max(rr, 0.05)).toVar();
-        const q = vec2(dot(xz, WD).div(1.1), dot(xz, WP).div(0.45)).toVar();
-        const nz = tnoise(q.add(vec2(3.1, 7.7))).mul(0.6).add(tnoise(q.mul(2.7).add(vec2(9.4, 1.2))).mul(0.4)).toVar();
-        // (wide and broken: heaped in patches, a tail of it streaming off downwind; never one even band)
+      // (only over the annulus it can reach, and three taps of the baked noise: over the follow camera's tilted view it
+      // covers much of the frame)
+      If(rr.greaterThan(R.mul(0.7)).and(rr.lessThan(R.mul(1.95))), () => {
+        const up = dot(dd, WD).negate().div(rr).toVar();
+        const nz = tnoise(vec2(dot(xz, WD).div(1.1), dot(xz, WP).div(0.45)).add(vec2(3.1, 7.7))).toVar();
         const c = R.mul(up.mul(0.12).add(1.15)), w = R.mul(up.mul(0.12).add(0.42)).mul(nz.mul(0.4).add(1.0));
         const pr = rr.sub(c).div(w);
         const patch = smoothstep(-0.35, 0.45, tnoise(xz.div(2.3).add(vec2(7.2, 3.9))));
@@ -2467,10 +2467,12 @@ export function createTslMaterials(values, tex, opts = {}) {
       const mo = outc.mul(vMurk.w).add(vMurk.xyz).toVar();
       If(TS.U.dome.w.greaterThan(0.0), () => {
         const R = TS.U.dome.z;
-        const dq = xz.sub(TS.U.dome.xy);
-        const nz = tnoise(xz.div(1.7).add(vec2(5.3, 2.1))).mul(0.6).add(tnoise(xz.div(0.6).add(vec2(1.4, 8.8))).mul(0.4));
-        const f = smoothstep(R.mul(1.2), R.mul(0.45), length(dq).mul(nz.mul(0.14).add(1.0))).mul(TS.U.dome.w).mul(0.85);
-        mo.assign(mix(mo, outc, f));
+        const rq = length(xz.sub(TS.U.dome.xy)).toVar();
+        If(rq.lessThan(R.mul(1.25)), () => {
+          const nz = tnoise(xz.div(1.3).add(vec2(5.3, 2.1)));
+          const f = smoothstep(R.mul(1.2), R.mul(0.45), rq.mul(nz.mul(0.14).add(1.0))).mul(TS.U.dome.w).mul(0.85);
+          mo.assign(mix(mo, outc, f));
+        });
       });
       outc.assign(mo); TS.lampGlow(outc, { rd, dist });
     }
