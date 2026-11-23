@@ -1776,3 +1776,15 @@ of the ground lies near a corner; teeth1's scripts copied). Bases: 36c4591 (`W/t
   (the lead's hq and its line in the mask texture), and its shape out of the ground's two difference evaluations (its
   slope in closed form from u's slope, which is now at hand). Expect each about 0.2 ms; together likely still over +0.2.
 - The consoles, `still.mjs`, the walk, the sheets (`teeth-before-after.jpg`), the clip and the bank's look.
+
+## The owner's call on the lead corners (23 Nov 2026)
+
+Three tries at the black teeth where an open lead meets a ridge at a floe corner:
+- teeth1/teeth2, on this branch: the corner's other edges are worked out per pixel.
+- teeth3, on `build/stormwall-teeth3` and not merged: a corner table built when the world is made.
+
+Only teeth2 looked right. teeth3 drew a large corner pond and a ruled-looking rim, and loaded 32% slower.
+
+The owner chose to keep teeth2 and its cost: +0.6 to +0.9 ms a frame on both backends, with standing at about 7.8 ms
+on WebGPU and 9.1 ms on WebGL2. The standing target of 7.5 ms no longer holds for third person. Treat about 7.9 ms as
+the new calm ceiling there, and keep every other gate as before.
