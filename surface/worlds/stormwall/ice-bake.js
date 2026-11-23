@@ -174,7 +174,7 @@ export function iceRows(y0, y1) {
   return { H, T, FR, SE, CL, HO };
 }
 
-function bakeSnow() {
+export function bakeSnow() {
   const { N, tile } = SNOW_T, px = tile / N;
   const H = new Float32Array(N * N), T = new Float32Array(N * N);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
@@ -211,6 +211,79 @@ function bakeSnow() {
   return pack(N, tile, H, T, DEC.snow);
 }
 
+// (near1, the walk only: the look test keeps bakeSnow's tile byte for byte) the snow as wind leaves it on sea ice,
+// over a tile twice as wide: not one grain everywhere but kinds of surface in patches a few metres across. Most of it
+// is wind-packed slab, smooth but for broad swells; drifted patches are rougher (short ripples across the wind and a
+// fine grain); sastrugi stand in fields, not scattered evenly. Every profile is smooth (no flat facets with straight
+// edges for the low sun to draw as blocks), every crest bends and each its own size. The mean and spread of the
+// height over a metre or two is bakeSnow's, so the snow's cover (which reads the height) stays about where it was.
+export const SNOWW_T = { N: 1024, tile: 12.8 };
+const fieldS = (U, V) => sstep(0.18, 0.62, 0.65 * pnoise2(U * 3, V * 4, 3, 4, 71) + 0.35 * pnoise2(U * 7, V * 9, 7, 9, 72));
+// the crests, per cell of each scale, decided once: [cells along, across, share present in a field, seed, height]
+const SW_CRESTS = [[11, 16, 0.85, 41, 1], [20, 30, 0.7, 51, 0.6], [36, 56, 0.55, 61, 0.35]];
+let swCells = null;
+function snowWalkCells() {
+  if (swCells) return swCells;
+  swCells = SW_CRESTS.map(([cu, cv, p0, sd, k]) => {
+    const c = new Array(cu * cv).fill(null);
+    for (let bb = 0; bb < cv; bb++) for (let a = 0; a < cu; a++) {
+      const ox = hashI(a, bb + sd), oy = hashI(a + sd * 2, bb);
+      // (the field read at the crest's own place, so a crest is whole or absent)
+      if (hashI(a + sd, bb) > p0 * (0.06 + 0.94 * fieldS((a + ox) / cu, (bb + oy) / cv))) continue;
+      c[bb * cu + a] = { ox, oy, L: 0.4 + 0.9 * hashI(a + 3, bb + sd) ** 1.5, Wd: 0.7 + 0.6 * hashI(a + 5, bb + sd),
+        ph: hashI(a + 11, bb + sd) * 6.283, fq: 0.8 + 0.9 * hashI(a + 13, bb + sd), lee: 0.12 + 0.14 * hashI(a + 15, bb + sd), sd2: a * 7 + bb * 131,
+        amp: (0.35 + 0.65 * hashI(a + 9, bb + sd)) * k };
+    }
+    return { cu, cv, c };
+  });
+  return swCells;
+}
+export function snowWalkRows(y0, y1) {
+  const { N, tile } = SNOWW_T, px = tile / N, cells = snowWalkCells();
+  const H = new Float32Array((y1 - y0) * N), T = new Float32Array((y1 - y0) * N);
+  for (let y = y0; y < y1; y++) for (let x = 0; x < N; x++) {
+    const i = (y - y0) * N + x, U = (x + 0.5) * px / tile, V = (y + 0.5) * px / tile;
+    // the kinds of surface: sastrugi fields (fS), rough drift (fR), the rest slab
+    const fS = fieldS(U, V);
+    const fR = sstep(-0.2, 0.45, 0.6 * pnoise2(U * 4, V * 5, 4, 5, 73) + 0.4 * pnoise2(U * 11, V * 13, 11, 13, 74)) * (1 - 0.7 * fS);
+    // crests in cells stretched along the wind, none wider than its cell (each searched two cells either side
+    // across and along, so none is cut off at a cell's edge)
+    let crest = 0;
+    for (const { cu, cv, c } of cells) {
+      const ci = Math.floor(U * cu), cj = Math.floor(V * cv);
+      for (let j = -2; j <= 2; j++) for (let kk = -2; kk <= 2; kk++) {
+        const a = ((ci + kk) % cu + cu) % cu, bb = ((cj + j) % cv + cv) % cv, C = c[bb * cu + a];
+        if (!C) continue;
+        const du = (U * cu - (ci + kk + C.ox)) / C.L;
+        if (du <= -1 || du >= 1) continue;
+        // bent along its length by its own slow wave, not sheared straight
+        // (and its brink frayed: a crest is eroded, not drawn)
+        const dv = (V * cv - (cj + j + C.oy)) / C.Wd + 0.07 * Math.sin(du * C.fq + C.ph) - 0.07 * Math.sin(C.ph) + 0.03 * pnoise2(U * cu * 14, V * cv * 3, cu * 14, cv * 3, 79);
+        if (dv <= -1 || dv >= C.lee) continue;
+        // a windward face rising ever steeper to a crisp crest, and a steep lee easing out at its foot: curved
+        // faces, so the low sun shades them by degrees, not as flat facets
+        const t = Math.max(dv / C.lee, 0);
+        const prof = dv < 0 ? Math.pow(1 + dv, 1.8) : (1 - t) * (1 - t);
+        const along = (1 - du * du) * (1 - du * du);
+        crest = Math.max(crest, prof * along * C.amp);
+      }
+    }
+    // broad swells (a slab is never flat), the old tile's metre-scale relief, and the drift's ripples and grain
+    const swell = 0.010 * pnoise2(U * 3, V * 4, 3, 4, 75) + 0.006 * pnoise2(U * 8, V * 10, 8, 10, 76);
+    const mid = 0.011 * pnoise(U * 12, V * 12, 12, 25) + 0.004 * pnoise(U * 30, V * 30, 30, 27);
+    const rip = pnoise2(U * 70, V * 14, 70, 14, 77) * sstep(-0.2, 0.5, pnoise2(U * 20, V * 9, 20, 9, 78));
+    const grain = 0.0026 * pnoise(U * 220, V * 220, 220, 28) + 0.0013 * pnoise(U * 460, V * 460, 460, 29);
+    const rough = 0.0026 * pnoise(U * 100, V * 100, 100, 80);
+    const h = 0.0071 + 0.055 * crest + swell + mid * (0.6 + 0.45 * fR + 0.3 * fS) + 0.0025 * rip * fR + rough * (0.2 + 0.8 * fR) + grain * (0.5 + 1.1 * fR + 0.4 * fS);
+    // the tone carries where thin snow catches (the walk's shader reads it more for the cover than the old tile's): a
+    // ragged field over half a metre to a couple of metres, so a thinly covered stretch is broken, not bare or white
+    const ctch = 0.6 * pnoise2(U * 14, V * 19, 14, 19, 81) + 0.3 * pnoise2(U * 37, V * 45, 37, 45, 82) + 0.15 * pnoise(U * 96, V * 96, 96, 83);
+    const tone = 0.5127 + 0.22 * ctch + 0.04 * crest + 0.03 * fR * pnoise(U * 90, V * 90, 90, 30) - 0.02 * fS;
+    H[i] = h; T[i] = tone;
+  }
+  return { H, T };
+}
+
 function bakeFrost() {
   const { N, tile } = FROST_T, px = tile / N;
   const H = new Float32Array(N * N), T = new Float32Array(N * N);
@@ -239,35 +312,45 @@ function bakeFrost() {
 }
 
 const cache = {};
+function mkTex(THREE, data, n) {
+  const tex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
+  tex.mipmaps = mips(data, n);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = false;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
 // bake all four; the ice tile is split over a few module workers (it is most of the work), the snow
 // and the frost are baked here meanwhile. Falls back to baking the ice here if workers fail.
-export async function iceTextures(THREE) {
-  if (cache.ice) return cache;
+// (near1) opts.walk: the walk's own snow tile too (snowW), baked in bands by more workers alongside the ice
+export async function iceTextures(THREE, opts = {}) {
+  if (cache.ice && (!opts.walk || cache.snowW)) return cache;
   const t0 = performance.now();
   const N = ICE_T.N, bands = 4, rows = N / bands;
+  const spawn = (msg) => new Promise((res, rej) => {
+    const w = new Worker(new URL('./ice-bake-worker.js', import.meta.url), { type: 'module' });
+    w.onmessage = (e) => { res(e.data); w.terminate(); };
+    w.onerror = (e) => { rej(e); w.terminate(); };
+    w.postMessage(msg);
+  });
+  const NW = SNOWW_T.N, rowsW = NW / bands;
+  let jobsW = null;
+  if (opts.walk && !cache.snowW) {
+    try { jobsW = []; for (let b = 0; b < bands; b++) jobsW.push(spawn({ kind: 'snowW', y0: b * rowsW, y1: (b + 1) * rowsW })); } catch { jobsW = null; }
+  }
+  if (cache.ice) {
+    await walkSnow(THREE, jobsW, bands, rowsW);
+    return cache;
+  }
   let jobs = null;
   try {
     jobs = [];
-    for (let b = 0; b < bands; b++) {
-      const w = new Worker(new URL('./ice-bake-worker.js', import.meta.url), { type: 'module' });
-      jobs.push(new Promise((res, rej) => {
-        w.onmessage = (e) => { res(e.data); w.terminate(); };
-        w.onerror = (e) => { rej(e); w.terminate(); };
-        w.postMessage({ y0: b * rows, y1: (b + 1) * rows });
-      }));
-    }
+    for (let b = 0; b < bands; b++) jobs.push(spawn({ y0: b * rows, y1: (b + 1) * rows }));
   } catch { jobs = null; }
-  const mk = (data, n) => {
-    const tex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat, THREE.UnsignedByteType);
-    tex.mipmaps = mips(data, n);
-    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.magFilter = THREE.LinearFilter;
-    tex.minFilter = THREE.LinearMipmapLinearFilter;
-    tex.generateMipmaps = false;
-    tex.anisotropy = 8;
-    tex.needsUpdate = true;
-    return tex;
-  };
+  const mk = (data, n) => mkTex(THREE, data, n);
   cache.snow = mk(bakeSnow(), SNOW_T.N);
   cache.frost = mk(bakeFrost(), FROST_T.N);
   const K = ['H', 'T', 'FR', 'SE', 'CL', 'HO'];
@@ -279,6 +362,16 @@ export async function iceTextures(THREE) {
   cache.ice = mk(pack(N, ICE_T.tile, all.H, all.T, DEC.ice), N);
   cache.iceB = mk(pack4(N, all.FR, all.SE, all.CL, all.HO), N);
   cache.workers = viaWorkers;
+  if (opts.walk) await walkSnow(THREE, jobsW, bands, rowsW);
   cache.ms = Math.round(performance.now() - t0);
   return cache;
+}
+async function walkSnow(THREE, jobsW, bands, rowsW) {
+  const NW = SNOWW_T.N;
+  let parts = null;
+  if (jobsW) { try { parts = await Promise.all(jobsW); } catch { parts = null; } }
+  if (!parts) { parts = []; for (let b = 0; b < bands; b++) parts.push(snowWalkRows(b * rowsW, (b + 1) * rowsW)); }
+  const H = new Float32Array(NW * NW), T = new Float32Array(NW * NW);
+  parts.forEach((p, b) => { H.set(p.H, b * rowsW * NW); T.set(p.T, b * rowsW * NW); });
+  cache.snowW = mkTex(THREE, pack(NW, SNOWW_T.tile, H, T, DEC.snow), NW);
 }

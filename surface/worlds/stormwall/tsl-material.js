@@ -25,14 +25,17 @@ import {
   floor, mix, smoothstep, clamp, max, min, pow, exp, sqrt, acos, normalize, dot, reflect,
   length, abs, step, fwidth, positionLocal, positionWorld, cameraPosition, uv, screenCoordinate,
   texture, instancedBufferAttribute, normalWorld, attribute, cross, log, and, or,
-  log2, luminance, sign, atan, dFdx, dFdy, screenUV,
+  log2, luminance, sign, atan, dFdx, dFdy, screenUV, cos,
 } from 'three/tsl';
 import { G, ICE, GRID, DEG, POSES, RIDGE_MESH, FORE, UNIFORM_TYPES, figDir } from './params.js';
 import { leadMasks } from './height.js';
-import { ICE_T, SNOW_T, FROST_T, DEC } from './ice-bake.js';
+import { ICE_T, SNOW_T, SNOWW_T, FROST_T, DEC } from './ice-bake.js';
 
 const CX = Math.cos(ICE.windDeg * DEG), CZ = Math.sin(ICE.windDeg * DEG);
 const WDX0 = CX, WDZ0 = CZ;   // (walk 2: the wind, for the hummock's windward ramp)
+// (near1) the snow's broad swells in the walk's shading: [bearing of the slope from the wind (rad), wavelength (m),
+// largest slope, phase]
+const SNOW_SWELL = [[0.0, 19, 0.016, 0.0], [0.61, 31, 0.012, 1.7], [-0.87, 53, 0.009, 4.1]];
 // a riser is at least this share of its distance from the eye wide (about four grid cells), in the
 // mesh and in the shading alike, so a far riser never draws a sawtooth across the polar grid
 const RISER_R = 0.006;
@@ -1696,6 +1699,15 @@ export function createTslMaterials(values, tex, opts = {}) {
   })().toVar();
   groundMat.positionNode = vec3(meshV.x.sub(org.x), meshV.z, meshV.y.sub(org.y));
   const vXZ = varying(meshV.xy, 'vXZ');
+  // (near1, walk) broad low swells over 20 to 50 m, three waves at their own bearings about the wind, added to the floe's
+  // micro slope: the hummock retry's idea, slopes of a few hundredths in the shading only, so a plain stretch is not lit
+  // flat and the drift lies a little deeper in their lee. At the vertices (rings centimetres apart near, a few metres far
+  // off, a sixth of the shortest wave): per pixel the three cosines cost after's register-bound shader 0.07 ms
+  const swell = (WALK && tex.snowW) ? varying(SNOW_SWELL.map(([th, L, sl, ph]) => {
+    const c = Math.cos(th), sn = Math.sin(th), k = 2 * Math.PI / L;
+    const dx = CX * c - CZ * sn, dz = CZ * c + CX * sn;          // the slope's direction: the wind turned by th
+    return vec2(dx * sl, dz * sl).mul(cos(meshV.x.mul(dx * k).add(meshV.y.mul(dz * k)).add(ph)));
+  }).reduce((a, b2) => a.add(b2)), 'vSwell') : null;
   // (events1) the squall over the ground, worked out at the mesh's vertices (rings a pixel or so apart far off, centimetres
   // near), not at every pixel: it is linear in the colour under it (col A + B: B over black, A what is left of white), so
   // it passes as one vec4. Worked out per pixel inside the ground's own shader it cost about a millisecond on WebGL2
@@ -1833,7 +1845,9 @@ export function createTslMaterials(values, tex, opts = {}) {
     const thick = smoothstep(0.08, 0.15, g.x);
     const m0 = vnoiseD(xz.mul(ICE.microF[0]).add(vec2(-3.7, 5.1))).toVar();
     const m1 = vnoiseD(xz.mul(ICE.microF[1]).add(vec2(7.7, -1.3))).toVar();
-    const gMicro = m0.yz.mul(ICE.microA[0] * ICE.microF[0]).add(m1.yz.mul(ICE.microA[1] * ICE.microF[1])).mul(thick).toVar();
+    // (near1, walk: and the snow's broad low swells, worked out at the mesh's vertices: vSwell)
+    const gMicro = (swell ? m0.yz.mul(ICE.microA[0] * ICE.microF[0]).add(m1.yz.mul(ICE.microA[1] * ICE.microF[1])).add(swell)
+      : m0.yz.mul(ICE.microA[0] * ICE.microF[0]).add(m1.yz.mul(ICE.microA[1] * ICE.microF[1]))).mul(thick).toVar();
     // (round seven) on the ridge mesh the slope is taken from the height's own differences across the
     // pixel quad (the height is the formula's at each pixel, not the mesh's, so no triangle shows): two
     // fewer evaluations of the ground on every ridge pixel. Taken here, where control flow is uniform
@@ -1950,7 +1964,13 @@ export function createTslMaterials(values, tex, opts = {}) {
     const tI = texture(tex.ice, uvI).toVar();
     const tB = mix(texture(tex.iceB, uvI), texture(tex.iceB, uvI2), mI).toVar();
     const rot = (p, a) => vec2(p.x.mul(Math.cos(a)).sub(p.y.mul(Math.sin(a))), p.x.mul(Math.sin(a)).add(p.y.mul(Math.cos(a))));
-    const tS = texture(tex.snow, rot(ab, 0.06).add(wq0.yx.mul(0.7)).div(SNOW_T.tile)).toVar();
+    // (near1: the walk reads its own snow tile, kinds of surface in patches over 12.8 m; the look test keeps the old)
+    const SW = WALK && tex.snowW;
+    // (and its fine relief there or not by the warp's own slow noise, over tens of metres: read up to 1.6 mip levels
+    // coarser where that noise is low, so the grain goes and the crests soften; a factor on the slope instead cost after's
+    // register-bound shader 0.08 ms, the bias nothing measurable)
+    const tS0 = texture(SW ? tex.snowW : tex.snow, rot(ab, 0.06).add(wq0.yx.mul(0.7)).div(SW ? SNOWW_T.tile : SNOW_T.tile));
+    const tS = (SW ? tS0.bias(float(1.0).sub(smoothstep(-0.55, 0.55, wq0.x)).mul(1.6)) : tS0).toVar();
     const tF = texture(tex.frost, rot(xz, 0.7).div(FROST_T.tile)).toVar();
     // on a steep face (a block's side, a plate's broken edge) the ice is read standing up
     const tan = normalize(vec2(grad0.y.negate(), grad0.x).add(vec2(1e-4, 0.0))).toVar();
@@ -1985,15 +2005,19 @@ export function createTslMaterials(values, tex, opts = {}) {
     // noise across it) and frayed by the sastrugi; no tile in it, so nothing repeats
     const tailS = tnoise(vec2(ab.y.div(0.4), 3.0)).mul(3.0).toVar();
     const pa = ab.x.add(tailS).toVar();
+    // (near1, walk: its finest octave less combed and less stretched, the broad layout kept. Sheared 3 m over 0.4 m across
+    // and 3 x 0.3 m, the thin snow by the figure drew long thin parallel smears along the wind, like brush strokes)
     const patch = tnoise(vec2(pa.div(55.0), ab.y.div(4.5)).add(vec2(5.0, 2.0))).mul(0.62).add(tnoise(vec2(pa.div(13.0), ab.y.div(1.3))).mul(0.3))
-      .add(tnoise(xz.div(90.0)).mul(0.25)).add(tnoise(vec2(pa.div(3.0), ab.y.div(0.3))).mul(0.07)).toVar();
+      .add(tnoise(xz.div(90.0)).mul(0.25)).add((WALK ? tnoise(vec2(ab.x.add(tailS.mul(0.35)).div(1.9), ab.y.div(0.6))) : tnoise(vec2(pa.div(3.0), ab.y.div(0.3)))).mul(0.07)).toVar();
     if (DRW) drift = driftOf(max(u.add(isK(4.0).mul(patch).mul(1.4)), 0.0));
     const thickF = float(1.0).sub(smoothstep(0.55, 0.95, thin).mul(0.92)).sub(step(0.5, thin).mul(step(thin, 0.7)).mul(0.45));
-    const snow0 = float(0.5).add(patch.mul(0.85)).add(tB.w.mul(0.15)).add(hS.mul(1.0)).add(clamp(lee.mul(1.4), -0.6, 0.9)).add(drift.mul(0.9)).sub(steep.mul(0.7)).mul(thickF).toVar();
+    const snow0 = float(0.5).add(patch.mul(0.85)).add(tB.w.mul(0.15)).add(hS.mul(SW ? 2.2 : 1.0)).add(clamp(lee.mul(1.4), -0.6, 0.9)).add(drift.mul(0.9)).sub(steep.mul(0.7)).mul(thickF).toVar();
     // on the ridges: snow on the blocks' tops and between them, bare clean faces
     // (round eight) the snow's edge is crisp (a crust, not cotton). Round nine: a little more snow (round
     // seven's share), its edge feathered by the drift's own grain so the islands are not pasted on
-    const snowA = snow0.add(smoothstep(0.004, 0.03, hS).mul(0.3)).sub(ridge.mul(smoothstep(0.55, 0.9, slope)).mul(0.6)).add(0.05).add(tS.w.sub(0.5).mul(0.16)).toVar();
+    // (near1, walk: the crests' share in where the snow lies is less, its mean kept: by the sastrugi's height contours the
+    // snow on bare ice stood in islands shaped like them, polygons and then pillows)
+    const snowA = snow0.add(smoothstep(0.004, 0.03, hS).mul(SW ? 0.12 : 0.3)).sub(ridge.mul(smoothstep(0.55, 0.9, slope)).mul(0.6)).add(SW ? 0.075 : 0.05).add(tS.w.sub(0.5).mul(SW ? 0.45 : 0.16)).toVar();
     // (walk 3: drifted over all but its broken faces: bare patches on its gentler flanks read as dark windows)
     // (walk 4: on the hummock the snow is decided by how steep it is, broken by a noise laid in the face's own
     // plane (along it and up it), so the bare ice shows as ragged spalls on the steepest faces; the drift's
@@ -2003,7 +2027,8 @@ export function createTslMaterials(values, tex, opts = {}) {
       const cover = float(1.0).sub(smoothstep(1.15, 2.0, slope));
       snowA.assign(mix(snowA, cover.sub(0.5).mul(1.6).add(0.5).add(nF.mul(0.95)), humK));
     });
-    const snowW = max(fwidth(snowA).mul(0.75), 0.06).toVar();
+    // (near1, walk: a crisper edge, ragged by the snow's own fine relief, not a soft cotton fringe)
+    const snowW = max(fwidth(snowA).mul(0.75), SW ? 0.035 : 0.06).toVar();
     // (walk 4: on the hummock a fixed width: across the silhouette of one of its crests over its own far flank
     // a pixel quad spans two surfaces, and the snow's differences there drew a dotted line along every crest)
     if (WALK) snowW.assign(mix(snowW, float(0.1), smoothstep(0.0, 0.05, humK)));
@@ -2164,7 +2189,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       clr.assign(mix(clr, vec3(0.26, 0.34, 0.38), smoothstep(0.35, 0.9, tB.x).mul(0.55)));
       albIce.assign(mix(albIce, clr, inSC.mul(float(1.0).sub(steep))));
     });
-    const albSnow = vec3(0.80, 0.835, 0.87).mul(tS.w.sub(0.5).mul(0.25).add(0.97)).mul(tF.w.sub(0.5).mul(0.12).add(1.0));
+    const albSnow = vec3(0.80, 0.835, 0.87).mul(tS.w.sub(0.5).mul(SW ? 0.12 : 0.25).add(0.97)).mul(tF.w.sub(0.5).mul(0.12).add(1.0));
     const alb = mix(albIce, albSnow, snowM.mul(float(1.0).sub(jc.mul(0.85)))).toVar();
     // (trace1) trodden snow a little greyer; on bare ice the staff's tick, pale frost in a small soft mark
     if (TRc) If(trH.live, () => {
