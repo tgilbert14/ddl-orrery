@@ -1868,3 +1868,81 @@ writing under `lead1/tmp`)). Bases: 36c4591 (`W/teethbase`) and 98f3698 (`W/lead
 
 ## glint1, set aside (23 Nov 2026)
 A pass added sparse, clustered sun glints to the ice in after (the only time of day with a sun): a baked 1 m facet tile read at two scales, no clock, still on a still camera. It is kept on `build/stormwall-glint1` (fb43c22, e1be6e4; its README section has the full gates) and not merged here, because at 100% the glints are barely visible (a handful of points on sunlit patches in third person, almost none close up) while the after ground shader, which is register-bound, costs +0.29 ms WebGPU and +0.4 ms WebGL2, over the 0.1 ms budget. The pass also found that before it there was no sun glint on the ice at all: the even grain seen close up is the snow tile's relief under the low sun plus a 3% speck in the frost tile, both diffuse. If glints come back, draw them in a separate cheap pass near the eye rather than in the ground shader.
+
+## The ice close to the eye (near1, 23 Nov 2026, code 94da876, bde20b5)
+
+Scripts, frames, logs and sheets: `.claude/stormwall/work/near1/` (`sheets/near-before-after.jpg` 100% crops, ddd95e0 | near1,
+both backends, far, near and after: first person looking down and ahead, third person at the stand, the lead bank where lead1's
+clip ended, and that clip at 2 s; `sheets/clip-near.mp4` 16 s WebGPU with sound, `clip-near-silent.mp4`, `clip-frames.jpg`;
+`sheets/gate-stills-diffs.jpg`; `scripts/views.sh` the sheet's frames, `sheet.sh`, `cliplead.mjs` (lead1's, with `--qs`,
+`--only`, `--secs`, `--walk`), `gshots.mjs` (glint1's), `tileview.mjs` the snow tiles baked in node and lit by a low sun,
+`shimmer.sh`, `gates.sh`, `still.mjs` (with the changed pixels' box), `perfcfg.mjs` (teeth2's)). "Before" is ddd95e0
+(`W/near1base`).
+
+- **What made the streaks.** Switching terms off at lead1's clip (temporary `?prof=` switches, removed): the long stretched
+  streaks by the figure and the blocks at the lead bank are the **snow tile's sastrugi** (`ice-bake.js bakeSnow`), not texture
+  stretching, mip choice or anisotropy. Every crest had a straight windward ramp and a straight lee (flat facets with straight
+  edges), was sheared straight, and stood at the same density over every patch of snow, all along the wind; seen along the
+  wind they fan out in perspective as spikes, seen across it at a grazing angle under after's sun they are polygons. The snow's
+  cover read the same heights (`hS`, plus 0.3 where a crest stood over 3 cm), so on thin snow the islands were crest-shaped
+  polygons too. Two smaller causes: the finest octave of the bare patches (3 x 0.3 m, its along-wind coordinate sheared 3 m
+  every 0.4 m across) drew long thin parallel smears like brush strokes in the thin snow by the bank; and the even grain is
+  the tile's 2.8 and 5.8 cm noises and a per-texel hash at one strength everywhere.
+- **The walk's own snow tile** (`ice-bake.js snowWalkRows`, `SNOWW_T`: 1024 px over 12.8 m, the same texel as before, baked
+  in four workers beside the ice; the look test still reads `bakeSnow`'s tile, byte for byte). Kinds of surface in patches
+  a few metres across: mostly wind slab (smooth, a broad swell), rough drift (ripples across the wind, a coarser grain) and
+  sastrugi fields (crests are whole or absent by the field at the crest's own place, so they cluster). Each crest's windward
+  face rises ever steeper to a crisp crest and its lee eases out at the foot (curved, so the low sun shades by degrees); it
+  bends a little along its length and its brink is frayed; each its own length, width, lee and height, on three scales,
+  searched two cells each way so none is cut at a cell's edge. The tone carries a ragged snow-catch field (0.5 to 2 m). The
+  mean height is the old tile's (0.0104 m) and the cover's terms are rebalanced so the snow lies where it did on average.
+- **In the shader** (`tsl-material.js`, all under `WALK`): the tile is read up to 1.6 mip levels coarser where the warp's
+  slow noise (`wq0.x`, 31 m) is low, so the grain and the softer crests come and go over tens of metres (a factor on the
+  slope instead cost after's register-bound shader 0.08 ms; the bias costs nothing measurable). The cover takes the
+  crests' height at 0.12 (was 0.3) and the fine relief at 2.2 (was 1), its edge 0.035 wide at least (was 0.06): crisp and
+  ragged at the grain, not pillow- or polygon-shaped islands and not a soft cotton fringe. The snow-catch tone counts 0.45
+  in the cover (was 0.16) and 0.12 in the snow's albedo (was 0.25). The bare patches' finest octave is 1.9 x 0.6 m, sheared a
+  third as much; their broad layout is untouched.
+- **The hummock retry, tried and not kept**: broad low swells over 20 to 50 m (three waves at bearings about the wind, slopes of
+  0.01 to 0.016) added to the snow's slope, then to the floe's micro slope, then per vertex. Side by side with and without, the
+  difference was barely seen (the floe's own micro hummocks already undulate it at 9 m), and it cost after 0.045 to 0.09 ms.
+- Load: a cold first frame 2.08 s against 1.89 (WebGPU, +10%), 2.46 against 2.33 (WebGL2) (`logs/ttff.jsonl`): the bigger bake.
+
+### Gates (code bde20b5; logs in `work/near1/logs/`)
+
+- Look test 12/12 and Dust Sea 16/16 byte-identical to `baseline-669ec0e/run1` (first run).
+- Rest stills against `baseline-teeth2/` (`diffstats.log`, `cmp-fp6.log`, `cmp-tp18.log`, difference images x8 in
+  `stills/diffs-*`): every one changes in the ground only, rows 495 to 899; above row 490 (the sky and the wall) no pixel
+  changes; the figure and the water are unchanged (checked in the difference images). Mean / max grey levels: first person
+  far 1.87 / 83, near 1.09 / 59, after 1.95 / 87 (both backends alike); third person stand far 1.93 / 74, near 1.21 / 55
+  (WebGL2 1.24 / 163, its ridge band), after 3.13 / 85 (WebGL2 3.21 / 129); ledge far 1.65 / 76 (WebGL2 1.72 / 109), near
+  1.07 / 55 (WebGL2 1.11 / 159), after 2.49 / 73; edge far 1.84 / 68, near 0.89 / 62, after 3.42 / 114. Outside the ridge
+  band (rows 515 to 635, columns 760 on) WebGL2's largest are WebGPU's. The mean grey of the ground moves under 0.6 of a level
+  in every band. The middle and far ground change too (it is one tile), not only the near. Run to run: fp6 6/6 and tp18 18/18
+  byte-identical.
+- Calm cost, WebGPU batched, lowest of three, interleaved with ddd95e0 (`perf-gpu-final.log`): every view -0.05 to +0.05 ms
+  (stand h0 7.877 / 7.903, after 8.102 / 8.050, far 7.430 / 7.417); the 60 m walk 7.04 / 7.08, worst 9.1 / 9.1. WebGL2 synced
+  (`perf-gl-final.log`): every view equal or 0.1 either way; the walk 11.22 / 10.95, worst 15.1 / 14.8. No frame over 16.7.
+- Consoles empty (`gates-a.log`): `?transit=fast` with a hold, both backends, third and first person; the phone 390 x 844 DPR 3
+  with a long press, both; keys 1 to 3 and V, both; every frame of the sheets and the clip.
+- `still.mjs` with reduced motion: WebGPU 0 pixels; WebGL2 3501 (ddd95e0 3624), both in the same box just under the horizon,
+  the ridge band's landing (`still-gl-bbox.jsonl`). Without reduced motion it fails, as it should.
+- Held still (`shimmer.sh`, two frames 30 apart, near and after, both backends): first person 0 pixels; third person what
+  moves is the figure and the lantern's pool, as at ddd95e0 (5475 against 5503 pixels near, 1750 against 1744 after, the same
+  places; `shimmer.log`). No new sparkle: nothing in the bake or the shader has a clock or a view-dependent glint.
+
+### Wrong or not done (near1)
+
+- Close in, first person on wind slab, the snow is now quite plain: smooth, faint grain, a few crests. Truer to packed snow
+  than the even grain, but at 100% looking down it can read a little clean; the rough and sastrugi patches show more from the
+  follow camera than at the stand.
+- At the snow's edge by the feet, at 100%, the fine relief breaks the edge into a small regular stipple (the grain's value
+  noise lattice at the threshold); ddd95e0 had a similar one.
+- From the follow camera the thin snow over bare ice still blends into soft bluish washes in places (the bare patches' own
+  noises), which can read painted; and a field of short lit crests in the middle distance is still fairly even.
+- In first person in after (heading 120) a straight edge across the ground, flatter below it, is there at ddd95e0 too (it
+  looks like the figure's shadow region); not touched.
+- The hummock keeps its draped look and its snow is plainer than before.
+- Load is 0.13 to 0.18 s slower (the bake); the bake could be made cheaper.
+- Not looked at: the clip by ear (its sound is the offline render, peak -18.7 dBFS); motion at full speed by eye (frames only);
+  a real phone; the transit's phases over the new snow by eye (consoles only).
