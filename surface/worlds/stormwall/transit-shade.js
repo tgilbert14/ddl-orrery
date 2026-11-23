@@ -293,9 +293,15 @@ export function makeTransitShade({ tnoise, lamp = null }) {
         // the ice as narrow as the gap at first. Before it, a thin warm line along the ice at the horizon, broken along it)
         const gap = pow(az, TU.gap.x).mul(pow(up, 1.6)).mul(float(1.0).sub(hang)).mul(smoothstep(-0.12, 0.0, el)).mul(TU.gap.w);
         const rake = pow(az, max(TU.gap.x.mul(0.12), 2.0)).mul(smoothstep(0.0, -0.06, el)).mul(smoothstep(-0.5, -0.06, el)).mul(0.45).mul(TU.gap.w.mul(0.7).add(0.3));
-        const lq = el.add(0.002).div(0.0045);
-        // (a few degrees each side of the sun's bearing, fading out along the horizon, broken into lit stretches)
-        const line = pow(az, 70.0).mul(exp(lq.mul(lq).negate())).mul(smoothstep(-0.8, 0.6, tnoise(vec2(azA.mul(45.0), 1.3))).mul(0.6).add(0.4)).mul(TU.gap.z).mul(0.7);
+        // (dome2: not a stroke. A low glow sitting on the horizon: 7 to 17 mrad deep by a slow noise along it (7 to 17 px at
+        // 1440 x 900), its top ragged by two finer noises, falling into the ice below over 11 mrad (the ground's murk is worked out at its
+        // vertices: a sharper fall drew the horizon's edge as a hard bright stroke); broad stretches of it dimmed by
+        // the murk; fading out along the horizon by its bearing (no tips), dimmer than the lantern)
+        const thk = smoothstep(-0.5, 0.7, tnoise(vec2(azA.mul(7.0), 5.1))).mul(0.01).add(0.007);
+        const rag = tnoise(vec2(azA.mul(61.0), el.mul(90.0).add(2.0))).mul(0.35).add(tnoise(vec2(azA.mul(23.0), 8.4)).mul(0.3)).add(1.0);
+        const eu = max(el.sub(0.002), 0.0).div(thk.mul(rag)), ed = min(el.sub(0.002), 0.0).div(0.011);
+        const hide = smoothstep(-0.7, 0.5, tnoise(vec2(azA.mul(11.0), 1.3))).mul(0.65).add(0.35);
+        const line = pow(az, 45.0).mul(exp(eu.mul(eu).add(ed.mul(ed)).negate())).mul(hide).mul(TU.gap.z).mul(0.45);
         cm.addAssign(TU.warmCol.mul(TU.warm.x.mul(gap.mul(0.9).add(rake)).add(line)));
       });
       // (display values: the time's exposure taken out)
@@ -329,20 +335,27 @@ export function makeTransitShade({ tnoise, lamp = null }) {
             qx.addAssign(dd.mul(R2.div(r2)).mul(1.6));
             const yq = Q.y.sub(org.y).toVar();
             // (dome1) streaming faster along the dome's rim (the air squeezed round it)
-            const rimF = exp(pow(sqrt(r2).sub(TU.dome.z.mul(1.25)).div(TU.dome.z.mul(0.6)), 2.0).negate()).mul(TU.dome.w);
-            const al = dot(qx, vec2(WD[0], WD[1])).sub(TU.curt.x.mul(rimF.mul(1.4).add(1.0))), ac = dot(qx, vec2(-WD[1], WD[0])).add(yq.mul(TU.curt.z));
+            // (dome2: no faster stream along the rim. dome1's (the clock x a Gaussian of the radius, 2.4x at the rim) made the
+            // noise's coordinate change hundreds of times faster across the rim than the noise itself as the clock grew: fine
+            // hard vertical bars, worse the longer the squall had run)
+            // (dome2) while it holds, the curtains lean harder with the wind (`hl`) and break up in height (`hv`): seen from the
+            // let-out boom, a slice's noise standing straight up drew a ring of vertical sheets round the figure, a shower curtain
+            const hl = TU.curt.z.add(TU.dome.w.mul(0.6)), hv = TU.dome.w.mul(0.2).add(1.0 / 16.0);
+            const al = dot(qx, vec2(WD[0], WD[1])).sub(TU.curt.x), ac = dot(qx, vec2(-WD[1], WD[0])).add(yq.mul(hl));
             // (the finer octave only in the nearest slice, where it is seen at all)
-            const nz = (i === 0 ? tnoise(vec2(ac.div(3.4), al.div(9.0).add(yq.div(16.0)).add(i * 7.3))).mul(0.65).add(tnoise(vec2(ac.div(1.4).add(5.0), al.div(4.0).sub(yq.div(7.0)).add(i * 3.1))).mul(0.35))
-              : tnoise(vec2(ac.div(3.4), al.div(9.0).add(yq.div(16.0)).add(i * 7.3))).mul(0.85)).toVar();
+            const nz = (i === 0 ? tnoise(vec2(ac.div(3.4), al.div(9.0).add(yq.mul(hv)).add(i * 7.3))).mul(0.65).add(tnoise(vec2(ac.div(1.4).add(5.0), al.div(4.0).sub(yq.mul(hv.mul(2.3))).add(i * 3.1))).mul(0.35))
+              : tnoise(vec2(ac.div(3.4), al.div(9.0).add(yq.mul(hv)).add(i * 7.3))).mul(0.85)).toVar();
             // (the curtains are strongest about the eye's height and low; overhead the snow is an even dark)
             // (micro1: gone by about 9 degrees up: higher, a slice at a fixed depth drew one curtain's sheet across the sphere
             // about the eye as a pale arch over the figure)
             nz.mulAssign(float(1.0).sub(smoothstep(0.0, 0.16, rd.y)));
-            const inDome = select(TU.dome.w.greaterThan(0.0), smoothstep(TU.dome.z.mul(0.85), TU.dome.z.mul(1.3), sqrt(r2)), float(1.0));
+            // (dome2: thinning out toward the figure over a wider, softer reach, 0.7 to 1.8 radii, was 0.85 to 1.3)
+            const inDome = select(TU.dome.w.greaterThan(0.0), smoothstep(TU.dome.z.mul(0.7), TU.dome.z.mul(1.8), sqrt(r2)), float(1.0));
             // (events2) just outside the dome the snow streams thicker, wrapping round it: the pocket reads by contrast
             // (polish1: thicker, wider and streaming harder, so it reads from the follow camera too)
             const rim = exp(pow(sqrt(r2).sub(TU.dome.z.mul(1.25)).div(TU.dome.z.mul(0.45)), 2.0).negate()).mul(TU.dome.w).toVar();
-            const k = nz.mul(rim.mul(2.6).add(1.0)).add(rim.mul(0.2)).mul(TU.curt.y).mul(dIn).mul(inDome).mul(float(1.0).sub(exp(sig.mul(TU.curt.w).mul(-0.5))));
+            // (dome2: the rim's thickening 0.5, was 2.6, and its pale additive 0.05, was 0.2; its contrast held off the clamp, so soft)
+            const k = nz.mul(rim.mul(0.5).add(1.0)).add(rim.mul(0.05)).mul(TU.curt.y.mul(float(1.0).sub(TU.dome.w.mul(0.3)))).mul(dIn).mul(inDome).mul(float(1.0).sub(exp(sig.mul(TU.curt.w).mul(-0.5))));
             const cS = cm.mul(1.35).add(TU.cLow.mul(0.4).div(expo));
             // (thinner: what lies behind the slice shows a little more: the snow beyond it over the surface)
             const behind = mix(X(cm), col0, exp(sig.mul(max(dist.sub(tk), 0.0)).negate()));
@@ -367,9 +380,12 @@ export function makeTransitShade({ tnoise, lamp = null }) {
           const dq = Q.xz.sub(TU.dome.xy);
           // streaming round the dome (along its circumference, with the wind's sense), leaning, two octaves
           const th = atan(dq.y, dq.x).mul(Rc);
-          const sp = dq.x.mul(-WD[1]).add(dq.y.mul(WD[0])).div(Rc);   // which way round the wind takes it here
-          const s1 = th.sub(TU.curt.x.mul(3.4).mul(sp)).toVar();   // (dome1: faster, 2.2 before)
-          const nz = tnoise(vec2(s1.div(2.6), yq.div(1.4).add(s1.mul(0.12)).add(4.4))).mul(0.6).add(tnoise(vec2(s1.div(0.9).add(3.0), yq.div(0.6).add(9.7))).mul(0.4));
+          // (dome2: one way round at an even rate. It was the clock x `sp`, which way round the wind takes it here: `sp` changes
+          // smoothly across the wall, and the clock (metres advected, hundreds of them) multiplied that into a coordinate that
+          // ran through the noise many times a pixel: the fine, hard vertical bars round the pocket)
+          const s1 = th.sub(TU.curt.x.mul(0.6)).toVar();
+          // (dome2: leaning with the wind round it, not standing: the height mixed into the stream's coordinate)
+          const nz = tnoise(vec2(s1.div(2.6).add(yq.mul(0.45)), yq.div(1.1).add(s1.mul(0.25)).add(4.4))).mul(0.6).add(tnoise(vec2(s1.div(0.9).add(yq.mul(0.9)).add(3.0), yq.div(0.6).add(9.7))).mul(0.4));
           const graze = smoothstep(0.0, 0.55, sq.div(sqrt(a2).mul(Rc)));
           // (micro1: its top torn along the circumference, 1 to 4.5 m, not level: a level top stood at the lantern's height
           // from the follow camera and in a flash drew a straight pale bar right across the frame)
@@ -378,7 +394,8 @@ export function makeTransitShade({ tnoise, lamp = null }) {
           const meet = smoothstep(tw.sub(2.5), tw.add(3.0), dist);
           // (dome1: thinner seen from above, the follow camera let out and tilted up: there its far side drew an arc over the pocket)
           const hi = mix(float(1.0), float(0.45), smoothstep(3.5, 7.5, ro.y.sub(org.y)));
-          const k = nz.mul(0.45).add(0.3).mul(graze).mul(band).mul(meet).mul(TU.dome.w).mul(TU.med.w).mul(hi).toVar();
+          // (dome2: half as thick, 0.22 + 0.15, was 0.45 + 0.3: the pocket is read from the floor, not from a wall)
+          const k = nz.mul(0.22).add(0.15).mul(graze).mul(band).mul(meet).mul(TU.dome.w).mul(TU.med.w).mul(hi).toVar();
           // lit from inside by the lantern a little, the squall's own light otherwise
           const cW = cm.mul(1.5).add(TU.cLow.mul(0.4).div(expo));
           col.assign(mix(col, X(cW), clamp(k, 0.0, 0.6)));
