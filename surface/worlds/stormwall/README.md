@@ -1865,3 +1865,6 @@ writing under `lead1/tmp`)). Bases: 36c4591 (`W/teethbase`) and 98f3698 (`W/lead
   plans are shared with the transit's clearing and return, so they were measured and left.
 - The metric reads the leads by the darkest 4% of a band; a fixed mask failed because a page's camera framing shifts by a pixel or
   two between loads. Not looked at: WebGL2 strips by eye (consoles only), a phone during a change, the transit's own changes.
+
+## glint1, set aside (23 Nov 2026)
+A pass added sparse, clustered sun glints to the ice in after (the only time of day with a sun): a baked 1 m facet tile read at two scales, no clock, still on a still camera. It is kept on `build/stormwall-glint1` (fb43c22, e1be6e4; its README section has the full gates) and not merged here, because at 100% the glints are barely visible (a handful of points on sunlit patches in third person, almost none close up) while the after ground shader, which is register-bound, costs +0.29 ms WebGPU and +0.4 ms WebGL2, over the 0.1 ms budget. The pass also found that before it there was no sun glint on the ice at all: the even grain seen close up is the snow tile's relief under the low sun plus a 3% speck in the frost tile, both diffuse. If glints come back, draw them in a separate cheap pass near the eye rather than in the ground shader.
