@@ -1553,10 +1553,10 @@ export function createTslMaterials(values, tex, opts = {}) {
       const rq = length(xzV.sub(TS.U.dome.xy)).toVar();
       If(rq.lessThan(R.mul(1.5)), () => {   // (dome2: 1.5, was 1.25: the edge below now reaches 1.3 radii)
         const nz = tnoise(xzV.div(1.3).add(vec2(5.3, 2.1)));
-        // (dome2: the edge wider, 1.3 to 0.25 radii, was 1.2 to 0.45, and less of the murk let go in a flash (0.85 to 0.6):
+        // (dome2: the edge wider, 1.3 to 0.25 radii, was 1.2 to 0.45, and less of the murk let go in a flash (0.85 to 0.75):
         // the flash lights the snow round it and not the bare floor, whose unlit band between the lantern's pool and the
         // snow read as a dark ring on the ice, a pit dug into the ground)
-        const f = smoothstep(R.mul(1.3), R.mul(0.25), rq.mul(nz.mul(0.14).add(1.0))).mul(TS.U.dome.w).mul(float(0.85).sub(TS.U.flash.x.mul(0.25)));
+        const f = smoothstep(R.mul(1.3), R.mul(0.25), rq.mul(nz.mul(0.14).add(1.0))).mul(TS.U.dome.w).mul(float(0.85).sub(TS.U.flash.x.mul(0.1)));
         // (and the floor itself lit by the flash, as the snow round it is: up to 1.9x)
         // (the snow's light let go as f squared, the ground seen as f: at the edge the snow lingers over the floor, so it goes
         // from snow-covered to clear without passing through a band darker than either)
@@ -1582,7 +1582,9 @@ export function createTslMaterials(values, tex, opts = {}) {
         // (dome2: plainer, a pale heaped bank: the ground under it twice as bright as before and the snow over it paler too
         // (its in-scatter up by about 1.2 k): through the murk a factor on the ground alone hardly showed)
         A.mulAssign(float(1.0).add(k.mul(sl.mul(0.9).add(st.mul(0.4)).add(0.8))));
-        bw.xyz.mulAssign(k.mul(sl.mul(0.5).add(1.2)).add(1.0));
+        // (its paler snow mostly once let go, a quarter of it while the dome holds: held, it lay over the floor's near edge
+        // from the follow camera and hid the clear floor)
+        bw.xyz.mulAssign(k.mul(sl.mul(0.5).add(1.2)).mul(float(1.0).sub(TS.U.dome.w.mul(0.75))).add(1.0));
       });
     });
     return vec4(bw.xyz, A);
