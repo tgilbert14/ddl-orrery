@@ -163,6 +163,20 @@ export function voro2(qx, qy, A) {
   return c;
 }
 
+// (teeth1) the floes across the nearest and the second-nearest bisector: [B (as voro2), C]
+export function voro23(qx, qy, A) {
+  let b1 = 1e9, b2 = 1e9, c1 = [0, 0, 0, 0], c2 = [0, 0, 0, 0];
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    if (i === 0 && j === 0) continue;
+    const cx = A[0] + i, cy = A[1] + j;
+    const fx = featX(cx, cy), fy = featY(cx, cy);
+    const nx = fx - A[2], ny = fy - A[3], l = Math.hypot(nx, ny);
+    const e = (((fx + A[2]) * 0.5 - qx) * nx + ((fy + A[3]) * 0.5 - qy) * ny) / l;
+    if (e < b1) { b2 = b1; c2 = c1; b1 = e; c1 = [cx, cy, fx, fy]; } else if (e < b2) { b2 = e; c2 = [cx, cy, fx, fy]; }
+  }
+  return [c1, c2];
+}
+
 // 0 in the pack, 1 where the ice has broken up into open sea (one sector, far off)
 export function openness(x, z) {
   const r = Math.hypot(x, z) + 1e-3;
@@ -289,12 +303,67 @@ export function edgeInfo(A, B, qx, qy, tw) {
   return [d + rag, s, kind, hq2, less ? 1 : 0];
 }
 
+// (teeth1) is the edge between floes X and Y an open lead (edgeInfo's kind 1; the same either way round)
+export function isLeadEdge(X, Y) {
+  const ax = X[0], ay = X[1], bx = Y[0], by = Y[1], I = ICE, cell = ICE.floe.cell;
+  const hp = hash2((ax + bx) * 7 + 3, (ay + by) * 13 + ((ax - bx) * (ax - bx) + (ay - by) * (ay - by)) * 31);
+  const wx = (X[2] + Y[2]) * 0.5 * cell, wz = (X[3] + Y[3]) * 0.5 * cell;
+  const nL = vnoise(wx / I.leadLine[0] + I.leadLine[1], wz / I.leadLine[0] + I.leadLine[2]);
+  return Math.abs(nL) < I.leadBand || hp > 1 - I.pLead;
+}
+// (teeth1) an open lead's shape with its bank (the walk in third person) on the floe level Ls at u m from its line:
+// [height, metres into its water from its edge (0 out of it), where its bank ends (m from the line), wet bank 0/1]
+export function leadShape(Ls, u, s, hq, rw, bank) {
+  const I = ICE, LBk = I.leadBank;
+  const w = I.lead[0] + (I.lead[1] - I.lead[0]) * hq * hq * (0.35 + 0.65 * sstep(-0.5, 0.6, vnoise(s / 19 + hq * 13, 5.5)));
+  const inner = 1 - sstep(w - rw, w + rw, u);
+  const rimW = I.rim * (0.5 + 0.5 * vnoise(s / 3.1 + hq * 5, 8.8));
+  const bw = LBk.w * bank[2] / I.seaBank.w;
+  const jag = LBk.jag[0][0] * noise1(s / LBk.jag[0][1] + hq * 11, 73);
+  const le = w + rimW + bw + jag;
+  const rimIn = 1 - sstep(w + rimW * 0.5, le, u);
+  let h = Ls + (I.newIce - Ls) * rimIn;
+  h = h + (I.sea - h) * inner;
+  h = Math.min(h, Math.max(Ls, I.newIce));
+  return [h, Math.max(w - u, 0), le, rimIn >= LBk.wet[0] + jag * LBk.wet[1] ? 1 : 0];
+}
+// (teeth1) the open leads among the other two edges at the corner of floes A, B (the nearest edge) and C (the next):
+// for each, [u: m from its line, or from the corner past which it does not run; s; hq]. Only the nearest edge was
+// shaped, so where a lead met a ridge at a corner the water stopped at a line through the floe and the ridge's sail
+// stood up out of it: the grid drew the step as black saw teeth. null when neither is a lead within reach
+export function cornerLeads(A, B, C, qx, qy, tw, bank) {
+  const l1 = isLeadEdge(A, C), l2 = isLeadEdge(B, C);
+  if (!l1 && !l2) return null;
+  // the corner: the floes' three centres' circumcentre (relative to A's)
+  const bx = B[2] - A[2], by = B[3] - A[3], cx = C[2] - A[2], cy = C[3] - A[3];
+  const D = 2 * (bx * cy - by * cx);
+  if (Math.abs(D) < 1e-6) return null;
+  const b2 = bx * bx + by * by, c2 = cx * cx + cy * cy;
+  const vx = A[2] + (cy * b2 - by * c2) / D, vy = A[3] + (bx * c2 - cx * b2) / D;
+  const reach = ICE.lead[1] + ICE.rim + ICE.leadBank.w * bank[2] / ICE.seaBank.w + ICE.leadBank.jag[0][0] + ICE.leadJoin.fade + 0.1;
+  const out = [];
+  const one = (X, Y, Z) => {
+    const E = edgeInfo(X, Y, qx, qy, tw);
+    // (the edge runs from the corner away from the third floe: past the corner its water ends round)
+    let tx = -(Y[3] - X[3]), ty = Y[2] - X[2];
+    const tl = Math.hypot(tx, ty); tx /= tl; ty /= tl;
+    if (tx * (X[2] - Z[2]) + ty * (X[3] - Z[3]) < 0) { tx = -tx; ty = -ty; }
+    const past = Math.max(-((qx - vx) * tx + (qy - vy) * ty) * ICE.floe.cell, 0) * ICE.leadJoin.cap;
+    const u = Math.hypot(E[0], past);
+    if (u < reach) out.push([u, E[1], E[3]]);
+  };
+  if (l1) one(A, C, B);
+  if (l2) one(B, C, A);
+  return out.length ? out : null;
+}
+
 // The ice: [height, water level here, ridge (0..1, on a ridge's blocks; under water, metres from the
 // ice's edge), thin (0..1: 1 new ice, about
 // 0.8 refrozen, 0.6 a thin floe, 0 thick)]. A, B the two floes (voro1, voro2), E their edge (edgeInfo),
 // rw the width of a step (the shaders widen it with distance), tw the width over which a ridge's
 // blocks turn one into the next.
-export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
+// xl: (teeth1) cornerLeads' open leads at this corner, or null
+export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1, xl = null) {
   const I = ICE;
   const o = openness(x, z);
   const less = E[4] === 1;
@@ -311,6 +380,14 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
   const side = sstep(-jw, jw, d);
   const Ls = LA + (LB - LA) * side;
   let h = Ls, ridge = 0, leadEnd = -1, wetL = 0;
+  // (teeth1) the corner's other open leads, on this floe level, and how far the other edges' relief is let up beside them
+  const XS = [];
+  let fadeX = 1;
+  if (xl && bank) for (const [uE, sE, hqE] of xl) {
+    const r = leadShape(Ls, uE, sE, hqE, rw, bank);
+    XS.push([uE, ...r]);
+    fadeX = Math.min(fadeX, sstep(r[2], r[2] + I.leadJoin.fade, uE));
+  }
   if (kind === 1 || kind === 2) {
     // a lead: open water with a rim of new ice, or refrozen; narrowing and widening along its length
     const lead = kind === 1;
@@ -337,7 +414,7 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
     // a pressure ridge: a low sail of broken slabs and plates over the edge, drifted over
     const cf = ridgeClear(x, z);
     // (round eight: the sail grows out in the middle distance, so the ridges there are not small)
-    const H = (I.ridgeH[0] + (I.ridgeH[1] - I.ridgeH[0]) * hq) * (0.5 + 0.5 * sstep(-0.6, 0.6, vnoise(s / 13 + hq * 7, 9.1))) * cf * ridgeGrow(x, z);
+    const H = (I.ridgeH[0] + (I.ridgeH[1] - I.ridgeH[0]) * hq) * (0.5 + 0.5 * sstep(-0.6, 0.6, vnoise(s / 13 + hq * 7, 9.1))) * cf * ridgeGrow(x, z) * fadeX;
     const wr = H * I.ridgeW + 0.6;
     const env = H * Math.pow(Math.max(1 - u / wr, 0), 0.85);
     if (env > 0) {
@@ -427,6 +504,23 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
     h = LU + (Math.max(top, LU + 0.05) - LU) * on;
     if (LO < 0 || LU < 0) h = Ls;           // no rafting against open water
   }
+  // (teeth1) beside the corner's other open leads: a refrozen lead's or a rafted plate's relief let down to the floe's
+  // level, then the leads cut into it (the lowest wins); the ridge's sail came down with fadeX above
+  let wonX = false;
+  if (XS.length) {
+    if ((kind === 2 || kind === 4) && fadeX < 1) h = Ls + (h - Ls) * fadeX;
+    // (an open lead's own shape is a cut into Ls too: the lowest cut wins; any other edge keeps its relief, let down
+    // above, over the lowest cut)
+    const h0 = h;
+    let rX = 0, cut = 0;
+    for (const [uE, hE, rE, leE, wetE] of XS) {
+      rX = Math.max(rX, rE);
+      const c = Math.min(hE - Ls, 0);
+      if (kind === 1 ? hE < h0 : c < 0) { wonX = true; if (wetE) wetL = 1; }
+      cut = Math.min(cut, c);
+    }
+    if (kind === 1) { h = Math.min(h, Ls + cut); ridge = Math.max(ridge, rX); } else { h += cut; if (wonX) ridge = rX; }
+  }
   // (walk 2) under the hummock the floes' own relief (their steps, a lead's trench) is buried: the ice
   // under it is one level within its first 15 cm (before the floe's hummocks and drifts, which lie on it)
   const hm = HUMMOCK_ON.on ? hummock(x, z) : ledge(x, z);
@@ -446,11 +540,16 @@ export function iceGround(x, z, qx, qy, A, B, E, rw, tw, nb = 1) {
     const uA = Math.max(2.5, leadEnd + 0.3);
     W = u > uA ? W - 0.15 * (1 - sstep(uA, uA + 1.5, u)) : 0;
   }
+  // (teeth1) and so by the corner's other open leads
+  for (const [uE, , , leE] of XS) if (W !== 0) {
+    const uA = Math.max(2.5, leE + 0.3);
+    W = uE > uA ? W - 0.15 * (1 - sstep(uA, uA + 1.5, uE)) : 0;
+  }
   const lg = hm + mesa(x, z, rw);
   h += lg;
   if (lg > 0.02) W = -1e4;
   // (under water, the third value is how far into the water the point lies from the ice's edge)
-  if (h < 0 && kind !== 1) ridge = u;
+  if (h < 0 && kind !== 1 && !wonX) ridge = u;
   // thin: 1 new ice, 0.8 refrozen, 0.6 a thin floe, 0 a thick one
   let thin = h < I.newIce + 0.006 ? 1 : h < I.refrozen + 0.01 ? 0.8 : h < I.thin + 0.03 ? 0.6 : 0;
   if (wetL && thin < 0.9) thin = 0.8;
@@ -523,9 +622,15 @@ export function fore(x, z, rw = 0.04) {
 // The ground: [height, water level here (-1e4 where none can lie), ridge, thin]. rw: a step's width.
 export function ground(x, z, wl = 0, rw = 0.04, tw = 0.03) {
   const [qx, qy] = warpQ(x, z);
-  const A = voro1(qx, qy), B = voro2(qx, qy, A);
+  const A = voro1(qx, qy);
+  let B, xl = null;
+  if (SEA_BANK.on) {
+    // (teeth1) the corner's other open leads (the bank's half width as iceGround takes it here)
+    const BC = voro23(qx, qy, A); B = BC[0];
+    xl = cornerLeads(A, B, BC[1], qx, qy, tw, [0, 0, ICE.seaBank.w]);
+  } else B = voro2(qx, qy, A);
   const E = edgeInfo(A, B, qx, qy, tw);
-  const g = iceGround(x, z, qx, qy, A, B, E, rw, tw);
+  const g = iceGround(x, z, qx, qy, A, B, E, rw, tw, 1, xl);
   // (round eight) the near ground's own relief, on the floe only
   g[0] += fore(x, z, rw) * sstep(0.08, 0.15, g[0]) * (g[1] < -100 ? 0 : 1);
   return g;

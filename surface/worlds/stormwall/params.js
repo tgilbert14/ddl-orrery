@@ -77,6 +77,12 @@ export const ICE = {
   // eye), from the rim's middle outward, its brink moved by jag [m, wavelength m]; wet: where the bank has come down past
   // wet[0] of the way to the rim (moved by wet[1] per m of the jag) its ice is wet and dark (thin as a refrozen lead's)
   leadBank: { w: 0.9, jag: [[0.3, 2.7]], wet: [0.6, 0.6] },
+  // (teeth1) where an open lead meets another edge at a corner of three floes (with the sea bank: third person), the
+  // lead's shape is taken on all three sides of the corner, ending round at the corner where it does not go on; the
+  // other edges' relief (a ridge's sail, a rafted plate) comes down to the floe over fade m outside the lead's bank
+  // past the corner it ends over a cap (past m count cap times: 1 a round end as wide as the lead, which flooded the floe
+  // beside a wide lead's corner)
+  leadJoin: { fade: 4, cap: 3 },
   windDeg: -40,            // the wind blows toward this heading (sastrugi, scour, drifts, blowing snow,
                            // rime): from behind the visitor's right, so the rimed faces look back at them
 };
