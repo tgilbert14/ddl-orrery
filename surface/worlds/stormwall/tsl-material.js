@@ -1551,17 +1551,23 @@ export function createTslMaterials(values, tex, opts = {}) {
     If(TS.U.dome.w.greaterThan(0.0), () => {
       const R = TS.U.dome.z;
       const rq = length(xzV.sub(TS.U.dome.xy)).toVar();
-      If(rq.lessThan(R.mul(1.25)), () => {
+      If(rq.lessThan(R.mul(1.5)), () => {   // (dome2: 1.5, was 1.25: the edge below now reaches 1.3 radii)
         const nz = tnoise(xzV.div(1.3).add(vec2(5.3, 2.1)));
-        const f = smoothstep(R.mul(1.2), R.mul(0.45), rq.mul(nz.mul(0.14).add(1.0))).mul(TS.U.dome.w).mul(0.85);
-        bw.xyz.mulAssign(float(1.0).sub(f)); A.assign(mix(A, float(1.0), f));
+        // (dome2: the edge wider, 1.3 to 0.25 radii, was 1.2 to 0.45, and less of the murk let go in a flash (0.85 to 0.6):
+        // the flash lights the snow round it and not the bare floor, whose unlit band between the lantern's pool and the
+        // snow read as a dark ring on the ice, a pit dug into the ground)
+        const f = smoothstep(R.mul(1.3), R.mul(0.25), rq.mul(nz.mul(0.14).add(1.0))).mul(TS.U.dome.w).mul(float(0.85).sub(TS.U.flash.x.mul(0.25)));
+        // (and the floor itself lit by the flash, as the snow round it is: up to 1.9x)
+        // (the snow's light let go as f squared, the ground seen as f: at the edge the snow lingers over the floor, so it goes
+        // from snow-covered to clear without passing through a band darker than either)
+        bw.xyz.mulAssign(float(1.0).sub(f.mul(f))); A.assign(mix(A, TS.U.flash.x.mul(0.9).add(1.0), f));
       });
     });
     If(TS.U.ring.z.greaterThan(0.001), () => {
       const R = TS.U.dome.z;
       const dd = xzV.sub(TS.U.ring.xy).toVar();
       const rr = length(dd).toVar();
-      If(rr.greaterThan(R.mul(0.7)).and(rr.lessThan(R.mul(1.95))), () => {
+      If(rr.greaterThan(R.mul(0.35)).and(rr.lessThan(R.mul(1.95))), () => {
         const up = dot(dd, WD).negate().div(rr).toVar();
         const nz = tnoise(vec2(dot(xzV, WD).div(1.1), dot(xzV, WP).div(0.45)).add(vec2(3.1, 7.7))).toVar();
         const c = R.mul(up.mul(0.12).add(1.15)), w = R.mul(up.mul(0.12).add(0.42)).mul(nz.mul(0.4).add(1.0));
@@ -1569,10 +1575,14 @@ export function createTslMaterials(values, tex, opts = {}) {
         const patch = smoothstep(-0.35, 0.45, tnoise(xzV.div(2.3).add(vec2(7.2, 3.9))));
         const gone = smoothstep(TS.U.ring.w.mul(1.4).sub(0.2), TS.U.ring.w.mul(1.4).add(0.05), nz.mul(0.5).add(0.5));
         const g0 = exp(pr.mul(pr).negate());
-        const k = g0.mul(up.mul(0.3).add(0.75)).mul(nz.mul(0.45).add(0.65)).mul(patch.mul(0.75).add(0.25)).mul(TS.U.ring.z).mul(gone);
+        // (dome2: its window's ends faded, not cut: brighter now, the cut at 0.7 radii drew a sharp ellipse round the floor)
+        const k = g0.mul(smoothstep(R.mul(0.35), R.mul(0.75), rr)).mul(smoothstep(R.mul(1.95), R.mul(1.65), rr)).mul(up.mul(0.3).add(0.75)).mul(nz.mul(0.45).add(0.65)).mul(patch.mul(0.75).add(0.25)).mul(TS.U.ring.z).mul(gone);
         const sl = pr.mul(g0).mul(-1.6);
         const st = tnoise(vec2(dot(xzV, WD).div(0.5), dot(xzV, WP).div(0.12)).add(vec2(2.6, 6.3)));
-        A.mulAssign(float(1.0).add(k.mul(sl.mul(0.55).add(st.mul(0.35)).add(0.35))));
+        // (dome2: plainer, a pale heaped bank: the ground under it twice as bright as before and the snow over it paler too
+        // (its in-scatter up by about 1.2 k): through the murk a factor on the ground alone hardly showed)
+        A.mulAssign(float(1.0).add(k.mul(sl.mul(0.9).add(st.mul(0.4)).add(0.8))));
+        bw.xyz.mulAssign(k.mul(sl.mul(0.5).add(1.2)).add(1.0));
       });
     });
     return vec4(bw.xyz, A);
