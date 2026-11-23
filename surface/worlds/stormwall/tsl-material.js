@@ -28,6 +28,7 @@ import {
   log2, luminance, sign, atan, dFdx, dFdy, screenUV,
 } from 'three/tsl';
 import { G, ICE, GRID, DEG, POSES, RIDGE_MESH, FORE, UNIFORM_TYPES, figDir } from './params.js';
+import { leadMasks } from './height.js';
 import { ICE_T, SNOW_T, FROST_T, DEC } from './ice-bake.js';
 
 const CX = Math.cos(ICE.windDeg * DEG), CZ = Math.sin(ICE.windDeg * DEG);
@@ -163,6 +164,15 @@ function bakeNoise(N) {
 // figure's ground hook): { hook (engine figure.js groundHook), ...params.js FIGURE[time] }. The ground
 // takes the figure's cast shadow, its contact shade and soft sky occlusion, the lantern's pool, and the
 // lantern's highlight on bare ice and water. Without it nothing below is built.
+// (teeth2) the open leads about each floe, as height.js leadMasks: built once (about 15 ms), shared by every time's materials
+const LEAD_N = 128;   // (floes 3.8 km across about the start; past them the edges are tested as teeth1 did)
+let leadTexC = null;
+function leadTex() {
+  if (leadTexC) return leadTexC;
+  const t = new THREE.DataTexture(leadMasks(LEAD_N), LEAD_N, LEAD_N, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true;
+  return (leadTexC = t);
+}
 export function createTslMaterials(values, tex, opts = {}) {
   const WALK = !!opts.walk;
   const PROF = opts.prof || new Set();   // (walk: shading terms switched off for timing, scenes' ?prof=)
@@ -371,21 +381,22 @@ export function createTslMaterials(values, tex, opts = {}) {
     }
     return c;
   }).setLayout({ name: 'swVoro2', type: 'vec4', inputs: [{ name: 'q', type: 'vec2' }, { name: 'A', type: 'vec4' }] });
-  // (teeth1, height.js voro23) the cells across the nearest and the second-nearest bisector: vec4(B's cell, C's cell)
-  const voro23 = Fn(([q, A]) => {
+  // (teeth2, height.js voro23) the floes across the nearest and the second-nearest bisector, as voro2's: [B, C]. Written
+  // out where it is used (not a function of one vec4): teeth1's took the cells only and looked both features up again
+  const voro23i = (q, A) => {
     const ax = int(A.x).toVar(), ay = int(A.y).toVar();
-    const b1 = float(1e9).toVar(), b2 = float(1e9).toVar(), c = vec4(0.0).toVar();
+    const b1 = float(1e9).toVar(), b2 = float(1e9).toVar(), B = vec4(0.0).toVar(), C = vec4(0.0).toVar();
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
       if (i === 0 && j === 0) continue;
       const cx = ax.add(int(i)).toVar(), cy = ay.add(int(j)).toVar();
       const f = feat(cx, cy).toVar();
       const n = f.sub(A.zw).toVar();
       const e = dot(f.add(A.zw).mul(0.5).sub(q), n).div(length(n)).toVar();
-      If(e.lessThan(b1), () => { b2.assign(b1); c.zw.assign(c.xy); b1.assign(e); c.xy.assign(vec2(float(cx), float(cy))); })
-        .ElseIf(e.lessThan(b2), () => { b2.assign(e); c.zw.assign(vec2(float(cx), float(cy))); });
+      If(e.lessThan(b1), () => { b2.assign(b1); C.assign(B); b1.assign(e); B.assign(vec4(float(cx), float(cy), f)); })
+        .ElseIf(e.lessThan(b2), () => { b2.assign(e); C.assign(vec4(float(cx), float(cy), f)); });
     }
-    return c;
-  }).setLayout({ name: 'swVoro23', type: 'vec4', inputs: [{ name: 'q', type: 'vec2' }, { name: 'A', type: 'vec4' }] });
+    return [B, C];
+  };
   const OPEN = [Math.cos(ICE.open.deg * DEG), Math.sin(ICE.open.deg * DEG)];
   const openness = Fn(([p]) => {
     const r = length(p).add(1e-3).toVar();
@@ -545,23 +556,42 @@ export function createTslMaterials(values, tex, opts = {}) {
   };
   // (teeth1, height.js leadShape) an open lead's shape with its bank on the floe level Ls at u m from its line:
   // vec4(height, m into its water, where its bank ends, wet bank 0/1); bz the bank's half width (bk.z)
-  const leadShape = Fn(([Ls, u, s, hq, rw, bz]) => {
+  // (teeth2) its numbers along the lead, vec3(half width w, rim, the bank's jag): taken once a pixel (the differences
+  // about it reuse them: they change over metres)
+  const leadNoise = (s, hq) => vec3(
+    hq.mul(hq).mul(ICE.lead[1] - ICE.lead[0]).mul(sst(-0.5, 0.6, vnoise(vec2(s.div(19.0).add(hq.mul(13.0)), 5.5))).mul(0.65).add(0.35)).add(ICE.lead[0]),
+    vnoise(vec2(s.div(3.1).add(hq.mul(5.0)), 8.8)).mul(0.5).add(0.5).mul(ICE.rim),
+    noise1(s.div(ICE.leadBank.jag[0][1]).add(hq.mul(11.0)), 73).mul(ICE.leadBank.jag[0][0]));
+  const leadShape = Fn(([Ls, u, wv, rw, bz]) => {
     const LBk = ICE.leadBank;
-    const w = hq.mul(hq).mul(ICE.lead[1] - ICE.lead[0]).mul(sst(-0.5, 0.6, vnoise(vec2(s.div(19.0).add(hq.mul(13.0)), 5.5))).mul(0.65).add(0.35)).add(ICE.lead[0]).toVar();
+    const w = wv.x, rimW = wv.y, jag = wv.z;
     const inner = float(1.0).sub(sst(w.sub(rw), w.add(rw), u));
-    const rimW = vnoise(vec2(s.div(3.1).add(hq.mul(5.0)), 8.8)).mul(0.5).add(0.5).mul(ICE.rim).toVar();
-    const jag = noise1(s.div(LBk.jag[0][1]).add(hq.mul(11.0)), 73).mul(LBk.jag[0][0]).toVar();
     const le = w.add(rimW).add(bz.mul(LBk.w / ICE.seaBank.w)).add(jag).toVar();
     const rimIn = float(1.0).sub(sst(w.add(rimW.mul(0.5)), le, u)).toVar();
     const h = mix(Ls, float(ICE.newIce), rimIn).toVar();
     h.assign(mix(h, float(ICE.sea), inner));
     h.assign(min(h, max(Ls, float(ICE.newIce))));
     return vec4(h, max(w.sub(u), 0.0), le, step(jag.mul(LBk.wet[1]).add(LBk.wet[0]), rimIn));
-  }).setLayout({ name: 'swLeadShape', type: 'vec4', inputs: [{ name: 'Ls', type: 'float' }, { name: 'u', type: 'float' }, { name: 's', type: 'float' }, { name: 'hq', type: 'float' }, { name: 'rw', type: 'float' }, { name: 'bz', type: 'float' }] });
+  }).setLayout({ name: 'swLeadShape', type: 'vec4', inputs: [{ name: 'Ls', type: 'float' }, { name: 'u', type: 'float' }, { name: 'wv', type: 'vec3' }, { name: 'rw', type: 'float' }, { name: 'bz', type: 'float' }] });
   // (teeth1, height.js cornerLeads) the open leads among the other two edges at the corner of A, B (the nearest edge)
   // and C (the next): each vec4(u: m from its line or from the corner past which it does not run, s, hq, 1 if in reach)
+  // (teeth2) a floe's lead mask (leadMasks) and one bit of it: the edge to the floe (dx, dy) away
+  const LTX = BANK ? leadTex() : null;
+  const maskOf = (X) => {
+    const v = texture(LTX, X.xy.add(LEAD_N / 2 + 0.5).div(LEAD_N)).level(0).mul(255.0).add(0.5);
+    return uint(v.x).bitOr(uint(v.y).shiftLeft(uint(8))).bitOr(uint(v.z).shiftLeft(uint(16))).bitOr(uint(v.w).shiftLeft(uint(24)));
+  };
+  const bitOf = (m, X, Y) => float(m.shiftRight(uint(int(Y.y.sub(X.y)).add(int(2)).mul(int(5)).add(int(Y.x.sub(X.x))).add(int(2)))).bitAnd(uint(1)));
   const cornerSet = (A, B, C) => {
-    const l1 = isLeadE(A, C).toVar(), l2 = isLeadE(B, C).toVar();
+    // (teeth2) the two edges' kinds from the floes' lead masks inside them (2 texels, not 2 value noises), the number
+    // (hq) of a lead only for a lead
+    const l1 = vec2(0.0).toVar(), l2 = vec2(0.0).toVar();
+    If(max(abs(A.x.add(0.5)), abs(A.y.add(0.5))).lessThan(LEAD_N / 2 - 2), () => {
+      const mA = maskOf(A).toVar(), mB = maskOf(B).toVar();
+      l1.x.assign(bitOf(mA, A, C)); l2.x.assign(bitOf(mB, B, C));
+      If(l1.x.greaterThan(0.5), () => { l1.y.assign(isLeadE(A, C).y); });
+      If(l2.x.greaterThan(0.5), () => { l2.y.assign(isLeadE(B, C).y); });
+    }).Else(() => { l1.assign(isLeadE(A, C)); l2.assign(isLeadE(B, C)); });
     const V = vec2(0.0).toVar(), ok = float(0.0).toVar();
     If(max(l1.x, l2.x).greaterThan(0.5), () => {
       const b = B.zw.sub(A.zw).toVar(), c = C.zw.sub(A.zw).toVar();
@@ -575,22 +605,42 @@ export function createTslMaterials(values, tex, opts = {}) {
     return { A, B, C, l1, l2, V, ok };
   };
   // (at the point q: the corner's numbers from cornerSet, taken once a pixel; the differences about it reuse them)
+  // (teeth2) each vec4(u, leadNoise's three), u 1e4 where the lead's shape does not reach (from its own number: its
+  // widest at hq, as height.js); dE its signed distance across its line (edgeInfo's x), for cornerLeadsAt
+  const XFAR = 1e4;
+  const leadGeo = (X, Y, Z) => {
+    const less = or(X.x.lessThan(Y.x), and(X.x.equal(Y.x), X.y.lessThan(Y.y)));
+    const n = normalize(Y.zw.sub(X.zw)).toVar();
+    const t = vec2(n.y.negate(), n.x).toVar();
+    return { nPQ: select(less, n, n.negate()), t: select(dot(t, X.zw.sub(Z.zw)).lessThan(0.0), t.negate(), t) };
+  };
   const cornerLeads = (K, q, tw, bz) => {
-    const X1 = vec4(1e3, 0.0, 0.0, 0.0).toVar(), X2 = vec4(1e3, 0.0, 0.0, 0.0).toVar();
+    const X1 = vec4(XFAR, 0.0, 0.0, 0.0).toVar(), X2 = vec4(XFAR, 0.0, 0.0, 0.0).toVar(), DU = vec4(0.0).toVar();
     If(K.ok.greaterThan(0.5), () => {
-      const reach = bz.mul(ICE.leadBank.w / ICE.seaBank.w).add(ICE.lead[1] + ICE.rim + ICE.leadBank.jag[0][0] + ICE.leadJoin.fade + 0.1).toVar();
-      const one = (X, Y, Z, l, out) => If(l.x.greaterThan(0.5), () => {
+      const r0 = bz.mul(ICE.leadBank.w / ICE.seaBank.w).add(ICE.lead[0] + ICE.rim + ICE.leadBank.jag[0][0] + ICE.leadJoin.fade + 0.1).toVar();
+      const one = (X, Y, Z, l, out, k) => If(l.x.greaterThan(0.5), () => {
         const E = edgeInfo(X, Y, q, tw, vec2(1.0, l.y));
-        const t0 = normalize(vec2(Y.w.sub(X.w).negate(), Y.z.sub(X.z))).toVar();
-        const t = select(dot(t0, X.zw.sub(Z.zw)).lessThan(0.0), t0.negate(), t0);
-        const past = max(dot(q.sub(K.V), t).negate().mul(FL.cell), 0.0).mul(ICE.leadJoin.cap);
+        const G = leadGeo(X, Y, Z);
+        const past = max(dot(q.sub(K.V), G.t).negate().mul(FL.cell), 0.0).mul(ICE.leadJoin.cap).toVar();
         const u = length(vec2(E.x, past)).toVar();
-        out.assign(vec4(u, E.y, E.w, step(u, reach)));
+        If(u.lessThan(r0.add(l.y.mul(l.y).mul(ICE.lead[1] - ICE.lead[0]))), () => {
+          out.assign(vec4(u, leadNoise(E.y, l.y)));
+          // (u's slope per m moved in q: the differences about the point move u by it, the corner's numbers let go here)
+          const du = G.nPQ.mul(E.x).sub(G.t.mul(past.mul(ICE.leadJoin.cap))).div(max(u, 1e-4));
+          if (k === 0) DU.xy.assign(du); else DU.zw.assign(du);
+        });
       });
-      one(K.A, K.C, K.B, K.l1, X1);
-      one(K.B, K.C, K.A, K.l2, X2);
+      one(K.A, K.C, K.B, K.l1, X1, 0);
+      one(K.B, K.C, K.A, K.l2, X2, 1);
     });
-    return [X1, X2];
+    return { XL: [X1, X2], DU };
+  };
+  // (teeth2) the same leads about the point (the slope's differences, qq a centimetre or so from q): the distance moved
+  // along each line's normal and past the corner; their noises (rag, width, rim, jag) as at q
+  // (u moved along its slope: only four numbers kept from the corner to the differences, not the three floes and the corner)
+  const cornerLeadsAt = (C0, q, qq) => {
+    const dq = qq.sub(q).mul(FL.cell);
+    return [vec4(C0.XL[0].x.add(dot(C0.DU.xy, dq)), C0.XL[0].yzw), vec4(C0.XL[1].x.add(dot(C0.DU.zw, dq)), C0.XL[1].yzw)];
   };
   // vec4(height, water level here, ridge 0..1, thin 0..1)
   // (calm1, walk: rn, rd a rafted edge's three noises along it and their slopes, taken once a pixel by groundAt: vec4(wander,
@@ -624,8 +674,8 @@ export function createTslMaterials(values, tex, opts = {}) {
     const X1 = BANK ? vec4(1e4, 0.0, -1.0, 0.0).toVar() : null, X2 = BANK ? vec4(1e4, 0.0, -1.0, 0.0).toVar() : null;
     const fadeX = BANK ? float(1.0).toVar() : null;
     if (BANK) {
-      If(xl1.w.greaterThan(0.5), () => { X1.assign(leadShape(Ls, xl1.x, xl1.y, xl1.z, rw, bkv.z)); fadeX.assign(min(fadeX, sst(X1.z, X1.z.add(ICE.leadJoin.fade), xl1.x))); });
-      If(xl2.w.greaterThan(0.5), () => { X2.assign(leadShape(Ls, xl2.x, xl2.y, xl2.z, rw, bkv.z)); fadeX.assign(min(fadeX, sst(X2.z, X2.z.add(ICE.leadJoin.fade), xl2.x))); });
+      If(xl1.x.lessThan(XFAR * 0.5), () => { X1.assign(leadShape(Ls, xl1.x, xl1.yzw, rw, bkv.z)); fadeX.assign(min(fadeX, sst(X1.z, X1.z.add(ICE.leadJoin.fade), xl1.x))); });
+      If(xl2.x.lessThan(XFAR * 0.5), () => { X2.assign(leadShape(Ls, xl2.x, xl2.yzw, rw, bkv.z)); fadeX.assign(min(fadeX, sst(X2.z, X2.z.add(ICE.leadJoin.fade), xl2.x))); });
     }
     If(and(kind.greaterThan(0.5), kind.lessThan(2.5)), () => {
       const lead = kind.lessThan(1.5).toVar();
@@ -735,7 +785,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (teeth1, BANK: height.js) beside the corner's other open leads: a refrozen lead's or a rafted plate's relief let
     // down to the floe's level, then the leads cut into it (the lowest wins)
     const wonX = BANK ? float(0.0).toVar() : null;
-    if (BANK) If(max(xl1.w, xl2.w).greaterThan(0.5), () => {
+    if (BANK) If(min(xl1.x, xl2.x).lessThan(XFAR * 0.5), () => {
       If(and(fadeX.lessThan(1.0), or(abs(kind.sub(2.0)).lessThan(0.5), kind.greaterThan(3.5))), () => { h.assign(Ls.add(h.sub(Ls).mul(fadeX))); });
       // (an open lead's own shape is a cut into Ls too: the lowest cut wins; any other edge keeps its relief over it)
       const isL = kind.lessThan(1.5).and(kind.greaterThan(0.5)).toVar();
@@ -769,7 +819,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       W.assign(select(u.greaterThan(uA), W.sub(float(1.0).sub(sst(uA, uA.add(1.5), u)).mul(0.15)), float(0.0)));
     });
     // (teeth1) and so by the corner's other open leads
-    if (BANK) for (const [xl, X] of [[xl1, X1], [xl2, X2]]) If(xl.w.greaterThan(0.5).and(W.notEqual(0.0)), () => {
+    if (BANK) for (const [xl, X] of [[xl1, X1], [xl2, X2]]) If(xl.x.lessThan(XFAR * 0.5).and(W.notEqual(0.0)), () => {
       const uA = max(float(2.5), X.z.add(0.3)).toVar();
       W.assign(select(xl.x.greaterThan(uA), W.sub(float(1.0).sub(sst(uA, uA.add(1.5), xl.x)).mul(0.15)), float(0.0)));
     });
@@ -873,13 +923,13 @@ export function createTslMaterials(values, tex, opts = {}) {
     const q = warpQ(p).toVar();
     const A = voro1(q).toVar();
     // (teeth1, BANK) the floe across the next bisector too, and the corner's other open leads (height.js ground)
-    let B, XL = null, KC = null;
+    let B, XL = null, KC = null, CL = null;
     if (BANK) {
-      const BC = voro23(q, A).toVar();
-      B = vec4(BC.xy, feat(int(BC.x), int(BC.y))).toVar();
-      const C = vec4(BC.zw, feat(int(BC.z), int(BC.w))).toVar();
+      const [B0, C] = voro23i(q, A);
+      B = B0;
       KC = cornerSet(A, B, C);
-      XL = cornerLeads(KC, q, tw, (bk || vec4(0.0, 0.0, ICE.seaBank.w, 0.0)).z);
+      CL = cornerLeads(KC, q, tw, (bk || vec4(0.0, 0.0, ICE.seaBank.w, 0.0)).z);
+      XL = CL.XL;
     } else B = voro2(q, A).toVar();
     const E = edgeInfo(A, B, q, tw, vec2(-1.0, 0.0)).toVar();
     // (calm1, walk) a rafted edge's noises here, once (iceGround rn, rd)
@@ -903,7 +953,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (round eight) the near ground's own relief, on the floe only
     const f = (PROF.has('nofore') ? float(0.0) : fore(p, rw).mul(sst(0.08, 0.15, g.x)).mul(step(-100.0, g.y))).toVar();
     g.x.addAssign(f);
-    return { q, A, B, E, g, f, rn, rd, XL, KC };
+    return { q, A, B, E, g, f, rn, rd, XL, KC, CL };
   };
   // the river of sparks (height.js river), 0..1
   const river = (p) => {
@@ -1773,9 +1823,10 @@ export function createTslMaterials(values, tex, opts = {}) {
       WALK ? select(select(hq.lessThan(0.5), d.negate(), d).lessThan(0.0), float(ICE.raft[1] + 0.3), float(4.5 + 0.3)) : float(ICE.raft[1] + 4.8))));
     const interior = (PROF.has('interior') ? and(u.greaterThan(-1.0), g.y.greaterThan(-100.0)) : and(u.greaterThan(zone.add(e).add(rw)), g.y.greaterThan(-100.0))).toVar();
     // (teeth1, BANK) not within a corner's other open lead's shape (its bank at its widest): its slope by differences
+    // (teeth2: its own bank's end, w + rim + jag + the bank, now that its numbers are at hand)
     if (BANK && G0.XL) for (const X of G0.XL) {
-      const reachX = X.z.mul(X.z).mul(ICE.lead[1] - ICE.lead[0]).add(ICE.lead[0] + ICE.rim + ICE.leadBank.jag[0][0] + 0.4).add(bkW.z.mul(ICE.leadBank.w / ICE.seaBank.w)).add(e).add(rw);
-      interior.assign(and(interior, or(X.w.lessThan(0.5), X.x.greaterThan(reachX))));
+      const reachX = X.y.add(X.z).add(X.w).add(bkW.z.mul(ICE.leadBank.w / ICE.seaBank.w)).add(0.4).add(e).add(rw);
+      interior.assign(and(interior, X.x.greaterThan(reachX)));
     }
     const grad0 = vec2(0.0).toVar();
     // the hummocks' slope in closed form (the differences below leave them out)
@@ -1854,7 +1905,7 @@ export function createTslMaterials(values, tex, opts = {}) {
       // (walk 4: a quad across a silhouette has a footprint metres wide; the step is held to what a pixel spans)
       const e = WALK && !strip ? max(min(e0, dist.mul(0.02)), 0.012) : e0;
       const qx = G0.q.add(vec2(e.div(ICE.floe.cell), 0.0)).toVar(), qz = G0.q.add(vec2(0.0, e.div(ICE.floe.cell))).toVar();
-      const xa = (pp, qq) => [pp, qq, A, B, edgeInfo(A, B, qq, tw, E.zw), rw, tw, oC, float(0.0), float(1.0), ...(BANK ? [bkW] : []), ...(WALK ? [G0.rn, G0.rd] : []), ...(BANK ? cornerLeads(G0.KC, qq, tw, bkW.z) : [])];
+      const xa = (pp, qq) => [pp, qq, A, B, edgeInfo(A, B, qq, tw, E.zw), rw, tw, oC, float(0.0), float(1.0), ...(BANK ? [bkW] : []), ...(WALK ? [G0.rn, G0.rd] : []), ...(BANK ? cornerLeadsAt(G0.CL, G0.q, qq) : [])];
       const hx = iceGround(...xa(xz.add(vec2(e, 0.0)), qx)).x;
       const hz = iceGround(...xa(xz.add(vec2(0.0, e)), qz)).x;
       grad0.assign(vec2(hx.sub(h0), hz.sub(h0)).div(e).add(gMicro));

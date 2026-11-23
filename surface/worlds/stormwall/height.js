@@ -311,6 +311,30 @@ export function isLeadEdge(X, Y) {
   const nL = vnoise(wx / I.leadLine[0] + I.leadLine[1], wz / I.leadLine[0] + I.leadLine[2]);
   return Math.abs(nL) < I.leadBand || hp > 1 - I.pLead;
 }
+// (teeth2) which edges about each floe are open leads, for the shaders (a texture: they had tested two edges a pixel,
+// a value noise each): N x N floes about floe 0, RGBA bytes, bit (dy + 2) * 5 + (dx + 2) set when the edge to the floe
+// (dx, dy) away (within two) is a lead (isLeadEdge, so exactly height.js's)
+export function leadMasks(N) {
+  const h = N >> 1, M = N + 4, F = new Float64Array(M * M * 2);
+  for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) { const cx = i - h - 2, cy = j - h - 2; F[(j * M + i) * 2] = featX(cx, cy); F[(j * M + i) * 2 + 1] = featY(cx, cy); }
+  const cellOf = (i, j) => [i - h - 2, j - h - 2, F[(j * M + i) * 2], F[(j * M + i) * 2 + 1]];
+  // (each pair once: the half of the 5 x 5 after the floe, set on both floes)
+  const bm = new Uint32Array(M * M);
+  for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) {
+    const X = cellOf(i, j);
+    for (let dy = 0; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      if (dy === 0 && dx <= 0) continue;
+      const i2 = i + dx, j2 = j + dy;
+      if (i2 < 0 || i2 >= M || j2 >= M) continue;
+      if (isLeadEdge(X, cellOf(i2, j2))) { bm[j * M + i] |= 1 << ((dy + 2) * 5 + dx + 2); bm[j2 * M + i2] |= 1 << ((2 - dy) * 5 + 2 - dx); }
+    }
+  }
+  const bits = new Uint32Array(N * N);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) bits[j * N + i] = bm[(j + 2) * M + i + 2];
+  const data = new Uint8Array(N * N * 4);
+  for (let k = 0; k < N * N; k++) { const m = bits[k]; data[k * 4] = m & 255; data[k * 4 + 1] = (m >>> 8) & 255; data[k * 4 + 2] = (m >>> 16) & 255; data[k * 4 + 3] = (m >>> 24) & 255; }
+  return data;
+}
 // (teeth1) an open lead's shape with its bank (the walk in third person) on the floe level Ls at u m from its line:
 // [height, metres into its water from its edge (0 out of it), where its bank ends (m from the line), wet bank 0/1]
 export function leadShape(Ls, u, s, hq, rw, bank) {
@@ -340,7 +364,9 @@ export function cornerLeads(A, B, C, qx, qy, tw, bank) {
   if (Math.abs(D) < 1e-6) return null;
   const b2 = bx * bx + by * by, c2 = cx * cx + cy * cy;
   const vx = A[2] + (cy * b2 - by * c2) / D, vy = A[3] + (bx * c2 - cx * b2) / D;
-  const reach = ICE.lead[1] + ICE.rim + ICE.leadBank.w * bank[2] / ICE.seaBank.w + ICE.leadBank.jag[0][0] + ICE.leadJoin.fade + 0.1;
+  // (teeth2: the reach from the lead's own number, its widest at hq; past it the shape is the floe's: lead[1] reached as
+  // far for every lead)
+  const reach0 = ICE.lead[0] + ICE.rim + ICE.leadBank.w * bank[2] / ICE.seaBank.w + ICE.leadBank.jag[0][0] + ICE.leadJoin.fade + 0.1;
   const out = [];
   const one = (X, Y, Z) => {
     const E = edgeInfo(X, Y, qx, qy, tw);
@@ -350,7 +376,7 @@ export function cornerLeads(A, B, C, qx, qy, tw, bank) {
     if (tx * (X[2] - Z[2]) + ty * (X[3] - Z[3]) < 0) { tx = -tx; ty = -ty; }
     const past = Math.max(-((qx - vx) * tx + (qy - vy) * ty) * ICE.floe.cell, 0) * ICE.leadJoin.cap;
     const u = Math.hypot(E[0], past);
-    if (u < reach) out.push([u, E[1], E[3]]);
+    if (u < reach0 + (ICE.lead[1] - ICE.lead[0]) * E[3] * E[3]) out.push([u, E[1], E[3]]);
   };
   if (l1) one(A, C, B);
   if (l2) one(B, C, A);
