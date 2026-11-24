@@ -1946,3 +1946,72 @@ clip ended, and that clip at 2 s; `sheets/clip-near.mp4` 16 s WebGPU with sound,
 - Load is 0.13 to 0.18 s slower (the bake); the bake could be made cheaper.
 - Not looked at: the clip by ear (its sound is the offline render, peak -18.7 dBFS); motion at full speed by eye (frames only);
   a real phone; the transit's phases over the new snow by eye (consoles only).
+
+## Thin snow's edges, the crests' fields (snow2, 23 Nov 2026, code 569b9ae)
+
+Scripts, frames, logs and sheets: `.claude/stormwall/work/snow2/` (`sheets/snow-before-after.jpg` 100% crops, 330f7a2 | snow2,
+both backends, far, near and after: third person at the stand, two spots on the walk where the washes showed ((9, 1) heading 0
+and (0, -20) heading 200), the middle distance from (21, -14) heading 88, the feet at the stand at 2x; `sheets/clip-snow.mp4`
+16 s WebGPU with sound, near1's walk (from (9, 1) on bearing 0, then the player's orbit), and `clip-snow-silent.mp4`;
+`scripts/views2.sh`, `sheet2.sh`, `iter.sh` (quick looks), `stills.sh`, `diffstats.sh`, `stats.mjs` (the baked channels' means),
+and near1's scripts). "Before" is 330f7a2 (`W/snow2base`).
+
+- **What made the washes.** Switched off one at a time (temporary `?prof=` switches, removed), with the cover drawn as a mask:
+  the cover itself was crisp. The soft bluish washes were the **bare ice**: its cloudiness (`tB.z`, the ice tile's milky
+  patches, soft blobs about 1.7 m across, mean 0.33, spread 0.32) ran from milky, nearly as pale as thin snow, to clear blue
+  over a metre or more, so a crisp snow edge seemed to fade out into a wash. With the cloudiness held constant the washes went
+  and the edges read crisp; the sky's sheen on the ice adds contrast but was not the cause.
+- **The cover** (`tsl-material.js`, walk only; the look test is byte-identical): the milky ice catches the drift (0.13 of
+  `tB.z - 0.333` added to the cover, its mean taken out), the snow-catch tone counts 0.9 (was 0.45, its offset 0.069 for
+  0.075 to keep the mean), and the flat ice's cloudiness for its colour is narrowed to 0.6 of its spread about its mean. The
+  walk tile's snow-catch field (`ice-bake.js snowWalkRows`) is no longer round blobs of 0.7 to 0.9 m but tongues and streamers
+  along the wind (cells 2.6 x 0.56 m, 1 x 0.27 m and 0.3 x 0.13 m, their across-wind coordinate wandering 0.23 m), its mean
+  and spread kept (0.5134 / 0.063). Thin snow now ends at a crisp, ragged edge with bare glaze between.
+- **The crests** (same file): the walk tile's mip bias by the warp's 31 m noise is more decided (fully plain below -0.15,
+  fully dense above 0.25) and deeper past 10 m (1.6 levels near, 4 by 35 m), plus up to 2 more levels everywhere by 60 m. So
+  stretches tens of metres long lie plain while others keep their crests, and the crests fade into the slab's tone with
+  distance. No new texture reads; the bias is computed before the existing fetch.
+- **The stipple by the feet**: not targeted. With the catch field counting more, the edge by the feet at the stand reads
+  cleaner than at 330f7a2 in far and after (sheet, last rows); it is not gone everywhere.
+
+### Gates (code 569b9ae; logs in `work/snow2/logs/`)
+
+- Look test 12/12 and Dust Sea 16/16 byte-identical to `baseline-669ec0e/run1`.
+- Rest stills against 330f7a2 rendered from `W/snow2base` (`diffstats-a.log`, x8 difference images in `stills/diffs-*`;
+  against `baseline-teeth2/` in `diffstats-vs-teeth2.log`): every one changes in the ground only, rows 495 to 899, none
+  above row 490; figure and water unchanged (difference images). Mean / max grey levels against 330f7a2, WebGPU (WebGL2):
+  first person far 0.36 / 51 (0.37 / 39), near 0.29 / 40 (0.29 / 40), after 0.55 / 85 (0.55 / 79); third person stand
+  far 0.93 / 82 (0.93 / 55), near 0.67 / 43 (0.67 / 40), after 1.12 / 70 (1.13 / 71); ledge far 0.84 / 81 (0.84 / 72), near
+  0.57 / 55 (0.61 / 162, 24 pixels in the ridge band at 785..1019 x 546..609), after 1.11 / 86 (1.11 / 72); edge far
+  0.36 / 56 (0.36 / 55), near 0.19 / 38 (0.20 / 55), after 0.51 / 64 (0.51 / 64).
+- Calm cost, WebGPU batched, lowest of three, interleaved with 330f7a2 (`perf-gpu-final.log`): every view +0.00 to +0.04 ms
+  (stand h0 7.889 / 7.853, after 8.099 / 8.094, far 7.431 / 7.430); the 60 m walk 7.04 / 7.05, worst 8.7 / 9.0, none over
+  16.7. WebGL2 synced, lowest of two (the third run timed out loading a page; `perf-gl-final-summary.log`): every view
+  equal but stand h45 +0.1 and far -0.1. The WebGL2 walk (`perf-gl-walk3.log`): 10.88 / 10.88, worst 14.6 / 14.8, none over
+  16.7. Two earlier walk runs each had one frame of about 352 ms, on 330f7a2 as well as on snow2 in the second
+  (`perf-gl-walk.log`, `perf-gl-walk2.log`): a stall of the machine, not the shader.
+- Consoles empty (`gates-a.log`, `fasthold-a.jsonl`, `phone-a.jsonl`, `keys-a.jsonl`): `?transit=fast` with a hold, both
+  backends, third and first person; the phone 390 x 844 with a long press, both; keys 1 to 3 and V, both; every sheet frame
+  and the clip. Two of these runs timed out launching or loading and were rerun.
+- `still.mjs` with reduced motion: WebGPU 0 pixels; WebGL2 3426 (330f7a2 3501), in the box just under the horizon (the ridge
+  band's landing). Without reduced motion it fails, as it should.
+- Held still (`shimmer.log`, two frames 30 apart, near and after, both backends): first person 0 pixels; third person
+  5653 / 5475 (near), 1804 / 1750 (after) changed pixels against 330f7a2. Every change over 3 levels is the figure and
+  lantern (352 pixels, the same box in both); the rest are 1 to 3 level changes of the lantern's pool on the ground beside
+  the figure, landing on different pixels over the changed ground. Nothing in the change has a clock.
+
+### Wrong or not done (snow2)
+
+- The bare patches between drifts can read a little cut out: the islands of snow left on the glaze are rounded lobes in
+  places (the ice tile's cloud blobs show through the cover), and from the bank at (21, -14) in near a scatter of small pale
+  islands on dark glaze edges toward a pattern.
+- The bare glaze is now plainer; its variety at a distance is mostly the sky's sheen, which still grades softly with the
+  view (most visible in after, where it is warm).
+- At the stand, one bare patch beside the feet keeps a soft upper edge.
+- The crest fields' change is subtle: at 100% in after the plain stretches are clear, in near and far the crests were faint
+  before too.
+- In after, a straight vertical change of tone across the middle ground right of the figure (the figure's shadow region) is
+  there at 330f7a2 too; not touched.
+- Not measured: the bake's cost (two more noise reads per texel in the catch field; the first frame not timed). Not looked
+  at: first person by eye (the gate stills only), motion at full speed by eye, the clip by ear (its sound is the offline
+  render, peak -18.7 dBFS), a real phone, the transit's phases over the new snow by eye.
