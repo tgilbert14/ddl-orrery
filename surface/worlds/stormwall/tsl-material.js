@@ -1960,7 +1960,9 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (snow2: the crests' fields by that noise more decided, whole stretches plain and others dense, and more so with
     // distance, where an even field of short lit crests lay from 15 m to 60 m: up to 4 levels coarser where the noise is
     // low past 10 m, and 2 more by 60 m everywhere, so the crests fade into the slab's tone, not at one density)
-    const tS0 = texture(SW ? tex.snowW : tex.snow, rot(ab, 0.06).add(wq0.yx.mul(0.7)).div(SW ? SNOWW_T.tile : SNOW_T.tile));
+    // (bare1: read through the warp's slow noise at 2.4 m (was 0.7), so the 12.8 m tile's catch field and crests drift by
+    // metres over tens of metres instead of lying in step: the scatter of pale islands from the bank was its repeat)
+    const tS0 = texture(SW ? tex.snowW : tex.snow, rot(ab, 0.06).add(wq0.yx.mul(SW ? 2.4 : 0.7)).div(SW ? SNOWW_T.tile : SNOW_T.tile));
     const tS = (SW ? tS0.bias(float(1.0).sub(smoothstep(-0.15, 0.25, wq0.x)).mul(mix(float(1.6), float(4.0), smoothstep(10.0, 35.0, dist))).add(smoothstep(12.0, 60.0, dist).mul(2.0))) : tS0).toVar();
     const tF = texture(tex.frost, rot(xz, 0.7).div(FROST_T.tile)).toVar();
     // on a steep face (a block's side, a plate's broken edge) the ice is read standing up
@@ -2012,7 +2014,11 @@ export function createTslMaterials(values, tex, opts = {}) {
     // as pale as thin snow and fading to clear blue over a metre or more beside a crisp snow edge. The milky ice now
     // catches the drift (a share of its cloudiness in the cover, its mean taken out) and the snow-catch field, now in
     // tongues along the wind, counts twice what it did, so thin snow ends at a ragged edge and the glaze between is bare)
-    const snowA = snow0.add(smoothstep(0.004, 0.03, hS).mul(SW ? 0.12 : 0.3)).sub(ridge.mul(smoothstep(0.55, 0.9, slope)).mul(0.6)).add(SW ? 0.069 : 0.05).add(tS.w.sub(0.5).mul(SW ? 0.9 : 0.16)).add(SW ? tB.z.sub(0.333).mul(0.13) : float(0.0)).toVar();
+    // (bare1, walk: the ice tile's cloudiness is baked in streaks along the wind for the walk (ice-bake.js), so bare
+    // patches no longer open as rounded lobes; and the two tiles' share in the cover, the catch field and the cloudiness,
+    // runs from 0.55 to 1.35 of itself by the warp's slow noise (31 m): ragged and scattered edges in some stretches,
+    // clean tongues in others, not one even scatter. No new reads)
+    const snowA = snow0.add(smoothstep(0.004, 0.03, hS).mul(SW ? 0.12 : 0.3)).sub(ridge.mul(smoothstep(0.55, 0.9, slope)).mul(0.6)).add(SW ? 0.069 : 0.05).add(SW ? tS.w.sub(0.5).mul(0.9).add(tB.z.sub(0.333).mul(0.13)).mul(smoothstep(-0.35, 0.35, wq0.y).mul(0.8).add(0.55)) : tS.w.sub(0.5).mul(0.16)).toVar();
     // (walk 3: drifted over all but its broken faces: bare patches on its gentler flanks read as dark windows)
     // (walk 4: on the hummock the snow is decided by how steep it is, broken by a noise laid in the face's own
     // plane (along it and up it), so the bare ice shows as ragged spalls on the steepest faces; the drift's
@@ -2124,7 +2130,9 @@ export function createTslMaterials(values, tex, opts = {}) {
     // lets the black ocean through. The path is longer at a glancing view
     // (snow2, walk: the flat ice's cloudiness at 0.6 of its spread about its mean: the bare glaze between the drifts more
     // even, so its milky patches no longer read as thin snow fading out)
-    const cloud = mix(SW ? tB.z.mul(0.6).add(0.133) : tB.z, tZ.z, steep).toVar();
+    // (bare1, walk: and its tone wanders a little over tens of metres with the warp's slow noise, so the bare glaze at
+    // 30 to 150 m is not one plain grey; a tone, no texture)
+    const cloud = mix(SW ? tB.z.mul(0.6).add(wq0.x.mul(0.15).add(0.133)) : tB.z, tZ.z, steep).toVar();
     const tau = select(thin.greaterThan(0.9), float(0.05), select(thin.greaterThan(0.7), float(0.12), select(thin.greaterThan(0.5), float(0.35), float(1.4)))).toVar();
     const path = tau.div(ndv.mul(0.6).add(0.4)).mul(cloud.mul(2.4).add(0.35)).toVar();
     const aInf = mix(vec3(0.19, 0.27, 0.32), vec3(0.45, 0.51, 0.55), cloud.mul(0.85).add(0.1));

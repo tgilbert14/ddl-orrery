@@ -130,7 +130,9 @@ function voroEdges(Cu, Cv, tile, seed) {
 }
 
 // rows y0..y1 of the ice tile (the bake is split into bands, one per worker): [H, T, frac, seam, cloud, hollow]
-export function iceRows(y0, y1) {
+// (bare1) walk: the cloudiness (CL) and the hollows (HO) in streaks along the wind instead of round blobs; the look test
+// passes nothing and bakes exactly as before
+export function iceRows(y0, y1, walk = false) {
   const { N, tile } = ICE_T, px = tile / N;
   const n = (y1 - y0) * N;
   const H = new Float32Array(n), T = new Float32Array(n), FR = new Float32Array(n), SE = new Float32Array(n), CL = new Float32Array(n), HO = new Float32Array(n);
@@ -149,11 +151,17 @@ export function iceRows(y0, y1) {
       const scallop = Math.pow(Math.abs(scal), 0.7) * Math.sign(scal);
       let h = und + 0.0016 * sc1 + 0.0007 * sc2 + 0.0012 * scallop;
       let tone = 0.5 + 0.06 * sc1 + 0.04 * sc2;
+      // (the fractures' fine warp, read here so the walk's cloudiness can use it too)
+      const wu = 0.05 * pnoise(U * 30, V * 30, 30, 8), wv = 0.05 * pnoise(U * 30 + 13.7, V * 30, 30, 9);
       // cloudiness: milky bubble-rich patches and clearer, darker ice
-      const cl = sstep(-0.45, 0.55, 0.7 * pnoise(U * 7, V * 7, 7, 6) + 0.3 * pnoise(U * 23, V * 23, 23, 7) + 0.25 * sc1);
+      // (bare1, walk: round blobs of 1.7 m showed through the snow's cover as rounded lobes of bare ice. There the milky
+      // ice lies in streaks along the wind (4 m by 1 m, then 1.5 m by 0.4 m), torn across it by the fractures' own
+      // fine warp; the same two noise reads, mean and spread kept)
+      const Vc = walk ? V + 0.25 * wv + 0.012 * sc1 + 2.5 * und : 0, Uc = walk ? U + 0.5 * wu : 0;
+      const cl = walk ? sstep(-0.45, 0.55, 0.72 * pnoise2(Uc * 3, Vc * 12, 3, 12, 6) + 0.34 * pnoise2(Uc * 8, Vc * 31, 8, 31, 7) + 0.25 * sc1 - 0.198)
+        : sstep(-0.45, 0.55, 0.7 * pnoise(U * 7, V * 7, 7, 6) + 0.3 * pnoise(U * 23, V * 23, 23, 7) + 0.25 * sc1);
       tone += 0.18 * (cl - 0.5);
       // hairline fractures: only some edges of the fine cracking are open, pinching out along them
-      const wu = 0.05 * pnoise(U * 30, V * 30, 30, 8), wv = 0.05 * pnoise(U * 30 + 13.7, V * 30, 30, 9);
       const [ef, kf] = fine(u + wu, v + wv);
       const openF = sstep(0.45, 0.7, kf) * sstep(-0.35, 0.5, pnoise(U * 20, V * 20, 20, 10));
       const fr = (1 - sstep(0.0, 0.0022 + 0.003 * openF, ef)) * openF;
@@ -167,7 +175,8 @@ export function iceRows(y0, y1) {
       h -= 0.0004 * se;
       tone -= 0.12 * se;
       // the hollows (snow catches there) and the lee of the scallops
-      const ho = sstep(0.0, -0.007, und) * 0.7 + sstep(0.2, 0.7, -scal) * 0.3;
+      // (bare1, walk: the hollows that catch snow are the scour's long troughs, not the round undulation)
+      const ho = (walk ? sstep(0.0, -0.007, 0.0065 * pnoise2(U * 2, (V + 0.25 * wu) * 9, 2, 9, 12) + 0.0035 * pnoise2(U * 5, (V + 0.25 * wu) * 24, 5, 24, 13) - 0.0016) : sstep(0.0, -0.007, und)) * 0.7 + sstep(0.2, 0.7, -scal) * 0.3;
       H[i] = h; T[i] = tone; FR[i] = fr; SE[i] = se; CL[i] = cl * (1 - 0.8 * se); HO[i] = ho;
     }
   }
@@ -351,7 +360,7 @@ export async function iceTextures(THREE, opts = {}) {
   let jobs = null;
   try {
     jobs = [];
-    for (let b = 0; b < bands; b++) jobs.push(spawn({ y0: b * rows, y1: (b + 1) * rows }));
+    for (let b = 0; b < bands; b++) jobs.push(spawn({ y0: b * rows, y1: (b + 1) * rows, walk: !!opts.walk }));
   } catch { jobs = null; }
   const mk = (data, n) => mkTex(THREE, data, n);
   cache.snow = mk(bakeSnow(), SNOW_T.N);
@@ -360,7 +369,7 @@ export async function iceTextures(THREE, opts = {}) {
   const all = Object.fromEntries(K.map((k) => [k, new Float32Array(N * N)]));
   let parts = null, viaWorkers = false;
   if (jobs) { try { parts = await Promise.all(jobs); viaWorkers = true; } catch { parts = null; } }
-  if (!parts) { parts = []; for (let b = 0; b < bands; b++) parts.push(iceRows(b * rows, (b + 1) * rows)); }
+  if (!parts) { parts = []; for (let b = 0; b < bands; b++) parts.push(iceRows(b * rows, (b + 1) * rows, !!opts.walk)); }
   parts.forEach((p, b) => { for (const k of K) all[k].set(p[k], b * rows * N); });
   cache.ice = mk(pack(N, ICE_T.tile, all.H, all.T, DEC.ice), N);
   cache.iceB = mk(pack4(N, all.FR, all.SE, all.CL, all.HO), N);
