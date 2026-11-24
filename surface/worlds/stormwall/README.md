@@ -828,8 +828,7 @@ repeat. The same measure finds the Dust Sea's 13.3 s noise loop at once (0.71 at
 | wind, near | heavy and low: stereo pink under 360 Hz, two mid bands (380 and 900 Hz) with their own gusts and flutter; gusts (1.3 to 1.65 x for 1.5 to 7 s, faster up than down) lean on it | the same |
 | wind, after | washed out, falling away: low and quiet, filters closed, few gusts | the same |
 | the wall | far: a sub-bass pressure (brown noise under 40 to 55 Hz) swelling irregularly, a faint 110 Hz band a laptop can play; near: also a wide low roar (stereo pink about 160 Hz, its band wandering); after: receding | `timeName` (blended by `timeF`); panned to the look's wall bearing against `listenerYaw` |
-| ice: groan | a buffer: 28 to 46 Hz with a slow pitch fall (to 0.62 to 0.84 of it) and partials 2.03, 3.07, 4.6 x; irregular stick-slip pulses of low noise (a creak); 4.5 to 9 s | its own seeded stream: far one every 15 to 50 s at 450 to 3200 m, near 8 to 28 s at 300 to 1800 m, after 30 to 95 s at 700 to 4200 m; groan / ping / crack shares per time; a random bearing, panned against `listenerYaw`; level and lowpass by distance; a generated 3.4 s reverb |
-| ice: ping | a dispersed impulse: flexural waves travel faster the higher they are, so f(t) = 1 / (t / k + 1 / sqrt(fHi))^2 sweeps down from 3.5 to 7.5 kHz to 110 to 260 Hz over 0.9 to 4 s; two or three paths (other floes), each more spread; roughened by a narrow noise | the same |
+| ice: groan | a buffer: 28 to 46 Hz with a slow pitch fall (to 0.62 to 0.84 of it) and partials 2.03, 3.07, 4.6 x; irregular stick-slip pulses of low noise (a creak); 4.5 to 9 s | its own seeded stream: far one every 15 to 50 s at 450 to 3200 m, near 8 to 28 s at 300 to 1800 m, after 30 to 95 s at 700 to 4200 m; groan / crack shares per time (no ping: taken out 23 Nov 2026); a random bearing, panned against `listenerYaw`; level and lowpass by distance; a generated 3.4 s reverb |
 | ice: crack | a short burst and 2 to 6 sub-cracks (the fracture running), a low thump, a long low tail (0.6 to 1.6 s decay); the top taken off by distance | the same |
 | water | laps: low noise swells (260 to 560 Hz) with a slap at their crest, every 0.9 to 3.8 s; sloshes under the edge: a falling resonant band (380 to 650 Hz down to half) and a gulp, every 2.5 to 11 s; the open sea's slow swell (under 260 Hz) | the nearest water within 13 m: the world's `water` probed in a ring of 8 bearings at 1.5, 3.5, 7, 13 m (one radius a frame), panned to it; the open sea where `openness` is not 0 at the water found (it is exactly 0 in the pack) |
 | steps | snow: a grain crunch with stick-slip squeaks (0.9 to 2.4 kHz, a few ms each); bare ice: a dull tick (lowpassed at 0.9 to 1.6 kHz, a 140 to 230 Hz body) and a short slip (2.5 to 4.5 kHz) | `step(strength, e)`; snow or ice from the ground under the foot (below); quieter in a squall |
@@ -887,7 +886,7 @@ sound on, silent muted; hidden: suspended, shown: running; suspended and resumed
 
 **Nodes**: 96 always (scatters, filters, panners, 6 oscillators, 2 convolvers, the clip), live peaks 135 to 159 in the
 renders, 196 with every voice at once; every one-shot disconnects itself at its end. The offline tour ran 21x faster
-than real time with the JS; buffer synthesis on a voice is a few milliseconds on the main thread (a groan or ping every
+than real time with the JS; buffer synthesis on a voice is a few milliseconds on the main thread (a groan or crack every
 8 s or more; a step's buffer each footfall, as on the Dust Sea).
 
 ### Not heard, not done
@@ -2015,3 +2014,12 @@ and near1's scripts). "Before" is 330f7a2 (`W/snow2base`).
 - Not measured: the bake's cost (two more noise reads per texel in the catch field; the first frame not timed). Not looked
   at: first person by eye (the gate stills only), motion at full speed by eye, the clip by ear (its sound is the offline
   render, peak -18.7 dBFS), a real phone, the transit's phases over the new snow by eye.
+
+## noping, the ice's high ping taken out (23 Nov 2026)
+The owner heard the ice's ping (a dispersive chirp falling from 3.5 to 7.5 kHz, the real sound of flexural waves
+in sea ice) as short high-pitched sounds that do not fit the world: in a near-horror mood it reads as a sci-fi
+laser, not as ice. It is gone from `sound.js` (its buffer, its level in `MIX.ice` and its share in each time's
+`iceMix`). The ice's voices are now groans and dull cracks only, at the same rate as before; each time keeps the
+groan to crack ratio it had (far 0.56 / 0.44, near 0.57 / 0.43, after 0.52 / 0.48), so far and after, where the
+ping was 43 and 58 % of voices, now groan and crack more often. `test('ping')` returns null.
+

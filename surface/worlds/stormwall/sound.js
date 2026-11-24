@@ -71,19 +71,19 @@ export const MIX = {
     // far: thin, high, steady, almost a hiss with slow breathing; the wall a pressure, very low
     far: { body: 0.08, bodyF: 170, mid: 0.03, midF: [900, 1700], hiss: 0.09, hissF: [4200, 9500], breathe: 0.5, gust: 0.12,
       wallSub: 0.3, wallF: 40, wallHi: 0.015, roar: 0.0, roarF: 130, cloak: 0.5, iceGap: [15, 50], iceDist: [450, 3200],
-      iceMix: [0.32, 0.43, 0.25], lap: 0.8 },
+      iceMix: [0.56, 0.44], lap: 0.8 },
     // near: heavy and low, gusts that lean on you; the wall a wide low roar behind the wind
     near: { body: 0.2, bodyF: 360, mid: 0.08, midF: [380, 900], hiss: 0.02, hissF: [2600, 6000], breathe: 0.15, gust: 0.9,
       wallSub: 0.24, wallF: 52, wallHi: 0.02, roar: 0.14, roarF: 160, cloak: 1.0, iceGap: [8, 28], iceDist: [300, 1800],
-      iceMix: [0.42, 0.26, 0.32], lap: 1.2 },
+      iceMix: [0.57, 0.43], lap: 1.2 },
     // after: washed out, falling away; the wall receding
     after: { body: 0.09, bodyF: 150, mid: 0.025, midF: [300, 650], hiss: 0.02, hissF: [2200, 4800], breathe: 0.6, gust: 0.15,
       wallSub: 0.12, wallF: 34, wallHi: 0.006, roar: 0.03, roarF: 100, cloak: 0.35, iceGap: [30, 95], iceDist: [700, 4200],
-      iceMix: [0.22, 0.58, 0.20], lap: 0.6 },
+      iceMix: [0.52, 0.48], lap: 0.6 },
   },
   windRef: 1.05,          // near's FIGURE wind strength: the levels above are scaled by (strength / its own)^follow
   follow: { body: 1.2, mid: 1.8, hiss: 1.0 },
-  ice: { groan: 0.4, ping: 0.13, crack: 0.38, rev: 0.55 },   // the ice's voices at 300 m (peak gain); the reverb send
+  ice: { groan: 0.4, crack: 0.38, rev: 0.55 },   // the ice's voices at 300 m (peak gain); the reverb send
   water: { lap: 0.22, slosh: 0.16, swell: 0.06 },
   steps: { snow: 0.30, ice: 0.45, staffIce: 0.16, staffSnow: 0.12, creak: 0.012, chance: 0.12 },
   near: 0.5,              // the near bus (the walker is small)
@@ -213,40 +213,6 @@ function groanBuffer(ctx, rnd) {
   let pc = 0; for (let i = 0; i < n; i++) pc = Math.max(pc, Math.abs(creak[i]));
   for (let i = 0; i < n; i++) d[i] += creak[i] * (0.45 / (pc || 1));
   ends(d, sr, 0.05, 0.2); peakNorm(d, 1);
-  return buf;
-}
-// The ping: a dispersive chirp across the sheet. Flexural waves in ice: the group speed grows as the square
-// root of frequency, so the highs arrive first and the pitch sweeps down as f(t) = 1 / (t / k + 1 / sqrt(fHi))^2.
-// Two or three paths (other floes' reflections), each more spread, the tone roughened by a narrow noise band.
-function pingBuffer(ctx, rnd, dist) {
-  const sr = ctx.sampleRate;
-  const far = clamp(dist / 4000);
-  const fHi = lerp(3500, 7500, rnd()) * (1 - 0.45 * far), fLo = lerp(110, 260, rnd());
-  const D = lerp(0.9, 2.2, rnd()) * (1 + 0.8 * far);
-  const k0 = D / (1 / Math.sqrt(fLo) - 1 / Math.sqrt(fHi));
-  const paths = [[0, 1, 1]];
-  const np = 1 + Math.floor(rnd() * 2.6);
-  for (let p = 0; p < np; p++) paths.push([lerp(0.05, 0.5, rnd()) * (1 + far), lerp(0.25, 0.6, rnd()), lerp(1.06, 1.45, rnd())]);
-  const n = Math.floor((D * 1.6 + 0.9) * sr);
-  const buf = ctx.createBuffer(1, n, sr), d = buf.getChannelData(0);
-  const kr = 1 - Math.exp(-TAU * 90 / sr);
-  for (const [delay, amp, ks] of paths) {
-    const k = k0 * ks;
-    let phase = rnd() * TAU, r1 = 0, r2 = 0;
-    const i0 = Math.floor(delay * sr);
-    for (let i = i0; i < n; i++) {
-      const t = (i - i0) / sr;
-      const f = 1 / Math.pow(t / k + 1 / Math.sqrt(fHi), 2);
-      if (f < fLo * 0.6) break;
-      phase += TAU * f / sr;
-      r1 += kr * (gauss(rnd) - r1); r2 += kr * (r1 - r2);
-      const lw = Math.log(f / 1100);
-      const w = Math.exp(-(lw * lw) / (2 * 1.3 * 1.3));            // most energy near 1 kHz, broad
-      const env = (1 - Math.exp(-t / 0.006)) * Math.exp(-t / (D * 0.55 * ks)) * (1 - smooth(fLo * 1.2, fLo * 0.6, f));
-      d[i] += amp * env * w * Math.sin(phase) * (1 + 1.6 * r2);
-    }
-  }
-  ends(d, sr, 0.002, 0.05); peakNorm(d, 1);
   return buf;
 }
 // The crack: a dull crack somewhere distant. A short burst and a few sub-cracks (the fracture running), a low
@@ -821,15 +787,16 @@ export function createSound(opts = {}) {
     st.iceNext = st.t + (first ? lerp(4, gap[0] * 0.8, rndIce()) : lerp(gap[0], gap[1], Math.pow(rndIce(), 1.3)));
   }
   function iceVoice(P, kindArg) {
-    const r = rndIce(), mixP = P.iceMix, tot = mixP[0] + mixP[1] + mixP[2];
-    const kind = kindArg || (r * tot < mixP[0] ? 'groan' : r * tot < mixP[0] + mixP[1] ? 'ping' : 'crack');
+    const r = rndIce(), mixP = P.iceMix, tot = mixP[0] + mixP[1];
+    const kind = kindArg || (r * tot < mixP[0] ? 'groan' : 'crack');
     const dist = lerp(P.iceDist[0], P.iceDist[1], Math.pow(rndIce(), 0.8));
     const bearing = rndIce() * TAU;
     return playIce(kind, dist, bearing);
   }
   function playIce(kind, dist, bearing) {
+    if (kind !== 'groan' && kind !== 'crack') return null;   // the ice has two voices (the high ping was taken out)
     const A = MIX.ice[kind] * clamp(Math.pow(300 / dist, 0.6), 0.15, 1) * (1 - 0.8 * st.squall);
-    const buf = kind === 'groan' ? groanBuffer(ctx, rndIce) : kind === 'ping' ? pingBuffer(ctx, rndIce, dist) : crackBuffer(ctx, rndIce, dist);
+    const buf = kind === 'groan' ? groanBuffer(ctx, rndIce) : crackBuffer(ctx, rndIce, dist);
     const lp = kind === 'groan' ? 600 : 600 + 11000 * Math.exp(-dist / 1400);
     const pan = 0.85 * Math.sin(bearing - st.yaw);
     const send = MIX.ice.rev * clamp(0.35 + dist / 3000, 0.35, 1.2);
