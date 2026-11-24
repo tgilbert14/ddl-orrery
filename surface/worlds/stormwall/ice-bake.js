@@ -277,8 +277,11 @@ export function snowWalkRows(y0, y1) {
     const h = 0.0071 + 0.055 * crest + swell + mid * (0.6 + 0.45 * fR + 0.3 * fS) + 0.0025 * rip * fR + rough * (0.2 + 0.8 * fR) + grain * (0.5 + 1.1 * fR + 0.4 * fS);
     // the tone carries where thin snow catches (the walk's shader reads it more for the cover than the old tile's): a
     // ragged field over half a metre to a couple of metres, so a thinly covered stretch is broken, not bare or white
-    const ctch = 0.6 * pnoise2(U * 14, V * 19, 14, 19, 81) + 0.3 * pnoise2(U * 37, V * 45, 37, 45, 82) + 0.15 * pnoise(U * 96, V * 96, 96, 83);
-    const tone = 0.5127 + 0.22 * ctch + 0.04 * crest + 0.03 * fR * pnoise(U * 90, V * 90, 90, 30) - 0.02 * fS;
+    // (snow2: in tongues and streamers along the wind, a few metres long and a fraction of that across, wandering
+    // across the wind as they run, and frayed finer; near1's was round blobs of 0.7 to 0.9 m)
+    const Vw = V + 0.018 * pnoise2(U * 4, V * 7, 4, 7, 84);
+    const ctch = 0.55 * pnoise2(U * 5, Vw * 23, 5, 23, 81) + 0.32 * pnoise2(U * 13, Vw * 47, 13, 47, 82) + 0.17 * pnoise2(U * 41, Vw * 97, 41, 97, 83) + 0.08 * pnoise(U * 150, V * 150, 150, 85);
+    const tone = 0.5076 + 0.22 * ctch + 0.04 * crest + 0.03 * fR * pnoise(U * 90, V * 90, 90, 30) - 0.02 * fS;
     H[i] = h; T[i] = tone;
   }
   return { H, T };

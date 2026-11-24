@@ -1957,8 +1957,11 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (and its fine relief there or not by the warp's own slow noise, over tens of metres: read up to 1.6 mip levels
     // coarser where that noise is low, so the grain goes and the crests soften; a factor on the slope instead cost after's
     // register-bound shader 0.08 ms, the bias nothing measurable)
+    // (snow2: the crests' fields by that noise more decided, whole stretches plain and others dense, and more so with
+    // distance, where an even field of short lit crests lay from 15 m to 60 m: up to 4 levels coarser where the noise is
+    // low past 10 m, and 2 more by 60 m everywhere, so the crests fade into the slab's tone, not at one density)
     const tS0 = texture(SW ? tex.snowW : tex.snow, rot(ab, 0.06).add(wq0.yx.mul(0.7)).div(SW ? SNOWW_T.tile : SNOW_T.tile));
-    const tS = (SW ? tS0.bias(float(1.0).sub(smoothstep(-0.55, 0.55, wq0.x)).mul(1.6)) : tS0).toVar();
+    const tS = (SW ? tS0.bias(float(1.0).sub(smoothstep(-0.15, 0.25, wq0.x)).mul(mix(float(1.6), float(4.0), smoothstep(10.0, 35.0, dist))).add(smoothstep(12.0, 60.0, dist).mul(2.0))) : tS0).toVar();
     const tF = texture(tex.frost, rot(xz, 0.7).div(FROST_T.tile)).toVar();
     // on a steep face (a block's side, a plate's broken edge) the ice is read standing up
     const tan = normalize(vec2(grad0.y.negate(), grad0.x).add(vec2(1e-4, 0.0))).toVar();
@@ -2005,7 +2008,11 @@ export function createTslMaterials(values, tex, opts = {}) {
     // seven's share), its edge feathered by the drift's own grain so the islands are not pasted on
     // (near1, walk: the crests' share in where the snow lies is less, its mean kept: by the sastrugi's height contours the
     // snow on bare ice stood in islands shaped like them, polygons and then pillows)
-    const snowA = snow0.add(smoothstep(0.004, 0.03, hS).mul(SW ? 0.12 : 0.3)).sub(ridge.mul(smoothstep(0.55, 0.9, slope)).mul(0.6)).add(SW ? 0.075 : 0.05).add(tS.w.sub(0.5).mul(SW ? 0.45 : 0.16)).toVar();
+    // (snow2, walk: the soft bluish washes were bare ice, its milky patches (the ice tile's cloudiness, soft blobs of 1.7 m)
+    // as pale as thin snow and fading to clear blue over a metre or more beside a crisp snow edge. The milky ice now
+    // catches the drift (a share of its cloudiness in the cover, its mean taken out) and the snow-catch field, now in
+    // tongues along the wind, counts twice what it did, so thin snow ends at a ragged edge and the glaze between is bare)
+    const snowA = snow0.add(smoothstep(0.004, 0.03, hS).mul(SW ? 0.12 : 0.3)).sub(ridge.mul(smoothstep(0.55, 0.9, slope)).mul(0.6)).add(SW ? 0.069 : 0.05).add(tS.w.sub(0.5).mul(SW ? 0.9 : 0.16)).add(SW ? tB.z.sub(0.333).mul(0.13) : float(0.0)).toVar();
     // (walk 3: drifted over all but its broken faces: bare patches on its gentler flanks read as dark windows)
     // (walk 4: on the hummock the snow is decided by how steep it is, broken by a noise laid in the face's own
     // plane (along it and up it), so the bare ice shows as ragged spalls on the steepest faces; the drift's
@@ -2115,7 +2122,9 @@ export function createTslMaterials(values, tex, opts = {}) {
     // ---- bare ice: colour from its thickness and bubbles. A closed form for light that enters, scatters
     // and comes back: a thick, milky slab returns a blue-white; clearer ice a deeper blue-green; thin ice
     // lets the black ocean through. The path is longer at a glancing view
-    const cloud = mix(tB.z, tZ.z, steep).toVar();
+    // (snow2, walk: the flat ice's cloudiness at 0.6 of its spread about its mean: the bare glaze between the drifts more
+    // even, so its milky patches no longer read as thin snow fading out)
+    const cloud = mix(SW ? tB.z.mul(0.6).add(0.133) : tB.z, tZ.z, steep).toVar();
     const tau = select(thin.greaterThan(0.9), float(0.05), select(thin.greaterThan(0.7), float(0.12), select(thin.greaterThan(0.5), float(0.35), float(1.4)))).toVar();
     const path = tau.div(ndv.mul(0.6).add(0.4)).mul(cloud.mul(2.4).add(0.35)).toVar();
     const aInf = mix(vec3(0.19, 0.27, 0.32), vec3(0.45, 0.51, 0.55), cloud.mul(0.85).add(0.1));
