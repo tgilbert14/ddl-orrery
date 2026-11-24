@@ -2023,3 +2023,68 @@ laser, not as ice. It is gone from `sound.js` (its buffer, its level in `MIX.ice
 groan to crack ratio it had (far 0.56 / 0.44, near 0.57 / 0.43, after 0.52 / 0.48), so far and after, where the
 ping was 43 and 58 % of voices, now groan and crack more often. `test('ping')` returns null.
 
+
+## The bare patches torn along the wind (bare1, 24 Nov 2026, code d799b8f)
+
+Scripts, frames, logs and sheets: `.claude/stormwall/work/bare1/` (`sheets/bare-before-after.jpg` 100% crops, ef6b16d | bare1,
+both backends, far, near and after, at snow2's spots: the stand, (9, 1) heading 0, (0, -20) heading 200, (21, -14) heading 88,
+the feet at 2x; `sheets/clip-bare.mp4` 16 s WebGPU with sound, snow2's walk (from (9, 1) on bearing 0, 7 s walking, then the
+player's orbit), and `clip-bare-silent.mp4`; `scripts/iter.sh` + `strip.sh` (quick looks and labelled strips), `stats.mjs`
+(the baked CL / HO means), `bake.mjs` (the walk's bake alone, both roots), `coldttff.sh` (cold first frame, see below), and
+snow2's scripts pointed at bare1). "Before" is ef6b16d (`W/bare1base`).
+
+- **What made the lobes and the scatter.** Switched off one at a time (temporary `?prof=` switches, removed): the cover's
+  shape at a snow edge is the sum of five fine terms, the ice tile's cloudiness (`tB.z`, round blobs of 1.7 m) and hollows
+  (`tB.w`, the round undulation of 3 m and 1.1 m), the walk tile's catch field (`tS.w`), the bare patches' finest octave and
+  the snow's height. The round ones drew the rounded lobes; no one term alone made the bank's islands: they are where the
+  broad field lies just under the threshold over a wide stretch and the fine terms poke through, at one strength
+  everywhere, with the 12.8 m snow tile read nearly in step (a 0.7 m warp) so its catch field came back at its period.
+- **The bake** (`ice-bake.js iceRows(y0, y1, walk)`, the walk only; the look test bakes as before): the cloudiness is in
+  streaks along the wind (cells 4 x 1 m and 1.5 x 0.4 m), bent across the wind by the undulation (about 0.27 m) and frayed
+  by the fractures' fine warp; the hollows that catch snow are the scour's long troughs (6 x 1.3 m, 2.4 x 0.5 m) instead of
+  the round undulation. Means and spreads kept (CL 0.332 / 0.324 against 0.333 / 0.322; HO 0.165 / 0.201 against 0.174 /
+  0.205). Same noise reads for CL, two more for HO; the bake's time is unchanged (below).
+- **The shader** (`tsl-material.js`, walk only, no new texture reads): the snow tile is read through the warp's slow noise at
+  2.4 m (was 0.7), so its repeat drifts by metres over tens of metres; the catch field's and the cloudiness's share in the
+  cover runs from 0.55 to 1.35 of itself by `wq0.y` (31 m): ragged, scattered edges in some stretches, clean tongues in
+  others; and the flat glaze's cloudiness wanders by `wq0.x * 0.15`, a tone over tens of metres, no texture.
+
+### Gates (code d799b8f; logs in `work/bare1/logs/`)
+
+- Look test 12/12 and Dust Sea 16/16 byte-identical to `baseline-669ec0e/run1` (`cmp-look-ds.log`).
+- Rest stills against ef6b16d rendered from `W/bare1base` (`diffstats-a.log`, x8 images in `stills/diffs-*`): every one
+  changes in the ground only, rows 495 to 899, none above row 490; the figure and the water unchanged (difference images).
+  Mean / max grey levels, WebGPU (WebGL2): first person far 1.79 / 57 (1.80 / 67), near 1.07 / 59 (1.07 / 59), after 1.49 /
+  80 (1.50 / 81); third person stand far 1.96 / 80 (1.96 / 80), near 1.41 / 86 (1.44 / 163, the ridge band), after 2.15 /
+  76 (2.15 / 76); ledge far 1.25 / 78, near 0.99 / 87, after 1.23 / 70 (WebGL2 alike); edge far 1.23 / 62, near 0.59 / 56,
+  after 2.20 / 106 (alike).
+- Calm cost, WebGPU batched, lowest of three, interleaved with ef6b16d (`perf-gpu.log`): every view -0.02 to +0.02 ms (stand
+  h0 7.762 / 7.764, after 8.018 / 7.997, far 7.359 / 7.360); the 60 m walk 6.92 / 6.88, worst 8.9 / 8.7, none over 16.7.
+  WebGL2 synced (`perf-gl.log`): every view equal or -0.1; the walk 10.66 / 10.65, worst 14.7 / 14.8, none over 16.7.
+- First load. The bake alone (`bake.log`, `iceTextures(THREE, { walk: true })` with its eight workers, eight runs each,
+  interleaved): median 434 / 434 ms, lowest 426 / 422. The first frame from a cold browser (`ttff.log`, `ttff2.log`) first
+  showed WebGPU +0.83 s and WebGL2 -0.7 s in both orders: that was the GPU's shader cache, which persists across Chrome
+  launches (bare1's new shader compiled cold, ef6b16d's was cached; with both warm, 2.74 against 2.75 to 2.78 s). With a
+  never-compiled shader in both roots per trial (`coldttff.sh`, a unique no-op constant in both, reverted;
+  `ttff-cold.jsonl`): WebGPU 4.18 / 4.19, 4.20 / 4.19, 3.56 / 3.61 s, WebGL2 5.05 / 5.05, 5.05 / 5.07, 4.42 / 4.40 s (bare1 /
+  ef6b16d): equal within 1%.
+- Consoles empty (`gates-a.log`, `views.log`, the clip): `?transit=fast` with a hold, both backends, third and first person;
+  the phone 390 x 844 with a long press, both; keys 1 to 3 and V, both; every sheet frame and the clip.
+- `still.mjs` with reduced motion: WebGPU 0 pixels; WebGL2 3427 (snow2 3426), in the box just under the horizon (the ridge
+  band's landing). Without reduced motion it fails, as it should.
+- Held still (`shimmer.log`, two frames 30 apart, near and after, both backends): first person 0 pixels; third person 5363 /
+  5653 (near) and 1731 / 1804 (after) changed pixels against ef6b16d, the figure, the lantern and its pool, as before.
+  Nothing in the change has a clock.
+
+### Wrong or not done (bare1)
+
+- At (9, 1) heading 0 a few rounded lobes and some small round dark holes (a few tenths of a metre) remain in the snow: the
+  broad bare patches' own value-noise octaves and the scallops' share in the hollows, not touched.
+- From the bank (21, -14) the islands are fewer and stretched along the wind, but a scatter of pale islands is still there
+  where the broad field lies just under the threshold.
+- The streaks are on the anisotropic lattices of periodic value noise: in places a patch's end is squarish, and from some
+  bearings the tongues run fairly parallel. Watch for a combed look.
+- The glaze's tone over 30 to 150 m is subtle; side by side it is hard to see.
+- At the stand one bare patch beside the feet keeps a soft upper edge in near (as snow2).
+- Not looked at: the clip by ear (its sound is the offline render, peak -18.7 dBFS); motion at full speed by eye; a real
+  phone; the transit's phases over the new snow by eye (consoles only).
