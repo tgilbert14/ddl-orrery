@@ -1996,12 +1996,20 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (round six) bare patches are wind-cut: long along the wind and narrow across it, their outlines
     // combed into fingers and tails along the wind (the along-wind coordinate is sheared by a fine
     // noise across it) and frayed by the sastrugi; no tile in it, so nothing repeats
-    const tailS = tnoise(vec2(ab.y.div(0.4), 3.0)).mul(3.0).toVar();
+    // (lobes1, walk: the noises here are read at level 0 (no mips), so where a pixel spans more than about a quarter of a
+    // cell they alias and flickered in motion, the far snow's edges speckling as the walker moved. Each fades out with the
+    // pixel's footprint before it aliases (its mean is 0, so the layout's mean holds); near, nothing changes)
+    const SWp = WALK && tex.snowW;
+    const fwK = (x, c) => (SWp ? x.mul(float(1.0).sub(smoothstep(c * 0.25, c * 0.5, fw))) : x);
+    const tailS = fwK(tnoise(vec2(ab.y.div(0.4), 3.0)).mul(3.0), 0.4).toVar();
     const pa = ab.x.add(tailS).toVar();
     // (near1, walk: its finest octave less combed and less stretched, the broad layout kept. Sheared 3 m over 0.4 m across
     // and 3 x 0.3 m, the thin snow by the figure drew long thin parallel smears along the wind, like brush strokes)
-    const patch = tnoise(vec2(pa.div(55.0), ab.y.div(4.5)).add(vec2(5.0, 2.0))).mul(0.62).add(tnoise(vec2(pa.div(13.0), ab.y.div(1.3))).mul(0.3))
-      .add(tnoise(xz.div(90.0)).mul(0.25)).add((WALK ? tnoise(vec2(ab.x.add(tailS.mul(0.35)).div(1.9), ab.y.div(0.6))) : tnoise(vec2(pa.div(3.0), ab.y.div(0.3)))).mul(0.07)).toVar();
+    // (lobes1, walk (the walk's own snow tile): its middle and finest octaves each on a lattice turned off the wind, +10 and
+    // -14 degrees (a shear, so the noise's spread is kept): on one wind-aligned grid a patch's end was squarish and the
+    // tongues ran parallel, combed. The broad octave keeps the layout)
+    const patch = tnoise(vec2(pa.div(55.0), ab.y.div(4.5)).add(vec2(5.0, 2.0))).mul(0.62).add(fwK(tnoise(vec2((SWp ? pa.add(ab.y.mul(0.18)) : pa).div(13.0), ab.y.div(1.3))).mul(0.3), 1.3))
+      .add(tnoise(xz.div(90.0)).mul(0.25)).add(fwK((WALK ? tnoise(vec2(ab.x.add(tailS.mul(0.35)).sub(SWp ? ab.y.mul(0.25) : 0.0).div(1.9), ab.y.div(0.6))) : tnoise(vec2(pa.div(3.0), ab.y.div(0.3)))).mul(0.07), 0.6)).toVar();
     if (DRW) drift = driftOf(max(u.add(isK(4.0).mul(patch).mul(1.4)), 0.0));
     const thickF = float(1.0).sub(smoothstep(0.55, 0.95, thin).mul(0.92)).sub(step(0.5, thin).mul(step(thin, 0.7)).mul(0.45));
     const snow0 = float(0.5).add(patch.mul(0.85)).add(tB.w.mul(0.15)).add(hS.mul(SW ? 2.2 : 1.0)).add(clamp(lee.mul(1.4), -0.6, 0.9)).add(drift.mul(0.9)).sub(steep.mul(0.7)).mul(thickF).toVar();
@@ -2018,7 +2026,11 @@ export function createTslMaterials(values, tex, opts = {}) {
     // patches no longer open as rounded lobes; and the two tiles' share in the cover, the catch field and the cloudiness,
     // runs from 0.55 to 1.35 of itself by the warp's slow noise (31 m): ragged and scattered edges in some stretches,
     // clean tongues in others, not one even scatter. No new reads)
-    const snowA = snow0.add(smoothstep(0.004, 0.03, hS).mul(SW ? 0.12 : 0.3)).sub(ridge.mul(smoothstep(0.55, 0.9, slope)).mul(0.6)).add(SW ? 0.069 : 0.05).add(SW ? tS.w.sub(0.5).mul(0.9).add(tB.z.sub(0.333).mul(0.13)).mul(smoothstep(-0.35, 0.35, wq0.y).mul(0.8).add(0.55)) : tS.w.sub(0.5).mul(0.16)).toVar();
+    // (lobes1, walk: the fine terms add snow onto bare glaze at 0.6 of what they take away from snow: where the broad
+    // field lay just under the threshold over a wide stretch their every rise stood up as a small pale island, a scatter
+    // from the bank. Their mean taken out again (about 0.4 x 0.027))
+    const fineS = (f) => f.sub(max(f, 0.0).mul(0.4)).add(0.011);
+    const snowA = snow0.add(smoothstep(0.004, 0.03, hS).mul(SW ? 0.12 : 0.3)).sub(ridge.mul(smoothstep(0.55, 0.9, slope)).mul(0.6)).add(SW ? 0.069 : 0.05).add(SW ? fineS(tS.w.sub(0.5).mul(0.9).add(tB.z.sub(0.333).mul(0.13))).mul(smoothstep(-0.35, 0.35, wq0.y).mul(0.8).add(0.55)) : tS.w.sub(0.5).mul(0.16)).toVar();
     // (walk 3: drifted over all but its broken faces: bare patches on its gentler flanks read as dark windows)
     // (walk 4: on the hummock the snow is decided by how steep it is, broken by a noise laid in the face's own
     // plane (along it and up it), so the bare ice shows as ragged spalls on the steepest faces; the drift's

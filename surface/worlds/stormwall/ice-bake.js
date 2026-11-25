@@ -132,6 +132,7 @@ function voroEdges(Cu, Cv, tile, seed) {
 // rows y0..y1 of the ice tile (the bake is split into bands, one per worker): [H, T, frac, seam, cloud, hollow]
 // (bare1) walk: the cloudiness (CL) and the hollows (HO) in streaks along the wind instead of round blobs; the look test
 // passes nothing and bakes exactly as before
+const CLK = -0.138;
 export function iceRows(y0, y1, walk = false) {
   const { N, tile } = ICE_T, px = tile / N;
   const n = (y1 - y0) * N;
@@ -158,7 +159,10 @@ export function iceRows(y0, y1, walk = false) {
       // ice lies in streaks along the wind (4 m by 1 m, then 1.5 m by 0.4 m), torn across it by the fractures' own
       // fine warp; the same two noise reads, mean and spread kept)
       const Vc = walk ? V + 0.25 * wv + 0.012 * sc1 + 2.5 * und : 0, Uc = walk ? U + 0.5 * wu : 0;
-      const cl = walk ? sstep(-0.45, 0.55, 0.72 * pnoise2(Uc * 3, Vc * 12, 3, 12, 6) + 0.34 * pnoise2(Uc * 8, Vc * 31, 8, 31, 7) + 0.25 * sc1 - 0.198)
+      // (lobes1, walk: 4 m streaks seen end-on ran toward the camera as one soft pale band in the bare glaze, and both
+      // octaves lay on one wind-aligned lattice. Shorter (2.4 m by 1 m, 1.6 m by 0.4 m), each on its own sheared lattice
+      // (+11 and -7 degrees off the wind, whole cells per tile so it still tiles); mean and spread kept)
+      const cl = walk ? sstep(-0.45, 0.55, 0.72 * pnoise2((Uc + 0.2 * Vc) * 5, Vc * 12, 5, 12, 6) + 0.34 * pnoise2((Uc - 0.125 * Vc) * 8, Vc * 31, 8, 31, 7) + 0.25 * sc1 + CLK)
         : sstep(-0.45, 0.55, 0.7 * pnoise(U * 7, V * 7, 7, 6) + 0.3 * pnoise(U * 23, V * 23, 23, 7) + 0.25 * sc1);
       tone += 0.18 * (cl - 0.5);
       // hairline fractures: only some edges of the fine cracking are open, pinching out along them
@@ -281,7 +285,10 @@ export function snowWalkRows(y0, y1) {
     const swell = 0.010 * pnoise2(U * 3, V * 4, 3, 4, 75) + 0.006 * pnoise2(U * 8, V * 10, 8, 10, 76);
     const mid = 0.011 * pnoise(U * 12, V * 12, 12, 25) + 0.004 * pnoise(U * 30, V * 30, 30, 27);
     const rip = pnoise2(U * 70, V * 14, 70, 14, 77) * sstep(-0.2, 0.5, pnoise2(U * 20, V * 9, 20, 9, 78));
-    const grain = 0.0026 * pnoise(U * 220, V * 220, 220, 28) + 0.0013 * pnoise(U * 460, V * 460, 460, 29);
+    // (lobes1: the finest grain was 460 cells over 1024 texels, 2.2 texels a cell: at the tile's own Nyquist its slopes
+    // were texel noise, and under the low sun the snow beside the walker crawled as it slid past. Its share moved into
+    // the 220-cell grain (4.7 texels a cell), the grain's spread about kept)
+    const grain = 0.0029 * pnoise(U * 220, V * 220, 220, 28);
     const rough = 0.002 * pnoise(U * 100, V * 100, 100, 80);
     const h = 0.0071 + 0.055 * crest + swell + mid * (0.6 + 0.45 * fR + 0.3 * fS) + 0.0025 * rip * fR + rough * (0.2 + 0.8 * fR) + grain * (0.5 + 1.1 * fR + 0.4 * fS);
     // the tone carries where thin snow catches (the walk's shader reads it more for the cover than the old tile's): a
@@ -289,8 +296,11 @@ export function snowWalkRows(y0, y1) {
     // (snow2: in tongues and streamers along the wind, a few metres long and a fraction of that across, wandering
     // across the wind as they run, and frayed finer; near1's was round blobs of 0.7 to 0.9 m)
     const Vw = V + 0.018 * pnoise2(U * 4, V * 7, 4, 7, 84);
-    const ctch = 0.55 * pnoise2(U * 5, Vw * 23, 5, 23, 81) + 0.32 * pnoise2(U * 13, Vw * 47, 13, 47, 82) + 0.17 * pnoise2(U * 41, Vw * 97, 41, 97, 83) + 0.08 * pnoise(U * 150, V * 150, 150, 85);
-    const tone = 0.5076 + 0.22 * ctch + 0.04 * crest + 0.03 * fR * pnoise(U * 90, V * 90, 90, 30) - 0.02 * fS;
+    // (lobes1: each octave on its own sheared lattice (+11, -9 and +4 degrees off the wind, whole cells per tile), so the
+    // tongues are not combed parallel on one grid and their ends are not square; the finest octave longer for its width
+    // (0.43 by 0.12 m, was 0.31 by 0.13) and the 8.5 cm round grain stretched along the wind: the small round holes)
+    const ctch = 0.55 * pnoise2((U + 0.2 * Vw) * 5, Vw * 23, 5, 23, 81) + 0.32 * pnoise2((U - 2 / 13 * Vw) * 13, Vw * 47, 13, 47, 82) + 0.17 * pnoise2((U + 2 / 30 * Vw) * 30, Vw * 110, 30, 110, 83) + 0.08 * pnoise2(U * 60, V * 150, 60, 150, 85);
+    const tone = 0.5073 + 0.214 * ctch + 0.04 * crest + 0.03 * fR * pnoise(U * 90, V * 90, 90, 30) - 0.02 * fS;
     H[i] = h; T[i] = tone;
   }
   return { H, T };
