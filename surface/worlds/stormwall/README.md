@@ -2088,3 +2088,94 @@ snow2's scripts pointed at bare1). "Before" is ef6b16d (`W/bare1base`).
 - At the stand one bare patch beside the feet keeps a soft upper edge in near (as snow2).
 - Not looked at: the clip by ear (its sound is the offline render, peak -18.7 dBFS); motion at full speed by eye; a real
   phone; the transit's phases over the new snow by eye (consoles only).
+
+## Lobes, holes, islands and the flicker in motion (lobes1, 25 Nov 2026, code a90e545)
+
+Scripts, logs, stills and sheets: `.claude/stormwall/work/lobes1/` (`sheets/lobes-before-after.jpg` 100% crops, 2ac88d7 |
+lobes1, both backends, far, near and after, at (9, 1) heading 0, (21, -14) heading 88, (0, -20) heading 200 and the feet at
+the stand at 2x; `sheets/clip-lobes.mp4` 16 s WebGPU at 60 fps with sound (bare1's walk: from (9, 1) on bearing 0, 7 s
+walking, then the player's orbit), `clip-lobes-30fps.mp4` the same walk at 30 fps, `clip-before-60fps.mp4` the same walk on
+2ac88d7, `clip-before-after-60fps.mp4` the two side by side; `scripts/clip60.mjs` (cliplead at 30 or 60 fps, every world
+step 1/60 s, frames kept with `--keep`, the sound log at 30 a second either way, the camera per frame in `-cams.json`),
+`flicker.py` (the flicker metric, below), `flk.sh` / `flk16.sh` (it by band), `shift.py` (frame-to-frame image shift by
+phase correlation), `iterq.sh`, `stats.mjs`, and bare1's scripts pointed at lobes1). "Before" is 2ac88d7 (`W/lobes1base`).
+
+- **What made each thing.** Switched off one at a time (temporary `?prof=` switches, removed). The small round dark holes at
+  (9, 1) went only with the walk snow tile's catch field (`tS.w`) off, not with the hollows' scallops, the bare patches'
+  finest octave or the tile's mip bias: they were minima of its octaves, all on one wind-aligned lattice, plus a round
+  8.5 cm grain. The rounded lobes are the bare patches' own middle octave (13 x 1.3 m, on the same lattice) at the
+  threshold. The pale islands from the bank are where the broad field lies just under the threshold and the fine terms'
+  every rise stands up as snow.
+- **The soft pale band at (9, 1)** running toward the camera on the left is the bare glaze's cloudiness (`tB.z`): with it
+  held constant (and nothing else) the band went. bare1 baked the walk's milky ice in 4 m streaks along the wind; seen
+  end-on, one reads as a soft pale band (not the sky's sheen: with the reflection replaced by the fog colour it stayed).
+- **The bake** (`ice-bake.js`, walk only): the milky-ice streaks are 2.4 x 1 m and 1.6 x 0.4 m (were 4 x 1 and 1.5 x 0.4),
+  each octave on its own sheared lattice (+11 and -7 degrees off the wind, whole cells per tile so it still tiles); CL mean
+  / spread 0.2425 / 0.2963 against 0.2418 / 0.2882. The walk snow tile's catch field: each octave sheared (+11, -9, +4
+  degrees), the finest longer for its width (0.43 x 0.12 m), the round 8.5 cm grain stretched along the wind; T 0.5135 /
+  0.0631 against 0.5134 / 0.0633. Its finest relief grain (460 cells on 1024 texels, 2.2 texels a cell, at the tile's own
+  Nyquist) is gone, its share moved into the 220-cell grain.
+- **The shader** (`tsl-material.js`, walk only, no new texture reads): the bare patches' middle and finest octaves are on
+  lattices sheared +10 and -14 degrees off the wind; the fine terms (catch field and cloudiness) add snow onto bare glaze at
+  0.6 of what they take away, their mean put back (+0.011); and the level-0 noises of the bare patches (the 0.4 m tail
+  shear, the 1.3 m and 0.6 m octaves) fade out with the pixel's footprint between a quarter and a half of their cell, before
+  they alias.
+- **Flicker, the metric.** Frames from `clip60.mjs` at 60 fps (PNG, 1280 x 800); per frame `d2 = |f(t-1) + f(t+1) - 2f(t)|`
+  and `d1 = |f(t+1) - f(t-1)|` in grey levels, means over a band, their ratio, and the share of pixels with d2 > 6
+  (`logs/flicker-16s.log`; walk frames 30-410, orbit 430-950). Before / after: walk, all ground d2 1.387 / 1.332, ratio
+  0.741 / 0.723, pops 3.98 / 3.74%; near band d2 1.814 / 1.707, ratio 0.721 / 0.679; far band 1.450 / 1.406. Orbit: all
+  d2 2.656 / 2.599, ratio 0.929 / 0.928; far 5.542 / 5.347. A 4 to 6% cut, not a cure.
+- **Where the flicker is** (switches on a 4 s walk + 4 s orbit, `flk.sh`): the snow's crest and grain shading (`gS`) carries
+  most of the near band's d2 (1.82 to 0.50 with it off), but its ratio there is lower than the plain ground's: it moves as
+  texture, it does not pop. The far band (30 m and on) is what pops: d2 nearly equals d1 there in the orbit (0.99), from thin
+  dark lines and the leads' edges seen at a grazing angle, stair-stepped a pixel at a time (`tmp/tz.png`); MSAA is on, so
+  they are edges the shader draws, not the mesh's. The snow2 mip bias is not a cause: without it every band flickers
+  more (near d2 1.82 to 2.90). The crust edge's slope (`slopeOf`), the bare ice's and frost's normals: no measurable share.
+- **Capture or world.** Every frame is one fixed 1/60 s world step. The far band moves 3.93 px a frame at 60 fps with a
+  spread of 0.08 px (frames 600-740, `shift.py`); bare1's 30 fps H.264 clip, the same stretch, 7.32 px with a spread of
+  0.62 px. The world steps evenly; at 30 fps each frame jumps 7 to 8 px (10 to 14 at full width), and fine high-contrast
+  detail judders and crawls at that step.
+- **The 2 px vertical hitch** (bare1's clip frames 330-345, the orbit). In the logged camera every frame (`-cams.json`) the
+  camera's height, pitch, boom elevation and bearing and the figure's projected ground point are smooth (second
+  differences under 0.001 m, 0.001 degrees, 0.01 px); the far band's vertical shift frame to frame is under 0.05 px at 60
+  fps and under 0.4 px in bare1's clip. Only the near ground (rows 600-800) shows 0.4 to 1.1 px vertical shifts there: the
+  orbit's parallax, the ground at different depths moving different ways. Not the camera, not the figure, not ground
+  contact. The camera's height above the ground jumps (frame 674, 0.03 m) but the camera does not follow the ground there.
+
+### Gates (code a90e545; logs in `work/lobes1/logs/`)
+
+- Look test 12/12 and Dust Sea 16/16 byte-identical to `baseline-669ec0e/run1` (`stills-a.log`).
+- Rest stills against 2ac88d7 (`diffstats-a.log`, x8 images in `stills/diffs-*`): every one changes in the ground only, rows
+  495 to 899, none above row 490; figure and water unchanged. Mean / max grey levels, WebGPU (WebGL2): first person far
+  0.71 / 63 (0.72 / 68), near 0.47 / 51 (0.47 / 62), after 0.78 / 79 (0.79 / 83); third person stand far 1.07 / 69 (alike),
+  near 0.87 / 126 (0.85 / 86), after 1.22 / 76 (1.23 / 76); ledge far 0.85 / 51, near 0.70 / 87 (0.73 / 163, the ridge
+  band), after 1.03 / 73; edge far 0.70 / 55, near 0.33 / 43, after 0.83 / 95 (WebGL2 alike).
+- Calm cost, WebGPU batched, lowest of four (`perf-gpu2.log`): every view -0.03 to +0.05 ms (stand h0 7.879 / 7.892, after
+  8.157 / 8.110, far 7.483 / 7.450). A first run of three (`perf-gpu.log`) was noisy (ledge +0.35, h135 -0.20, both roots
+  0.1 to 0.2 ms above bare1's numbers); its 60 m walk 7.22 / 7.36, worst 8.9 / 9.4, none over 16.7. WebGL2 synced, lowest of
+  two (`perf-gl.log`): every view equal or +-0.1; the walk 10.72 / 10.87, worst 14.7 / 16.0, none over 16.7.
+- First load. The bake alone (`bake.log`, eight runs each): median 441 / 446 ms (one noise read fewer per snow texel).
+  Cold first frame (`coldttff.sh`, a never-compiled shader in both roots per trial; `ttff-cold.log`, `ttff-cold2.log`, nine
+  trials each): WebGPU total 35.75 / 35.23 s (+1.5%), WebGL2 45.29 / 44.09 s (+2.7%). Single trials land on steps about
+  0.5 s apart (3.6-3.7, 4.2 s; 4.0, 4.4-4.7, 5.1-5.4 s) in both roots; paired trials mostly equal within 1%.
+- Consoles empty (`gates-a.log`, `views.log`, the clips): `?transit=fast` with a hold, both backends, third and first person;
+  the phone 390 x 844 with a long press, both; keys 1 to 3 and V, both.
+- `still.mjs` with reduced motion: WebGPU 0 pixels (twice; one run in `gates-a.log` had 8 pixels in the figure, and 2ac88d7
+  had the same 8 once in `still-b.jsonl`: a flake on both); WebGL2 3432 (2ac88d7 3427), in the ridge band's box under the
+  horizon. Without reduced motion it fails, as it should.
+- Held still (`shimmer.log`, two frames 30 apart): first person 0 pixels (one WebGPU near run had 40 pixels at rows
+  298-354, above the ground; rerun twice for each root, 0); third person 5289 / 5363 (near) and 1735 / 1731 (after) against
+  2ac88d7, the figure, lantern and pool as before.
+
+### Wrong or not done (lobes1)
+
+- The flicker the owner saw is cut by 4 to 6% only. What pops is the far band: the leads' edges and thin dark lines,
+  stair-stepped a pixel at a time at a grazing angle, and its fine detail in the orbit. Their edges come from the lead and
+  bank code (the edge pass), not touched here. The 30 fps clips judder by their step; the 60 fps clip is the fairer view.
+- From the bank (21, -14) the pale islands are fewer and smaller but a scatter remains. At (0, -20) heading 200 the torn
+  edges now shed some small flakes on the right of the frame; watch for a scatter there.
+- Near the walker the crests and grain slide past as texture; with the camera turning they move more than their own width
+  a frame, which no shading change cures.
+- The milky ice's spread is up 3% (0.296 against 0.288).
+- Not looked at: the clips by ear (the sound is the offline render, peak -18.7 dBFS), a real phone, the transit's phases over
+  the new snow by eye (consoles only), first person in motion.
