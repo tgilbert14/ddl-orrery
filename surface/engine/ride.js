@@ -28,7 +28,7 @@ export const RIDE = {
   gAir: 7.2, minAir: 0.34, maxAir: 4, pop: 1.3, vyMax: 6, airTurn: 0.7,   // m/s^2 in the air; a flight shorter than minAir (s) is not one
   wallDeg: 50,                   // ground steeper than this ahead is a wall: run along it
   // open water (world.blocked): how far ahead the edge is felt (s), the longest leap (s), the ice wanted beyond (m)
-  feel: 0.1, leapMax: 1.15, leapMin: 0.5, far: 2.5, leapSpeed: 6,
+  feel: 0.1, leapMax: 1.15, leapMin: 0.5, far: 2.5, leapSpeed: 6, hop: 5,
 };
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -83,6 +83,18 @@ export function createRide(s, { reduced = false } = {}) {
           launch(dy / T + 0.5 * RIDE.gAir * T, events, 'edge');
           return true;
         }
+      }
+    }
+    // slow at a narrow gap: a push off its lip and over (it used to stop there, short of a crack a stride wide)
+    else for (let d = 0.5, near = -1; d < RIDE.hop + 1.5; d += 0.5) {
+      const wet = blocked(s.x + ex * d, s.z + ez * d);
+      if (wet) near = -1; else if (near < 0) near = d;
+      if (near > 0.5 && near <= RIDE.hop && d - near >= 1.5) {
+        const land = near + 0.9, T = 0.5 + 0.06 * land;
+        v = Math.max(v, land / T);
+        const dy = height(s.x + ex * v * T, s.z + ez * v * T) - height(s.x, s.z);
+        launch(dy / T + 0.5 * RIDE.gAir * T, events, 'edge');
+        return true;
       }
     }
     return along((x, z) => blocked(x, z));

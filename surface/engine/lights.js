@@ -55,12 +55,13 @@ export function createLights({ scene, reduced = false, opts = {}, seed = 1 }) {
   const ls = Array.from({ length: POOL }, () => ({ on: false, t: 0, taken: null }));
   let rng = (seed >>> 0) || 1, ph = 0;   // ph: where the weave of a line begins
   const rnd = () => { rng = (Math.imul(rng, 1103515245) + 12345) & 0x7fffffff; return rng / 0x7fffffff; };
-  let G = null, ghost = null, laid = 0, dist = 0, count = 0, base = 0, stuck = 0, lost = 0, fill = 0, fillShown = 0, gone = 0, show = 0, clock = 0, flare = 0;
+  let G = null, ghost = null, laid = 0, dist = 0, count = 0, base = 0, from = 0, stuck = 0, lost = 0, fill = 0, fillShown = 0, gone = 0, show = 0, clock = 0, flare = 0;
   const evs = [];
 
   // the unseen rider, set going from (x, z) toward yaw
   function begin(x, z, yaw) {
     const w = Math.atan2(WIND[1], WIND[0]);
+    from = yaw;
     base = wrapPi(yaw + wrapPi(w - yaw) * (Math.abs(wrapPi(w - yaw)) < 1.9 ? K.wind : 0));
     G = { x: x + Math.cos(yaw) * K.begin, z: z + Math.sin(yaw) * K.begin, yaw, vx: Math.cos(yaw) * 9, vz: Math.sin(yaw) * 9, sx: 0, sz: 0, speed: 0, sliding: 0, airborne: 0, airHeight: 0,
       airVy: 0, airMax: 0, sinceLand: 9, feetY: 0, distance: 0, slideDist: 0, exposure: 0, target: null };
@@ -77,7 +78,8 @@ export function createLights({ scene, reduced = false, opts = {}, seed = 1 }) {
   function go(steps) {
     const h = 1 / 60;
     for (let i = 0; i < steps; i++) {
-      const a = base + K.weave * (0.55 * Math.sin(dist / 62 + ph) + 0.3 * Math.sin(dist / 23 + 1.3));
+      // (its first lights lie straight ahead, so that riding straight on finds them; then it bends to its own way)
+      const e = clamp((dist - 25) / 55, 0, 1), a = from + e * e * (3 - 2 * e) * (wrapPi(base - from) + K.weave * (0.55 * Math.sin(dist / 62 + ph) + 0.3 * Math.sin(dist / 23 + 1.3)));
       const x0 = G.x, z0 = G.z;
       evs.length = 0; G.sinceLand += h;
       ghost.update(h, { glide: true, wish: [Math.cos(a), Math.sin(a)] }, evs);

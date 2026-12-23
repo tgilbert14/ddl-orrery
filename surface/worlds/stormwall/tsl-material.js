@@ -386,16 +386,18 @@ export function createTslMaterials(values, tex, opts = {}) {
   const voro23i = (q, A) => {
     const ax = int(A.x).toVar(), ay = int(A.y).toVar();
     const b1 = float(1e9).toVar(), b2 = float(1e9).toVar(), B = vec4(0.0).toVar(), C = vec4(0.0).toVar();
+    const b3 = float(1e9).toVar(), C2 = vec4(0.0).toVar();   // (teeth3: and the third)
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
       if (i === 0 && j === 0) continue;
       const cx = ax.add(int(i)).toVar(), cy = ay.add(int(j)).toVar();
       const f = feat(cx, cy).toVar();
       const n = f.sub(A.zw).toVar();
       const e = dot(f.add(A.zw).mul(0.5).sub(q), n).div(length(n)).toVar();
-      If(e.lessThan(b1), () => { b2.assign(b1); C.assign(B); b1.assign(e); B.assign(vec4(float(cx), float(cy), f)); })
-        .ElseIf(e.lessThan(b2), () => { b2.assign(e); C.assign(vec4(float(cx), float(cy), f)); });
+      If(e.lessThan(b1), () => { b3.assign(b2); C2.assign(C); b2.assign(b1); C.assign(B); b1.assign(e); B.assign(vec4(float(cx), float(cy), f)); })
+        .ElseIf(e.lessThan(b2), () => { b3.assign(b2); C2.assign(C); b2.assign(e); C.assign(vec4(float(cx), float(cy), f)); })
+        .ElseIf(e.lessThan(b3), () => { b3.assign(e); C2.assign(vec4(float(cx), float(cy), f)); });
     }
-    return [B, C];
+    return [B, C, C2, b3];
   };
   const OPEN = [Math.cos(ICE.open.deg * DEG), Math.sin(ICE.open.deg * DEG)];
   const openness = Fn(([p]) => {
@@ -582,16 +584,20 @@ export function createTslMaterials(values, tex, opts = {}) {
     return uint(v.x).bitOr(uint(v.y).shiftLeft(uint(8))).bitOr(uint(v.z).shiftLeft(uint(16))).bitOr(uint(v.w).shiftLeft(uint(24)));
   };
   const bitOf = (m, X, Y) => float(m.shiftRight(uint(int(Y.y.sub(X.y)).add(int(2)).mul(int(5)).add(int(Y.x.sub(X.x))).add(int(2)))).bitAnd(uint(1)));
-  const cornerSet = (A, B, C) => {
+  // near: (teeth3) a condition the corner is left out without (nothing of it read); M: the masks of A and B, if read already
+  const cornerSet = (A, B, C, near = null, M = null) => {
     // (teeth2) the two edges' kinds from the floes' lead masks inside them (2 texels, not 2 value noises), the number
     // (hq) of a lead only for a lead
     const l1 = vec2(0.0).toVar(), l2 = vec2(0.0).toVar();
-    If(max(abs(A.x.add(0.5)), abs(A.y.add(0.5))).lessThan(LEAD_N / 2 - 2), () => {
-      const mA = maskOf(A).toVar(), mB = maskOf(B).toVar();
+    const mA0 = M ? M[0] : uint(0).toVar(), mB0 = M ? M[1] : uint(0).toVar();
+    const kinds = () => { If(max(abs(A.x.add(0.5)), abs(A.y.add(0.5))).lessThan(LEAD_N / 2 - 2), () => {
+      if (!M) { mA0.assign(maskOf(A)); mB0.assign(maskOf(B)); }
+      const mA = mA0, mB = mB0;
       l1.x.assign(bitOf(mA, A, C)); l2.x.assign(bitOf(mB, B, C));
       If(l1.x.greaterThan(0.5), () => { l1.y.assign(isLeadE(A, C).y); });
       If(l2.x.greaterThan(0.5), () => { l2.y.assign(isLeadE(B, C).y); });
-    }).Else(() => { l1.assign(isLeadE(A, C)); l2.assign(isLeadE(B, C)); });
+    }).Else(() => { l1.assign(isLeadE(A, C)); l2.assign(isLeadE(B, C)); }); };
+    if (near) If(near, kinds); else kinds();
     const V = vec2(0.0).toVar(), ok = float(0.0).toVar();
     If(max(l1.x, l2.x).greaterThan(0.5), () => {
       const b = B.zw.sub(A.zw).toVar(), c = C.zw.sub(A.zw).toVar();
@@ -602,7 +608,7 @@ export function createTslMaterials(values, tex, opts = {}) {
         ok.assign(1.0);
       });
     });
-    return { A, B, C, l1, l2, V, ok };
+    return { A, B, C, l1, l2, V, ok, M: [mA0, mB0] };
   };
   // (at the point q: the corner's numbers from cornerSet, taken once a pixel; the differences about it reuse them)
   // (teeth2) each vec4(u, leadNoise's three), u 1e4 where the lead's shape does not reach (from its own number: its
@@ -614,16 +620,17 @@ export function createTslMaterials(values, tex, opts = {}) {
     const t = vec2(n.y.negate(), n.x).toVar();
     return { nPQ: select(less, n, n.negate()), t: select(dot(t, X.zw.sub(Z.zw)).lessThan(0.0), t.negate(), t) };
   };
-  const cornerLeads = (K, q, tw, bz) => {
+  // (teeth3, height.js ground: of the corners with the third and the fourth floe, K and K2, the nearer lead of each line)
+  const cornerLeads = (K0, q, tw, bz, K2 = null) => {
     const X1 = vec4(XFAR, 0.0, 0.0, 0.0).toVar(), X2 = vec4(XFAR, 0.0, 0.0, 0.0).toVar(), DU = vec4(0.0).toVar();
-    If(K.ok.greaterThan(0.5), () => {
+    for (const K of K2 ? [K0, K2] : [K0]) If(K.ok.greaterThan(0.5), () => {
       const r0 = bz.mul(ICE.leadBank.w / ICE.seaBank.w).add(ICE.lead[0] + ICE.rim + ICE.leadBank.jag[0][0] + ICE.leadJoin.fade + 0.1).toVar();
       const one = (X, Y, Z, l, out, k) => If(l.x.greaterThan(0.5), () => {
         const E = edgeInfo(X, Y, q, tw, vec2(1.0, l.y));
         const G = leadGeo(X, Y, Z);
         const past = max(dot(q.sub(K.V), G.t).negate().mul(FL.cell), 0.0).mul(ICE.leadJoin.cap).toVar();
         const u = length(vec2(E.x, past)).toVar();
-        If(u.lessThan(r0.add(l.y.mul(l.y).mul(ICE.lead[1] - ICE.lead[0]))), () => {
+        If(u.lessThan(min(r0.add(l.y.mul(l.y).mul(ICE.lead[1] - ICE.lead[0])), out.x)), () => {
           out.assign(vec4(u, leadNoise(E.y, l.y)));
           // (u's slope per m moved in q: the differences about the point move u by it, the corner's numbers let go here)
           const du = G.nPQ.mul(E.x).sub(G.t.mul(past.mul(ICE.leadJoin.cap))).div(max(u, 1e-4));
@@ -925,10 +932,11 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (teeth1, BANK) the floe across the next bisector too, and the corner's other open leads (height.js ground)
     let B, XL = null, KC = null, CL = null;
     if (BANK) {
-      const [B0, C] = voro23i(q, A);
+      const [B0, C, C2, e4] = voro23i(q, A);
       B = B0;
       KC = cornerSet(A, B, C);
-      CL = cornerLeads(KC, q, tw, (bk || vec4(0.0, 0.0, ICE.seaBank.w, 0.0)).z);
+      const bz4 = (bk || vec4(0.0, 0.0, ICE.seaBank.w, 0.0)).z;
+      CL = cornerLeads(KC, q, tw, bz4, PROF.has('noc4') ? null : cornerSet(A, B, C2, e4.mul(FL.cell).lessThan(bz4.mul(ICE.leadBank.w / ICE.seaBank.w).add(ICE.lead[1] + ICE.rim + ICE.leadBank.jag[0][0] + ICE.leadJoin.fade + 0.1)), KC.M));
       XL = CL.XL;
     } else B = voro2(q, A).toVar();
     const E = edgeInfo(A, B, q, tw, vec2(-1.0, 0.0)).toVar();

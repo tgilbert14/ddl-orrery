@@ -37,6 +37,9 @@
 //                       returns it as this world blows (per time); else the Dust Sea's from the walker
 //   water(x, z)         true over open water (Stormwall's leads and sea): the follow camera keeps its boom's end
 //                       over dry ground (follow.js FOLLOW.dry*: the boom shortens, then swings, eased); else none
+//   ride                { ...some of ride.js RIDE }: how this world is ridden (Stormwall: skated), laid over RIDE
+//   lights              { calls: '<event>', ...some of lights.js LIGHTS }: the lights to follow, their colours and
+//                       spacing, and the event a full lantern calls (that event's def needs `call`); none without it
 //   hintFirst           { desk, touch }: the controls line for view=first (else the Dust Sea's words)
 //   hemPlane(x, z, heading)  [y, rise forward, rise right]: the plane the figure's hem is laid on, at the
 //                       figure's centre (Stormwall: fitted to the ground under the hem, which on broken ice

@@ -165,16 +165,16 @@ export function voro2(qx, qy, A) {
 
 // (teeth1) the floes across the nearest and the second-nearest bisector: [B (as voro2), C]
 export function voro23(qx, qy, A) {
-  let b1 = 1e9, b2 = 1e9, c1 = [0, 0, 0, 0], c2 = [0, 0, 0, 0];
+  let b1 = 1e9, b2 = 1e9, b3 = 1e9, c1 = [0, 0, 0, 0], c2 = [0, 0, 0, 0], c3 = [0, 0, 0, 0];
   for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
     if (i === 0 && j === 0) continue;
     const cx = A[0] + i, cy = A[1] + j;
     const fx = featX(cx, cy), fy = featY(cx, cy);
     const nx = fx - A[2], ny = fy - A[3], l = Math.hypot(nx, ny);
     const e = (((fx + A[2]) * 0.5 - qx) * nx + ((fy + A[3]) * 0.5 - qy) * ny) / l;
-    if (e < b1) { b2 = b1; c2 = c1; b1 = e; c1 = [cx, cy, fx, fy]; } else if (e < b2) { b2 = e; c2 = [cx, cy, fx, fy]; }
+    if (e < b1) { b3 = b2; c3 = c2; b2 = b1; c2 = c1; b1 = e; c1 = [cx, cy, fx, fy]; } else if (e < b2) { b3 = b2; c3 = c2; b2 = e; c2 = [cx, cy, fx, fy]; } else if (e < b3) { b3 = e; c3 = [cx, cy, fx, fy]; }
   }
-  return [c1, c2];
+  return [c1, c2, c3, b3];
 }
 
 // 0 in the pack, 1 where the ice has broken up into open sea (one sector, far off)
@@ -355,6 +355,8 @@ export function leadShape(Ls, u, s, hq, rw, bank) {
 // for each, [u: m from its line, or from the corner past which it does not run; s; hq]. Only the nearest edge was
 // shaped, so where a lead met a ridge at a corner the water stopped at a line through the floe and the ridge's sail
 // stood up out of it: the grid drew the step as black saw teeth. null when neither is a lead within reach
+// the furthest a lead's shape reaches from its line (m), at its widest
+const leadReach = (bz) => ICE.lead[1] + ICE.rim + ICE.leadBank.w * bz / ICE.seaBank.w + ICE.leadBank.jag[0][0] + ICE.leadJoin.fade + 0.1;
 export function cornerLeads(A, B, C, qx, qy, tw, bank) {
   const l1 = isLeadEdge(A, C), l2 = isLeadEdge(B, C);
   if (!l1 && !l2) return null;
@@ -368,7 +370,7 @@ export function cornerLeads(A, B, C, qx, qy, tw, bank) {
   // far for every lead)
   const reach0 = ICE.lead[0] + ICE.rim + ICE.leadBank.w * bank[2] / ICE.seaBank.w + ICE.leadBank.jag[0][0] + ICE.leadJoin.fade + 0.1;
   const out = [];
-  const one = (X, Y, Z) => {
+  const one = (X, Y, Z, k) => {
     const E = edgeInfo(X, Y, qx, qy, tw);
     // (the edge runs from the corner away from the third floe: past the corner its water ends round)
     let tx = -(Y[3] - X[3]), ty = Y[2] - X[2];
@@ -376,10 +378,10 @@ export function cornerLeads(A, B, C, qx, qy, tw, bank) {
     if (tx * (X[2] - Z[2]) + ty * (X[3] - Z[3]) < 0) { tx = -tx; ty = -ty; }
     const past = Math.max(-((qx - vx) * tx + (qy - vy) * ty) * ICE.floe.cell, 0) * ICE.leadJoin.cap;
     const u = Math.hypot(E[0], past);
-    if (u < reach0 + (ICE.lead[1] - ICE.lead[0]) * E[3] * E[3]) out.push([u, E[1], E[3]]);
+    if (u < reach0 + (ICE.lead[1] - ICE.lead[0]) * E[3] * E[3]) out.push([u, E[1], E[3], k]);
   };
-  if (l1) one(A, C, B);
-  if (l2) one(B, C, A);
+  if (l1) one(A, C, B, 0);
+  if (l2) one(B, C, A, 1);
   return out.length ? out : null;
 }
 
@@ -653,7 +655,14 @@ export function ground(x, z, wl = 0, rw = 0.04, tw = 0.03) {
   if (SEA_BANK.on) {
     // (teeth1) the corner's other open leads (the bank's half width as iceGround takes it here)
     const BC = voro23(qx, qy, A); B = BC[0];
-    xl = cornerLeads(A, B, BC[1], qx, qy, tw, [0, 0, ICE.seaBank.w]);
+    const bz = [0, 0, ICE.seaBank.w];
+    xl = cornerLeads(A, B, BC[1], qx, qy, tw, bz);
+    // (teeth3) and by the floe after that: with one of them alone, a lead's water stopped at a wall where the two changed
+    // places (the second and the third nearest bisector), and the grid drew the wall as saw teeth. Of each of the two
+    // lines (from A, from B) the nearer lead is kept, whichever floe it is with, so nothing changes where they swap
+    // (that floe lies past its own bisector: where the bisector is out of a lead's reach, so is every edge of the floe)
+    const x4 = BC[3] * ICE.floe.cell < leadReach(bz[2]) ? cornerLeads(A, B, BC[2], qx, qy, tw, bz) : null;
+    if (x4) { if (!xl) xl = x4; else for (const X of x4) { const i = xl.findIndex((Y) => Y[3] === X[3]); if (i < 0) xl.push(X); else if (X[0] < xl[i][0]) xl[i] = X; } }
   } else B = voro2(qx, qy, A);
   const E = edgeInfo(A, B, qx, qy, tw);
   const g = iceGround(x, z, qx, qy, A, B, E, rw, tw, 1, xl);

@@ -87,6 +87,8 @@ run, and a README section saying what was measured and what was not.
 |---|---|---|
 | `clipmap.js` | nested square grids on a fixed lattice, morph bands, 11 levels to 6 km | as is; give it the world's height function |
 | `walker.js` | walking, running, climbing, sliding, the brink leap | as is; the slide and leap thresholds are per world |
+| `ride.js` | the ride: hold Space (or the round button) to surf or skate; speed from the slope and a push, carving, leaps off crests and over water | as is; `world.ride` lays each world's numbers over `RIDE` |
+| `lights.js` | the trail of lights: laid by an unseen rider using the same ride, so the line can always be ridden; the lantern gathers them, and a full lantern calls `world.lights.calls` | as is; `world.lights` sets the colours, spacing and event |
 | `follow.js` | third-person boom, side view on slides, storm boom, reduced motion cuts | as is |
 | `input.js` | keyboard, mouse, touch (left thumb walks, right looks) | as is |
 | `figure.js`, `pilgrim.js` | the Pilgrim: geometry in code, cloak, staff, lantern pendulum | as is; the wind and the ground contact are per world |
@@ -330,6 +332,21 @@ Not started. What this session knows that bears on it:
   see the walk README, "The storm cleanup".)
 - Not built: brink plumes, the landing and leaving, the shuttle overhead, the caravan tracks, the
   score. (The colossus is built, 15 Nov 2026, and its look reworked four times, 15 and 16 Nov: see the walk README, "The colossus".)
+
+## The ride and the lights (22 Dec 2026)
+
+Every world gets a way to play it, not only to look at it: a ride (fast, with leaps) and something to
+chase that ends in the world's own event. Nothing on the page explains the lights; the lantern shows it.
+
+- The ride is a closed step in plain JavaScript (`ride.js`): test it in node before any browser.
+- The line of lights is made by riding it, never by drawing a path: it cannot ask for the impossible.
+- Leaps are checked for a dry landing before they start; one that would end in water is not taken.
+- Scripts see no lights unless `?lights=1` (test mode), so held stills stay as they were. `?lights=0`
+  turns them off for a visitor.
+- Reduced motion: a slower ride (9 m/s), no camera roll or opening lens, and the lights hold still.
+- **Riding shows what walking hides.** At 15 m/s a visitor crosses in a minute what walking took ten to
+  reach: Stormwall's saw-toothed pool edges (a lead's water ending in a wall where the third and fourth
+  floes swapped places) had been there all along. Ride a new world in every direction before calling it done.
 
 ## Lessons from the second world (Stormwall)
 

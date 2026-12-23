@@ -356,7 +356,8 @@ function flyTo(slug) {
 }
 let descent = null;   // { slug, t, done }
 let noNav = false;
-function destination(slug) { return new URL(slug === 'dust-sea' ? '../walk/?from=orbit' : `../../#/world/${slug}`, location.href).href; }
+const LANDABLE = { 'dust-sea': '../walk/?from=orbit', stormwall: '../stormwall/?from=orbit' };   // worlds with a surface of their own
+function destination(slug) { return new URL(LANDABLE[slug] || `../../#/world/${slug}`, location.href).href; }
 function startDescent(slug) {
   if (descent) return;
   phase = 'descent'; autopilot = null; pull.want = false;

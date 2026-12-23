@@ -38,6 +38,8 @@
   #event-line.on { opacity: 1; transition: opacity 1.2s ease 1s; }
   #hint .touch-only { display: none; }
   body.touch #hint .touch-only { display: inline; }
+  /* (over the ride button, the width of a phone) */
+  body.touch #hint { bottom: 172px; width: max-content; border-radius: 18px; }
   body.touch #hint .desk-only { display: none; }
   #dot { position: fixed; z-index: 2; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%;
     background: rgba(255, 244, 228, 0.8); box-shadow: 0 0 0 1px rgba(20, 13, 9, 0.5); display: none; pointer-events: none; }
@@ -81,7 +83,7 @@
   <p><span class="why"></span> The Dust Sea at dusk: two suns low over ridge after ridge of sand.</p>
 </div>
 <div id="stage" aria-label="The Dust Sea, a sand planet at dusk. Walk with W A S D or the arrow keys, or click the sand to walk there."></div>
-<p id="hint"><span class="desk-only">Click to turn the camera. W A S D to walk, Shift to run, hold Space to surf. Click the sand to walk there. V: first person.</span><span class="touch-only">Left thumb walks, right thumb turns the camera, hold the button to surf. Tap the sand to walk there.</span><br><span class="controls">F (long press on touch): strike the staff. Three, in time.</span></p>
+<p id="hint"><span class="desk-only">Click to turn the camera. W A S D to walk, Shift to run, hold Space to surf. Click the sand to walk there. V: first person.</span><span class="touch-only">Left thumb walks, right thumb turns the camera, hold the button to surf. Tap the sand to walk there.</span><br><span class="controls"><span class="desk-only">F</span><span class="touch-only">Long press</span>: strike the staff. Three, in time.</span></p>
 <p id="event-line" aria-live="polite"></p>
 <div id="dot"></div>
 <div class="ui" id="times" role="group" aria-label="Time of day">
