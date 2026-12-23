@@ -4615,7 +4615,7 @@ warpEl.addEventListener('animationend', endWarp);
    flyable orbit (../orbit/?from=<slug>), not back here; this page is the
    classic hub now, reached by hash routes or ?classic (the bare root hands
    off to surface/orbit/ from build.js's head script). */
-const SURFACES = { 'dust-sea': 'surface/walk/?from=orbit' };
+const SURFACES = { 'dust-sea': 'surface/walk/?from=orbit', stormwall: 'surface/stormwall/?from=orbit' };
 function surfaceFor(slug) {
   return SURFACES[slug] && !(TourController && TourController.running) ? SURFACES[slug] : null;
 }

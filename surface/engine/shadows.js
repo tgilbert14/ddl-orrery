@@ -17,6 +17,9 @@ export const SHADOW = {
   ahead: 6,           // ... centring the next map this far ahead along your travel (m), so one map
                       // serves about 15 m of straight walking (the near texels stay under ~4 cm)
   fade: 0.3,          // the ground cross-fades to the new map over this long (s)
+  // moving fast (the ride): from `fast` m/s the map is baked in fewer frames, sooner, and as far ahead as the walker
+  // will have gone by the middle of its use
+  fast: 6, fastSlices: 40, fastTrigger: 5, fastAhead: 1.4,
 };
 
 export function createShadows({ renderer, THREE, mats, rtA, rtB, webgl }) {
@@ -87,8 +90,8 @@ export function createShadows({ renderer, THREE, mats, rtA, rtB, webgl }) {
     stats.state = 'idle';
   }
 
-  function startJob(centre, suns, purpose, onDone) {
-    job = { target: 1 - cur, centre: [...centre], suns, slice: 0, slices: SHADOW.slices, purpose, onDone, frames: 0 };
+  function startJob(centre, suns, purpose, onDone, fast = false) {
+    job = { target: 1 - cur, centre: [...centre], suns, slice: 0, slices: purpose === 'move' && fast ? SHADOW.fastSlices : SHADOW.slices, purpose, onDone, frames: 0 };
     stats.state = purpose === 'time' ? 'baking (time)' : 'baking';
   }
 
@@ -123,10 +126,11 @@ export function createShadows({ renderer, THREE, mats, rtA, rtB, webgl }) {
     }
     if (timeBusy) return null;
     const c = maps[cur].centre;
-    if (Math.hypot(pos[0] - c[0], pos[1] - c[1]) > SHADOW.trigger) {
-      const sp = Math.hypot(vel[0], vel[1]);
-      const ax = sp > 0.1 ? (vel[0] / sp) * SHADOW.ahead : 0, az = sp > 0.1 ? (vel[1] / sp) * SHADOW.ahead : 0;
-      startJob([pos[0] + ax, pos[1] + az], sunsNow, 'move');
+    const sp = Math.hypot(vel[0], vel[1]), quick = sp > SHADOW.fast;
+    if (Math.hypot(pos[0] - c[0], pos[1] - c[1]) > (quick ? SHADOW.fastTrigger : SHADOW.trigger)) {
+      const ah = quick ? sp * SHADOW.fastAhead : SHADOW.ahead;
+      const ax = sp > 0.1 ? (vel[0] / sp) * ah : 0, az = sp > 0.1 ? (vel[1] / sp) * ah : 0;
+      startJob([pos[0] + ax, pos[1] + az], sunsNow, 'move', null, quick);
     }
     return null;
   }

@@ -22,7 +22,8 @@
 // below changes.
 
 import { setWorld, DEG } from './world.js';
-import { createWalker, raycastGround } from './walker.js';
+import { createWalker, raycastGround, WALK } from './walker.js';
+import { RIDE } from './ride.js';
 import { createInput } from './input.js';
 import { createDirector, createEventGraphics, eventDefs } from './events.js';
 
@@ -42,11 +43,14 @@ export async function start(world) {
   const fixedDpr = /^\d(\.\d+)?$/.test(q.get('dpr') || '') ? Math.min(2, +q.get('dpr')) : null;
   // sun=time,bearing,elev (tuning only): move a time's pale sun
   { const m = /^(day|dusk|ember),(-?[\d.]+),(-?[\d.]+)$/.exec(q.get('sun') || ''); if (m) SUN_OVERRIDE[m[1]] = [+m[2], +m[3]]; }
-  const startName = TIME_NAMES.includes(q.get('time')) ? q.get('time') : 'dusk';
+  // (a world may name its own first time, world.times.DEFAULT_TIME; the Dust Sea's is dusk)
+  const startName = TIME_NAMES.includes(q.get('time')) ? q.get('time') : (world.times.DEFAULT_TIME || 'dusk');
   const FIGURE = /^[abc]$/.test(q.get('figure') || '') ? q.get('figure') : null;
+  // a world without the figure yet (world.figure === false): first person only, no Pilgrim, V does nothing
+  const FIGURELESS = world.figure === false;
   let shotName = ['behind', 'wide', 'side'].includes(q.get('shot')) ? q.get('shot') : 'behind';
   const TIME_FADE = 3.0;
-  const START_VIEW = FIGURE ? 'first' : q.get('view') === 'first' ? 'first' : 'third';
+  const START_VIEW = FIGURE || FIGURELESS ? 'first' : q.get('view') === 'first' ? 'first' : 'third';
   let viewMode = START_VIEW;
 
   const $ = (id) => document.getElementById(id);
@@ -61,6 +65,10 @@ export async function start(world) {
   // where the world starts a walk (world.starts()): first person and the figure look test share one
   // standing point, third person has its own
   const STARTS = world.starts();
+  // (a world may set its own walker limits, world.walker: laid over walker.js WALK once, before the walker is made)
+  if (world.walker) Object.assign(WALK, world.walker);
+  // (and its own ride, world.ride, over ride.js RIDE)
+  if (world.ride) Object.assign(RIDE, world.ride);
   const startPose = START_VIEW === 'third' ? STARTS.third : STARTS.first;
   const walker = createWalker({ ...startPose, reducedMotion: reduced });
   const ws = walker.state;
@@ -94,14 +102,27 @@ export async function start(world) {
   // ---------------------------------------------------------------- controls
   let hintGone = false;
   const input = createInput(stage, {
-    onTime: (n) => setTime(n),
+    onTime: (n) => userTime(n),
     onGesture,
     onFirstMove: () => { if (!hintGone) { hintGone = true; hintEl.classList.add('gone'); } },
     onView: () => setView(viewMode === 'third' ? 'first' : 'third'),
+    times: TIME_NAMES,
   });
-  if (START_VIEW === 'first' && !FIGURE) hintEl.querySelector('.desk-only').textContent = 'Click to look around. W A S D to walk, Shift to run. Click the sand to walk there.';
-  if (START_VIEW === 'first' && !FIGURE) hintEl.querySelector('.touch-only').textContent = 'Left thumb walks, right thumb looks. Tap the sand to walk there.';
-  for (const b of document.querySelectorAll('[data-time]')) b.addEventListener('click', () => { onGesture(); setTime(b.dataset.time); });
+  // (a world may give its own words for first person, world.hintFirst; else the Dust Sea's)
+  if (START_VIEW === 'first' && !FIGURE && !FIGURELESS) hintEl.querySelector('.desk-only').textContent = world.hintFirst?.desk || 'Click to look around. W A S D to walk, Shift to run. Click the sand to walk there.';
+  if (START_VIEW === 'first' && !FIGURE && !FIGURELESS) hintEl.querySelector('.touch-only').textContent = world.hintFirst?.touch || 'Left thumb walks, right thumb looks. Tap the sand to walk there.';
+  for (const b of document.querySelectorAll('[data-time]')) b.addEventListener('click', () => { onGesture(); userTime(b.dataset.time); });
+  // the ride's button (touch): held; a keyboard press holds it too
+  const rideEl = document.querySelector('#ride button');
+  if (rideEl) {
+    const set = (on) => { rideEl.classList.toggle('on', on); input.ride(on); if (on) onGesture(); };
+    rideEl.addEventListener('pointerdown', (e) => { e.preventDefault(); rideEl.setPointerCapture?.(e.pointerId); set(true); });
+    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) rideEl.addEventListener(n, () => set(false));
+    rideEl.addEventListener('keydown', (e) => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); set(true); } });
+    rideEl.addEventListener('keyup', () => set(false));
+    rideEl.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
   function markTimeButtons(name) { for (const b of document.querySelectorAll('[data-time]')) b.setAttribute('aria-pressed', String(b.dataset.time === name)); }
   markTimeButtons(startName);
 
@@ -135,7 +156,9 @@ export async function start(world) {
     const figMod = FIGURE ? await import('./figure.js') : null;
     // the world's events: not in the figure look test
     if (!director) director = createDirector({ defs: FIGURE ? [] : eventDefs(WG), seed: SEED, url: q, testMode, reduced, world });
-    const pilMod = FIGURE ? null : await import('./pilgrim.js');
+    const pilMod = FIGURE || FIGURELESS ? null : await import('./pilgrim.js');
+    // (a world may light the lantern for its own times, world.lamp, laid over figure.js LAMP)
+    if (pilMod && world.lamp) Object.assign((await import('./figure.js')).LAMP, world.lamp);
     const figShade = figMod ? figMod.createFigureShading() : pilMod ? (await import('./figure.js')).createFigureShading({ fade: true }) : null;
     // view=first keeps the ground's shader as it was: the figure's shadow, contact and lantern pool
     // are only compiled into the ground when the walk starts in third person (V later shows the
@@ -194,12 +217,16 @@ export async function start(world) {
     sky.renderOrder = -1; sky.frustumCulled = false;
     mats.ground.side = THREE.DoubleSide;
     // mesh=polar (evidence only): the look test's camera-centred polar grid, moved with the walker
-    const cm = polar ? buildPolar(THREE, GRID) : clip.buildClipmap(clip.CLIP.n);
-    const ground = new THREE.Mesh(cm.geometry, mats.ground);
-    ground.frustumCulled = false;
-    scene.add(sky, ground);
+    // a world that lays its own ground (graphics().createScene, below) gets no clipmap
+    const cm = WG.createScene ? null : polar ? buildPolar(THREE, GRID) : clip.buildClipmap(clip.CLIP.n);
+    const ground = cm ? new THREE.Mesh(cm.geometry, mats.ground) : null;
+    if (ground) { ground.frustumCulled = false; scene.add(sky, ground); } else scene.add(sky);
 
     const camera = new THREE.PerspectiveCamera(48, Math.max(1, window.innerWidth) / Math.max(1, window.innerHeight), CAM.near, CAM.far);
+    // the world's own scene (optional, graphics().createScene(ctx) -> { update(dt, camera), info?(),
+    // dispose?() }): its ground and anything else that follows the walker, updated every frame
+    // before the render
+    const worldScene = WG.createScene ? await WG.createScene({ THREE, renderer, scene, sky, camera, mats, isGPU: renderer.backend.isWebGPUBackend === true, reduced, testMode, url: q }) : null;
     const shadows = shMod.createShadows({ renderer, THREE, mats, rtA, rtB, webgl: !isGPU });
     const gl = isGPU ? null : renderer.backend.gl;
     const px = new Uint8Array(4);
@@ -207,15 +234,22 @@ export async function start(world) {
       if (isGPU) await renderer.backend.device.queue.onSubmittedWorkDone();
       else gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
     };
-    const g = { THREE, renderer, isGPU, mats, scene, sky, ground, camera, shadows, trace, pour, uCam, rtA, rtB, cm, drain, clip, traceMod, shMod, eventSky, EG,
+    const g = { THREE, renderer, isGPU, mats, scene, sky, ground, camera, shadows, trace, pour, uCam, rtA, rtB, cm, drain, clip, traceMod, shMod, eventSky, EG, world: worldScene,
       backend: isGPU ? 'WebGPU (WebGPURenderer, TSL)' : 'WebGL2 (WebGPURenderer, TSL)' };
     if (pilMod) {
       const fog = EG.fog;
-      g.pil = pilMod.createPilgrim({ U: mats.uniforms, shade: figShade, scene, reduced, fog, eyes: q.has('eyes') ? Math.max(0, +q.get('eyes') || 0) : 0.22 });
+      // (mats.figureFinish: the world's own tone map for the figure, else the engine's; mats.figureLight: the
+      // world's own light on it, else the Dust Sea's)
+      g.pil = pilMod.createPilgrim({ U: mats.uniforms, shade: figShade, scene, reduced, fog, eyes: q.has('eyes') ? Math.max(0, +q.get('eyes') || 0) : 0.22, ...(mats.figureFinish ? { finish: mats.figureFinish } : {}), ...(mats.figureLight ? { light: mats.figureLight } : {}) });
       g.puffs = WG.puffs.createPuffs({ U: mats.uniforms, shade: figShade, scene, fog });
-      g.follow = (await import('./follow.js')).createFollow({ reduced });
+      const followMod = await import('./follow.js');
+      // (a world may set its own camera boom, world.follow, laid over FOLLOW once)
+      if (world.follow) Object.assign(followMod.FOLLOW, world.follow);
+      g.follow = followMod.createFollow({ reduced });
       g.follow.setYaw(figYaw);
       g.pil.setVisible(viewMode === 'third');
+      // the lights to follow (lights.js): off for scripts unless ?lights=1, off with ?lights=0
+      if (world.lights && q.get('lights') !== '0' && (!testMode || q.get('lights') === '1')) g.lights = (await import('./lights.js')).createLights({ scene, reduced, opts: world.lights, seed: SEED ?? 1 + Math.floor(Math.random() * 1e6) });
     }
     EG.makeParticles({ U: mats.uniforms, scene, fns: mats.fns });
     if (figMod) {
@@ -247,6 +281,12 @@ export async function start(world) {
       cam.position.set(c[0], c[1], c[2]);
       const h = lookOv ? lookOv.headingDeg * DEG : F.viewYaw, p = lookOv ? lookOv.pitchDeg * DEG : F.viewPitch;
       cam.lookAt(c[0] + Math.cos(h) * Math.cos(p), c[1] + Math.sin(p), c[2] + Math.sin(h) * Math.cos(p));
+      // the ride: the view leans with a carve and opens with speed (neither under reduced motion)
+      if (F.roll) cam.rotateZ(-F.roll);
+      const open = reduced ? 0 : F.ride * Math.min(1, ws.rideSpeed / 18) ** 1.5, fv = (cam.aspect < 1 ? CAM.vfovPortrait : CAM.vfov) + 13 * open;
+      fovOpen += (fv - (cam.aspect < 1 ? CAM.vfovPortrait : CAM.vfov) - fovOpen) * 0.06; if (fovOpen < 0.01) fovOpen = 0;
+      const fn = (cam.aspect < 1 ? CAM.vfovPortrait : CAM.vfov) + fovOpen;
+      if (Math.abs(cam.fov - fn) > 1e-4) { cam.fov = fn; cam.updateProjectionMatrix(); }
       G.sky.position.set(c[0], c[1], c[2]);
       G.uCam.value.set(c[0] + meshOff[0], c[2] + meshOff[1]);
       return;
@@ -262,6 +302,8 @@ export async function start(world) {
     G.uCam.value.set(mx, mz);
     if (polar) { G.ground.position.set(mx, 0, mz); G.mats.set('uGridOrigin', [mx, mz]); }
   }
+  let callT = 0;          // seconds the lights stay out while a called event is on its way
+  let fovOpen = 0;        // the ride's wider view (degrees)
   let meshOff = [0, 0];   // evidence only: move the ground mesh without moving the view
 
   // ---------------------------------------------------------------- figure look test (figure= only)
@@ -361,6 +403,8 @@ export async function start(world) {
   window.addEventListener('resize', resize);
 
   // ---------------------------------------------------------------- time of day
+  // the visitor's own change (keys 1 to 3, the buttons): a live event hears it first (events1: the transit ends)
+  function userTime(name) { if (director && TIME_NAMES.includes(name)) director.timeKey(name); setTime(name); }
   function setTime(name, instant = false) {
     if (!TIME_NAMES.includes(name)) return;
     markTimeButtons(name);
@@ -368,8 +412,12 @@ export async function start(world) {
     if (timeFade) { pendingTime = name; return; }
     if (name === timeNow.name) return;
     const to = timeValues(name);
-    if (instant) {
-      timeNow = to; setAllTime(ws.ground);
+    // (a world whose times change continuously runs the change itself: for the engine it is instant; a script's
+    // instant change is passed on as one)
+    if (instant || world.times.continuous) {
+      timeNow = to;
+      if (instant) world.times.jump?.(name);
+      setAllTime(ws.ground);
       G.shadows.cancelJobs(); G.shadows.reset([ws.x, ws.z], timeNow.shadow);
       return;
     }
@@ -415,7 +463,9 @@ export async function start(world) {
   function windNow() {
     const w = walker.wind(animTime);
     const gust = Math.max(0, Math.min(1, 0.5 + 0.35 * Math.sin(animTime * 0.37) * Math.sin(animTime * 0.13 + 1.7) + 0.3 * Math.sin(animTime * 1.1 + Math.sin(animTime * 0.29) * 2)));
-    const out = { dir: WIND, strength: Math.min(1.1, 0.25 + w.windSpeed / 8), gust, sound: w };
+    let out = { dir: WIND, strength: Math.min(1.1, 0.25 + w.windSpeed / 8), gust, sound: w };
+    // (a world may blow its own wind for the figure, per time: world.wind)
+    if (world.wind) out = world.wind(timeNow.name, out, animTime);
     // a live event's wind, mixed in (it may stream the cloak, and dim or brighten the lantern)
     return director ? director.wind(out, G && G.pil ? { lamp: G.pil.state.lamp, cam: G.camera.position } : {}) : out;
   }
@@ -476,25 +526,27 @@ export async function start(world) {
     const wish = [cfx * (intent.fwd || 0) + crx * (intent.strafe || 0), cfz * (intent.fwd || 0) + crz * (intent.strafe || 0)];
     // the figure turns toward where it wants to go: limited rate, eased in and out (no snapping)
     let want = null;
+    const riding = ws.riding === 1;
+    if (riding) want = ws.rideYaw; else
     if (Math.hypot(wish[0], wish[1]) > 0.05) want = Math.atan2(wish[1], wish[0]);
     else if (ws.target && Math.hypot(ws.target.x - ws.x, ws.target.z - ws.z) > 0.35) want = Math.atan2(ws.target.z - ws.z, ws.target.x - ws.x);
     else if (intent.target) want = Math.atan2(intent.target.z - ws.z, intent.target.x - ws.x);
     const spd = Math.hypot(ws.vx, ws.vz);
-    const maxRate = spd < 0.5 ? 4.2 : 3.0 + 1.2 * ws.running;
+    const maxRate = riding ? 5 : spd < 0.5 ? 4.2 : 3.0 + 1.2 * ws.running;
     const targetVel = want === null ? 0 : Math.max(-maxRate, Math.min(maxRate, Math.atan2(Math.sin(want - figYaw), Math.cos(want - figYaw)) * 5));
     figAngVel += (targetVel - figAngVel) * (1 - Math.exp(-dt / 0.12));
     figYaw = Math.atan2(Math.sin(figYaw + figAngVel * dt), Math.cos(figYaw + figAngVel * dt));
     ws.yaw = figYaw;
     // climbing, the steps are shorter (third person only: the walker's default stride is unchanged)
     // the crest leap is third person only (intent.leap)
-    const events = walker.update(dt, { wish, run: intent.run, target: intent.target, cancelTarget: intent.cancelTarget, face: true, reducedMotion: reduced, climbStride: 2.2, leap: true, ...eventWalk() });
+    const events = walker.update(dt, { wish, run: intent.run, target: intent.target, cancelTarget: intent.cancelTarget, face: true, reducedMotion: reduced, climbStride: 2.2, leap: true, glide: intent.glide, glideGo: intent.glideGo, ...eventWalk() });
     ws.yaw = figYaw;
     const wind = windNow();
     for (const e of events) if (e.type === 'land') G.pil.land(e);
     const stamps = G.pil.update(dt, ws, { heading: figYaw, angVel: figAngVel, wind, t: animTime, wish: [ws.wishX, ws.wishZ], act: director ? director.figure() : null });
     for (const st of stamps) G.trace.stamp(st);
     for (const e of events) {
-      if (e.type === 'leap') { e.noPrint = true; continue; }
+      if (e.type === 'leap' || e.type === 'skip') { e.noPrint = true; if (e.type === 'skip') G.puffs.land({ ...e, vy: -3, dirX: Math.cos(ws.rideYaw), dirZ: Math.sin(ws.rideYaw) }, wind); continue; }
       if (e.type !== 'land') continue;
       e.noPrint = true;
       const k = Math.min(1, Math.max(0, (Math.abs(e.vy) - 1) / 4));
@@ -513,10 +565,11 @@ export async function start(world) {
       if (sm) G.trace.stamp(sm);
       if (!reduced && !(e.slide > 0.5)) G.puffs.foot(e, wind, [e.dirX, e.dirZ]);
     }
-    const tv = Math.hypot(ws.vx, ws.vz) > 0.3 ? Math.atan2(ws.vz, ws.vx) : null;
+    const rideNow = ws.riding === 1;
+    const tv = rideNow ? ws.rideYaw : Math.hypot(ws.vx, ws.vz) > 0.3 ? Math.atan2(ws.vz, ws.vx) : null;
     const sd = timeNow.uSun1Dir, sh = Math.hypot(sd[0], sd[2]) || 1;
-    F.update(dt, { x: ws.x, z: ws.z, ground: ws.ground, speed: Math.hypot(ws.vx + ws.sx, ws.vz + ws.sz), sliding: ws.sliding, running: ws.running, travelYaw: tv,
-      slide: [ws.sx, ws.sz], sun: [sd[0] / sh, sd[2] / sh], wind: WIND, airborne: ws.airborne, airHeight: ws.airHeight,
+    F.update(dt, { x: ws.x, z: ws.z, ground: ws.ground, speed: Math.hypot(ws.vx + ws.sx, ws.vz + ws.sz), sliding: rideNow ? 0 : ws.sliding, running: ws.running, travelYaw: tv,
+      slide: rideNow ? [0, 0] : [ws.sx, ws.sz], riding: rideNow, vel: [ws.sx, ws.sz], carve: ws.carve, sun: [sd[0] / sh, sd[2] / sh], wind: WIND, airborne: ws.airborne, airHeight: ws.airHeight,
       ...(director ? director.camera() : {}) }, look);
     // the slide scar: no prints while sliding, a broad shallow groove with raised edges instead,
     // scaled with the slide speed (first person keeps the walker's own trough)
@@ -600,6 +653,8 @@ export async function start(world) {
       announce(); lineCheck();
       if (r.cleared) { G.trace.clear(); G.pour?.clear(); traceC = null; }
       evCut = r.cut;
+      // (events1) an event may change the time of day, by the engine's own blend
+      if (r.time) setTime(r.time);
     }
     const third = G.pil && viewMode === 'third';
     const ew = third ? null : eventWalk();
@@ -607,7 +662,7 @@ export async function start(world) {
     for (const e of events) {
       if (!e.noPrint) G.trace.stamp(e);
       // No step sound while sliding: the slide voice carries it, and the sound module's levels assume the two do not overlap.
-      if (e.type === 'foot') { API.events.foot++; if (!(e.slide > 0.5)) { try { sound?.step(e.strength); } catch { /* no sound */ } } }
+      if (e.type === 'foot') { API.events.foot++; if (!(e.slide > 0.5)) { try { sound?.step(e.strength, e); } catch { /* no sound */ } } }
       else if (e.type === 'land') { API.events.land++; API.lastLand = e; try { sound?.land?.(Math.min(1, Math.max(0.3, (Math.abs(e.vy) + 0.3 * e.speed) / 5.5))); } catch { /* no sound */ } }
       else if (e.type === 'leap') { API.events.leap++; API.lastLeap = e; }
       else API.events.slide++;
@@ -623,6 +678,15 @@ export async function start(world) {
       const c1 = timeNow.uSun1Col, c2 = timeNow.uSun2Col, b1 = c1[0] + c1[1] + c1[2], b2 = c2[0] + c2[1] + c2[2];
       G.puffs.update(dt, ws, windNow(), G.camera, reduced, b1 >= b2 ? timeNow.uSun1Dir : timeNow.uSun2Dir);
     }
+    if (G.lights) {
+      const lp = G.pil.state.lamp, L = G.lights;
+      const r = L.update(dt, ws, third ? Math.atan2(G.follow.forward[1], G.follow.forward[0]) : ws.yaw, third ? lp : { x: ws.x, y: ws.eyeY - 0.4, z: ws.z }, G.camera, window.innerHeight, !!director && (director.busy() || callT > 0));
+      if (r.took) { try { sound?.gather?.(L.count / L.need); } catch { /* no sound */ } API.events.light = (API.events.light || 0) + r.took; }
+      // full: it calls the giant as soon as one can come, and is spent as it answers
+      if (callT > 0) callT -= dt;
+      else if (L.full && director && L.calls && director.summon(L.calls)) { L.spend(); callT = 6; }
+      G.pil.state.fill = L.glow;
+    }
     updateTime(dt);
     applyEventLight(dt);
     const fogBase = ws.ground;
@@ -632,17 +696,26 @@ export async function start(world) {
     // figure look test: the prints do not heal, so the 20 m approach reads as if just walked
     pourKick *= Math.exp(-dt / 0.3);
     if (pourKick < 0.03) pourKick = 0;
-    if (G.pour) G.pour.update(dt, { x: ws.x, z: ws.z, sx: ws.sx, sz: ws.sz, amount: third ? Math.max(ws.sliding, pourKick) : 0, speed: Math.hypot(ws.vx + ws.sx, ws.vz + ws.sz) });
+    if (G.pour) G.pour.update(dt, { x: ws.x, z: ws.z, sx: ws.sx, sz: ws.sz, amount: third ? Math.max(ws.riding ? (ws.slopeDeg > 24 && !ws.airborne ? 0.8 : 0) : ws.sliding, pourKick) : 0, speed: Math.hypot(ws.vx + ws.sx, ws.vz + ws.sz) });
     const tc = traceCentre();
     G.traceMod.TRACE.healMul = director ? director.trace().healMul : 1;
-    const traceDid = G.trace.update(dt, tc[0], tc[1], !G.fig);
+    // (a world's trace may age by the time on screen, or under reduced motion by the distance walked, and lay its own
+    // marks along the walker's path: the sixth argument; the Dust Sea's ignores it)
+    const traceDid = G.trace.update(dt, tc[0], tc[1], !G.fig, false, { time: timeNow.name, reduced, walked: ws.distance, x: ws.x, z: ws.z, airborne: !!ws.airborne });
     G.mats.set('uTime', simTime);
+    G.world?.update(dt, G.camera);
     G.eventSky?.render(G.camera);
     G.renderer.render(G.scene, G.camera);
     try {
       const wnd = walker.wind(simTime);
       const ce = G.camera.matrixWorld.elements;   // the listener faces where the camera does
-      const si = { windSpeed: wnd.windSpeed, windDirRel: wnd.windDirRel, exposure: ws.exposure, walkerSpeed: ws.speed, sliding: ws.sliding, listenerYaw: Math.atan2(-ce[10], -ce[8]),
+      // (sound1) and where the walker is, the time of day (and while it changes, where to and how far the blend is) and
+      // the view: a world's sound may read the ground and the time (Stormwall's does; the Dust Sea's ignores them)
+      const tfS = timeFade && timeFade.phase === 'fading' ? Math.min(1, timeFade.t / TIME_FADE) : 0;
+      const si = { windSpeed: wnd.windSpeed, windDirRel: wnd.windDirRel, exposure: ws.exposure, walkerSpeed: ws.speed, sliding: ws.riding ? (ws.airborne ? 0 : Math.min(1, 0.25 + ws.rideSpeed / 16 + 0.3 * Math.abs(ws.carve))) : ws.sliding, listenerYaw: Math.atan2(-ce[10], -ce[8]),
+        x: ws.x, z: ws.z, timeName: timeNow.name, timeTo: timeFade ? timeFade.to.name : null, timeF: tfS * tfS * (3 - 2 * tfS), view: viewMode,
+        // (a world whose times change continuously gives the light's own weights of its times)
+        ...(world.times.weights ? { timeW: world.times.weights() } : {}),
         ...(director ? director.sound() : {}) };
       if (soundLog) API.lastSoundIn = si;   // ?soundlog=1: a script renders the same sound offline
       sound?.update({ dt, ...si });
@@ -724,6 +797,7 @@ export async function start(world) {
     API.lastLoss = { api: info?.api, reason: info?.reason || null };
     const old = G; G = null;
     if (running) { try { old.renderer.setAnimationLoop(null); } catch { /* lost */ } running = false; }
+    try { old.world?.dispose?.(); } catch { /* lost */ }
     try { old.renderer.domElement.remove(); old.renderer.dispose(); } catch { /* lost */ }
     if (API.losses > 2) { rebuilding = false; poster('The graphics device was lost and could not be restarted.', 'device lost three times'); return; }
     try { await startGraphics(); } catch (e) { poster('The graphics device was lost and could not be restarted.', e); }
@@ -744,13 +818,15 @@ export async function start(world) {
     G.shadows.warm();                              // compiles the sliced bake
     G.pour?.warm();                                // compiles the pour (third person)
     G.eventSky?.render(G.camera, true);            // compiles the events' sky passes
+    G.world?.update(0, G.camera);                  // the world's own scene, laid for the start
     G.renderer.render(G.scene, G.camera);
     await G.drain();
     if (G.fig && !testMode) { hintEl.hidden = true; await figureWalk(); }
     posterEl.hidden = true;
     stage.hidden = false;
     API.ready = true;
-    API.clipmap = { n: G.clip.CLIP.n, levels: G.cm.levels, vertices: G.cm.vertices, triangles: G.cm.triangles, reach: G.cm.reach };
+    API.clipmap = G.cm ? { n: G.clip.CLIP.n, levels: G.cm.levels, vertices: G.cm.vertices, triangles: G.cm.triangles, reach: G.cm.reach } : null;
+    if (G.world?.info) API.scene = () => G.world.info();
     syncLoop();
   }
 
@@ -765,7 +841,7 @@ export async function start(world) {
     distance: r3(ws.distance), steps: ws.steps, target: ws.target ? { x: r3(ws.target.x), z: r3(ws.target.z) } : null,
     time: timeNow.name, timeFade: timeFade ? { to: timeFade.to.name, phase: timeFade.phase, t: r3(timeFade.t) } : null,
     bake: G ? { state: G.shadows.stats.state, job: G.shadows.job, current: G.shadows.current, mix: r3(G.shadows.mix), bakes: G.shadows.stats.bakes, slicesRun: G.shadows.stats.slicesRun, centres: G.shadows.centres } : null,
-    trace: G ? { passes: G.trace.passes, queued: G.trace.queued, centre: G.trace.centre } : null,
+    trace: G ? { passes: G.trace.passes, queued: G.trace.queued, centre: G.trace.centre, ...(G.trace.stats ? { stats: G.trace.stats } : {}) } : null,
     view: G && G.pil ? viewMode : FIGURE ? 'figure-test' : viewMode,
     cam: G ? { x: r3(G.camera.position.x), y: r3(G.camera.position.y), z: r3(G.camera.position.z), aboveGround: r3(G.camera.position.y - height(G.camera.position.x, G.camera.position.z)),
       boom: G.follow ? r3(G.follow.state.L) : null, boomTarget: G.follow ? r3(G.follow.state.Lt) : null, yawDeg: G.follow ? r3(G.follow.state.yaw / DEG) : null, elevDeg: G.follow ? r3(G.follow.state.elev / DEG) : null,
@@ -826,15 +902,20 @@ export async function start(world) {
   // orbit the camera as a script; holdS keeps it from swinging back behind the walker for that long
   API.orbit = (yawDeg, elevDeg, holdS = 0) => { if (!G || !G.follow) return; const F = G.follow.state; if (yawDeg !== undefined && yawDeg !== null) F.yaw = yawDeg * DEG; if (elevDeg !== undefined && elevDeg !== null) F.elev = elevDeg * DEG; F.sinceLook = -holdS; };
   API.meshOffset = (v) => { meshOff = v || [0, 0]; };
+  // (scripts) a world point on the canvas: CSS pixels from the top left, and whether it is in front of the camera
+  API.project = (x, y, z) => { if (!G) return null; const v = new G.THREE.Vector3(x, y, z).project(G.camera); return [(v.x + 1) / 2 * window.innerWidth, (1 - v.y) / 2 * window.innerHeight, v.z < 1]; };
+  // (timing scripts) hide the figure's meshes while its ground (shadow, pool) stays as it is
+  API.figureMeshes = (v) => { if (G && G.pil) for (const m of G.pil.meshes) m.visible = !!v; };
   API.release = () => input.release();
   API.pause = () => { paused = true; syncLoop(); };
   API.resume = () => { paused = false; syncLoop(); };
   API.setPose = (p) => {
     walker.setPose(p);
     figYaw = ws.yaw; figAngVel = 0; traceC = null; pourKick = 0;
-    if (G && G.pil) { G.pil.reset(); G.puffs.clear(); G.follow.setYaw(p.camYawDeg !== undefined ? p.camYawDeg * DEG : ws.yaw); G.follow.state.init = false; G.follow.state.still = 0; G.follow.resetSlide(); primeThird(); }
+    if (G && G.pil) { G.pil.reset(); G.puffs.clear(); G.follow.setYaw(p.camYawDeg !== undefined ? p.camYawDeg * DEG : ws.yaw); G.follow.state.init = false; G.follow.state.still = 0; G.follow.resetSlide(); G.lights?.clear(); primeThird(); }
     if (G) { placeCamera(); G.shadows.cancelJobs(); G.shadows.reset([ws.x, ws.z], timeNow.shadow); if (p.clearTrace !== false) { G.trace.clear(); G.pour?.clear(); } const tc = traceCentre(); G.trace.update(0, tc[0], tc[1], false); }
   };
+  API.lights = { list: () => (G && G.lights ? G.lights.list() : []), get count() { return G && G.lights ? G.lights.count : 0; }, add: (n) => G.lights?.add(n) };
   API.setTime = (name, instant = true) => setTime(name, instant);
   // step n frames at a fixed dt with the loop paused; each frame is timed from its start until the
   // GPU has finished it (so the figure is the frame's cost, not a vsync interval)
@@ -853,7 +934,7 @@ export async function start(world) {
     return out;
   };
   // render the current state again (after a pose or a time change) and wait for the GPU
-  API.render = async () => { placeCamera(); const tc = traceCentre(); G.trace.update(0, tc[0], tc[1], false); G.eventSky?.render(G.camera); G.renderer.render(G.scene, G.camera); await G.drain(); };
+  API.render = async () => { placeCamera(); const tc = traceCentre(); G.trace.update(0, tc[0], tc[1], false); G.world?.update(0, G.camera); G.eventSky?.render(G.camera); G.renderer.render(G.scene, G.camera); await G.drain(); };
   API.loseDevice = () => {
     if (!G) return false;
     if (G.isGPU) { const d = G.renderer.backend.device; onDeviceLost({ api: 'WebGPU', reason: 'test' }); try { d.destroy(); } catch { /* gone */ } }

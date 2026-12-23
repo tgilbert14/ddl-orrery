@@ -11,11 +11,14 @@
 //   gctx = { renderer, shade, lamp, event, reduced }
 //
 // Event (every hook optional):
-//   update(dt, P) -> { cleared?, cut? }   EVERY frame, live or not (P.live false, P.phase 'none'
+//   update(dt, P) -> { cleared?, cut?, time?, end? }   EVERY frame, live or not (P.live false, P.phase 'none'
 //                                          between): an event keeps its own background clocks there
 //                                          (the storm's gusts and its dome bake). P = { phase, t, live,
 //                                          left (the phase the clock left this frame, or null), scale,
 //                                          env: { x, z, ground, cam, yaw, suns, cols } or null }
+//                                          (events1, optional: time: a time of day's name, which the engine
+//                                          changes to by its own blend; end: true ends the event now, released
+//                                          on the same frame)
 //   sound() -> { ... }                     every frame too (shallow-merged), so a voice cut off by
 //                                          skipTo is written back to rest, not left where it was
 //   only while live:
@@ -30,6 +33,8 @@
 //                                          cutTo [x, z, id]: under reduced motion only, the view cuts to
 //                                          face it once per id, cross-faded)
 //   lineDone?() -> boolean                 its DOM line (announce) is taken down early once true
+//   timeKey?(name)                         (events1) the visitor asked for a time of day (keys, buttons) while
+//                                          it is live; the engine changes the time as always after it
 //   holdTime?() -> boolean                 while true, a change of the time of day waits before its
 //                                          blend starts (the event eases what is seen of it out first)
 //   trace() -> { healMul, clear? }         (healMul multiplied, clear ORed)
@@ -147,7 +152,10 @@ export function createDirector({ defs, seed = null, url = null, testMode = false
       const r = e.ev.update?.(dt, { phase: C.phase, t: C.t, live: C.live, left, scale: C.scale, env }) || {};
       if (r.cleared) out.cleared = true;
       if (r.cut) out.cut = true;
-      if (wasLive && !C.live) e.ev.release?.();
+      if (r.time) out.time = r.time;
+      // (an event may end itself: released on this frame, its quiet and next start as at its last phase's end)
+      if (r.end && C.live) { C.phase = 'none'; C.t = 0; C.live = false; schedule(e, false); quiet = { until: clock + (e.def.quiet || 0) / C.scale, by: e }; e.ev.release?.(); }
+      else if (wasLive && !C.live) e.ev.release?.();
     }
     // the camera's push: the live event's, and after a release eased out over about a second (as the
     // storm's own was)
@@ -183,8 +191,11 @@ export function createDirector({ defs, seed = null, url = null, testMode = false
       const c = e.ev.camera();
       if (c) {
         camAmt = c.amount; if (c.boom !== undefined) camBoom = c.boom;
-        return { storm: camAmt, stormBoom: camBoom, lift: c.lift || 0, toward: reduced ? null : c.toward || null, shake: reduced ? 0 : c.shake || 0,
+        const o = { storm: camAmt, stormBoom: camBoom, lift: c.lift || 0, toward: reduced ? null : c.toward || null, shake: reduced ? 0 : c.shake || 0,
           cutTo: reduced ? c.cutTo || null : null };
+        // (dome1) optional, none under reduced motion: the boom tilted up by `up` rad and let out to at least `out` m
+        if (!reduced && (c.up || c.out)) { o.evUp = c.up || 0; o.evOut = c.out || 0; }
+        return o;
       }
     }
     return { storm: camAmt, stormBoom: camBoom === Infinity ? 0 : camBoom, lift: 0, toward: null, shake: 0 };
@@ -234,6 +245,15 @@ export function createDirector({ defs, seed = null, url = null, testMode = false
   }
 
   // ---------------------------------------------------------------- scripts and the readout
+  // a full lantern (lights.js) calls one: true once it is coming; false while another is on, in the quiet after one, or cooling
+  function summon(name) {
+    const e = byName(name);
+    if (!e || e.mode === 'off' || live() || clock < quiet.until || e.C.clock < e.C.cooldown) return false;
+    const d = e.ev.summon ? e.ev.summon() : 0;
+    e.C.next = e.C.clock + (d || 0); e.C.cooldown = e.C.clock + ((e.def.call && e.def.call.cooldown) || 0);
+    return true;
+  }
+  const busy = () => !!live();
   function start(name, o = {}) { const e = byName(name); if (!e) return false; begin(e, o); return true; }
   function skipTo(name, phase) {
     const e = byName(name); if (!e) return;
@@ -272,10 +292,12 @@ export function createDirector({ defs, seed = null, url = null, testMode = false
 
   // true while the live event asks the time of day's blend to wait (it is easing itself out first)
   function holdTime() { const e = live(); return !!(e && e.ev.holdTime && e.ev.holdTime()); }
+  // the visitor asked for a time of day while an event is live (events1: the transit ends itself)
+  function timeKey(name) { const e = live(); if (e && e.ev.timeKey) e.ev.timeKey(name); }
 
   return {
-    update, wind, walk, camera, trace, sound, figure, light, strike, holdTime,
-    list: () => list.map((e) => e.def.name), start, skipTo, hold, state, raw,
+    update, wind, walk, camera, trace, sound, figure, light, strike, holdTime, timeKey,
+    list: () => list.map((e) => e.def.name), start, summon, busy, skipTo, hold, state, raw,
     has: (n) => !!byName(n), event: (n) => byName(n)?.ev || null, defs: () => list.map((e) => e.def),
     get live() { const e = live(); return e ? e.def.name : null; },
     readout,

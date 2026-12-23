@@ -9,7 +9,8 @@
 // Touch: the left half is a thumb stick that appears where the thumb lands (push and hold twice
 // quickly to run), the right half looks, and a quick tap anywhere walks you to that point.
 // Any other movement input stops a walk-to.
-// The staff strike: F or Space (Space only when no button has focus), or a long press (500 ms, under
+// The ride (ride.js): Space held while moving, or the page's ride button held on touch.
+// The staff strike: F or Space standing still (Space only when no button has focus), or a long press (500 ms, under
 // 12 px of drag) on touch in the right half (the left half's thumb stick never strikes), which sets
 // no walk target. read() gives the frame's count as intent.strike.
 
@@ -19,9 +20,9 @@ const LOOK_TOUCH = 0.0052;
 const STICK_R = 56;          // CSS px for a full push
 const TAP_MS = 280, TAP_PX = 9, DOUBLE_MS = 300;
 
-export function createInput(el, { onTime, onGesture, onFirstMove, onView } = {}) {
+export function createInput(el, { onTime, onGesture, onFirstMove, onView, times = ['day', 'dusk', 'ember'] } = {}) {
   const keys = new Set();
-  let lookX = 0, lookY = 0, turnHeld = 0;
+  let lookX = 0, lookY = 0, turnHeld = 0, rideBtn = false;   // rideBtn: the page's own ride button (touch), held
   let tap = null, cancel = false, strikes = 0;
   const LONG_MS = 500, LONG_PX = 12;
   let runLatch = false, lastRelease = { code: '', t: 0 };
@@ -39,11 +40,11 @@ export function createInput(el, { onTime, onGesture, onFirstMove, onView } = {})
     if (e.target && e.target.closest && e.target.closest('button') && (e.code === 'Space' || e.code === 'Enter')) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     gesture();
-    if (e.code === 'Digit1' || e.code === 'Numpad1') { onTime?.('day'); return; }
-    if (e.code === 'Digit2' || e.code === 'Numpad2') { onTime?.('dusk'); return; }
-    if (e.code === 'Digit3' || e.code === 'Numpad3') { onTime?.('ember'); return; }
+    if (e.code === 'Digit1' || e.code === 'Numpad1') { onTime?.(times[0]); return; }
+    if (e.code === 'Digit2' || e.code === 'Numpad2') { onTime?.(times[1]); return; }
+    if (e.code === 'Digit3' || e.code === 'Numpad3') { onTime?.(times[2]); return; }
     if (e.code === 'KeyV' && !e.repeat) { onView?.(); return; }
-    if (e.code === 'KeyF' || e.code === 'Space') { e.preventDefault(); if (!e.repeat) strikes++; return; }
+    if (e.code === 'KeyF' || e.code === 'Space') { e.preventDefault(); if (!e.repeat) strikes++; if (e.code === 'Space') keys.add('Space'); return; }
     const isMove = e.code in MOVE;
     if (isMove || e.code === 'KeyQ' || e.code === 'KeyE' || e.code.startsWith('Shift')) {
       if (isMove && !e.repeat && lastRelease.code === e.code && performance.now() - lastRelease.t < DOUBLE_MS) runLatch = true;
@@ -57,7 +58,7 @@ export function createInput(el, { onTime, onGesture, onFirstMove, onView } = {})
     keys.delete(e.code);
     if (![...keys].some((k) => k in MOVE)) runLatch = false;
   };
-  const onBlur = () => { keys.clear(); runLatch = false; stick = null; lookTouch = null; pointers.clear(); };
+  const onBlur = () => { keys.clear(); rideBtn = false; runLatch = false; stick = null; lookTouch = null; pointers.clear(); };
 
   // ---- mouse
   const lockSupported = typeof el.requestPointerLock === 'function';
@@ -139,7 +140,7 @@ export function createInput(el, { onTime, onGesture, onFirstMove, onView } = {})
   function read() {
     if (scripted) {
       const s = scripted;
-      const out = { fwd: s.fwd || 0, strafe: s.strafe || 0, run: !!s.run, turn: s.turn || 0, lookX: s.lookX || 0, lookY: s.lookY || 0, tap: s.tap || null, target: s.target || null, cancelTarget: !!s.cancel, strike: strikes };
+      const out = { fwd: s.fwd || 0, strafe: s.strafe || 0, run: !!s.run, turn: s.turn || 0, lookX: s.lookX || 0, lookY: s.lookY || 0, tap: s.tap || null, target: s.target || null, glide: !!s.glide, cancelTarget: !!s.cancel, strike: strikes };
       strikes = 0;
       s.lookX = 0; s.lookY = 0; s.tap = null; s.target = null; s.cancel = false;
       return out;
@@ -157,7 +158,7 @@ export function createInput(el, { onTime, onGesture, onFirstMove, onView } = {})
       fwd += -my * k * dead; strafe += mx * k * dead;
       if (stick.run) run = true;
     }
-    const out = { fwd, strafe, run, turn, lookX, lookY, tap, cancelTarget: cancel, strike: strikes };
+    const out = { fwd, strafe, run, turn, lookX, lookY, tap, cancelTarget: cancel, strike: strikes, glide: keys.has('Space') || rideBtn, glideGo: rideBtn };
     strikes = 0;
     lookX = 0; lookY = 0; tap = null; cancel = false; turnHeld = turn;
     return out;
@@ -170,6 +171,7 @@ export function createInput(el, { onTime, onGesture, onFirstMove, onView } = {})
     get stick() { return stick ? { x0: stick.x0, y0: stick.y0, dx: stick.dx, dy: stick.dy } : null; },
     get moved() { return moved; },
     strike() { strikes++; },
+    ride(on) { rideBtn = !!on; if (on) { cancel = true; firstMove(); } },
     hold(intent) { scripted = { ...(scripted || {}), ...intent }; },
     release() { scripted = null; },
     get scripted() { return !!scripted; },

@@ -47,3 +47,6 @@ export async function graphics() {
 }
 
 export const sound = () => import('./sound.js');
+
+// The lights (engine lights.js): a full lantern calls the colossus
+export const lights = { calls: 'colossus' };

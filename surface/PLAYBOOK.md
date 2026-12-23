@@ -87,6 +87,8 @@ run, and a README section saying what was measured and what was not.
 |---|---|---|
 | `clipmap.js` | nested square grids on a fixed lattice, morph bands, 11 levels to 6 km | as is; give it the world's height function |
 | `walker.js` | walking, running, climbing, sliding, the brink leap | as is; the slide and leap thresholds are per world |
+| `ride.js` | the ride: hold Space (or the round button) to surf or skate; speed from the slope and a push, carving, leaps off crests and over water | as is; `world.ride` lays each world's numbers over `RIDE` |
+| `lights.js` | the trail of lights: laid by an unseen rider using the same ride, so the line can always be ridden; the lantern gathers them, and a full lantern calls `world.lights.calls` | as is; `world.lights` sets the colours, spacing and event |
 | `follow.js` | third-person boom, side view on slides, storm boom, reduced motion cuts | as is |
 | `input.js` | keyboard, mouse, touch (left thumb walks, right looks) | as is |
 | `figure.js`, `pilgrim.js` | the Pilgrim: geometry in code, cloak, staff, lantern pendulum | as is; the wind and the ground contact are per world |
@@ -330,3 +332,47 @@ Not started. What this session knows that bears on it:
   see the walk README, "The storm cleanup".)
 - Not built: brink plumes, the landing and leaving, the shuttle overhead, the caravan tracks, the
   score. (The colossus is built, 15 Nov 2026, and its look reworked four times, 15 and 16 Nov: see the walk README, "The colossus".)
+
+## The ride and the lights (22 Dec 2026)
+
+Every world gets a way to play it, not only to look at it: a ride (fast, with leaps) and something to
+chase that ends in the world's own event. Nothing on the page explains the lights; the lantern shows it.
+
+- The ride is a closed step in plain JavaScript (`ride.js`): test it in node before any browser.
+- The line of lights is made by riding it, never by drawing a path: it cannot ask for the impossible.
+- Leaps are checked for a dry landing before they start; one that would end in water is not taken.
+- Scripts see no lights unless `?lights=1` (test mode), so held stills stay as they were. `?lights=0`
+  turns them off for a visitor.
+- Reduced motion: a slower ride (9 m/s), no camera roll or opening lens, and the lights hold still.
+- **Riding shows what walking hides.** At 15 m/s a visitor crosses in a minute what walking took ten to
+  reach: Stormwall's saw-toothed pool edges (a lead's water ending in a wall where the third and fourth
+  floes swapped places) had been there all along. Ride a new world in every direction before calling it done.
+
+## Lessons from the second world (Stormwall)
+
+- **Judge a look test at eight headings, and every time, before walking.** One heading flatters a
+  world; the faults were all on the bearings not looked at.
+- **WebGL2 scripted loops must yield a macrotask per frame** (`setTimeout(0)`), or the page's frames
+  pile up behind the script and the timings and stills are wrong.
+- **Heavy CPU work belongs in a worker** (the ridge mesh, the towers, the ice bake); on the main
+  thread it shows as a hitch in the walk.
+- **Measure popping with a fixed camera around a geometry change**: frames before and after it from
+  one held view, differenced. In motion the eye and the numbers both miss it.
+- **A world that draws its own sky must move the engine's sky to render order 1**, or the engine's
+  draws over it.
+- **Slope derivatives need their branch chosen once per pixel quad**; a branch taken by some pixels
+  of a quad and not others draws dotted lines.
+- **A stillness test must be shown to fail without reduced motion** before its pass means anything.
+- **A discontinuity in the height function (a hard cut on a smooth field) draws as saw teeth from a
+  raised camera.** It needs a bank several mesh cells wide, not a sharper cut.
+- **Thin near-field features and discrete round marks read as hand-drawn.** Relief reads better than
+  painted tone (the trail became walls and a floor, no tone of its own).
+- **Anything added to a figure's shader costs on WebGL2 even behind a branch never taken**; drive
+  the uniforms it already has instead (the figure is veiled in the squall through its own haze).
+- **An event's materials should be a second set, drawn only while it shows**, so calm stays
+  byte-identical and costs nothing.
+- **Keep the test harness, baselines and worktrees out of the system temp directory** (a cleanup
+  wiped them once): a git-ignored folder inside the repo.
+- **Byte-identical baselines can be re-rendered from a known commit** if two runs of it agree.
+- **WebGL2's GPU timer query is unusable on ANGLE over Metal** (it spans the macrotask yield); time
+  synced frames instead.

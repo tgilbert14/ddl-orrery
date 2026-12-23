@@ -31,6 +31,7 @@ Third person (the default):
 |---|---|---|
 | Walk | W away from the camera, S toward it, A and D to its left and right (or the arrow keys); the Pilgrim turns toward where it walks at a limited rate, slowing to turn round | left thumb: a stick appears where it lands, relative to the camera |
 | Run | hold Shift, or tap a move key twice and hold | tap the stick twice and hold |
+| Surf | hold Space (with a move key, or alone to go where you face); let go to coast to a stop | hold the round Surf button; the left thumb steers |
 | Turn the camera round the Pilgrim | click the view to capture the mouse (Esc releases), then move it; if the browser refuses, drag. Up and down tilt it (limited) | right thumb, drag |
 | Turn the camera without a mouse | Q and E | |
 | Walk somewhere on your own | click the sand (while the mouse is captured: the point under the centre dot) | tap the sand |
@@ -894,7 +895,7 @@ minutes (seeded; rarer than the storm, and never at the same time: each waits fo
 asked; from a place with fewer than two rows of dunes in sight, the seed-7 start pose among them, it
 stands at 3 km at 1.67 times the size: see "Where it stands"), `?colossus=rise` (straight to the rise,
 for sharing), `?colossus=fast` (4x), `?colossus=off`. Or call it: stand still and strike the staff three
-times in time (F or Space; a 500 ms long press on the right half of a touch screen: a touch that begins
+times in time (F, or Space while standing; a 500 ms long press on the right half of a touch screen: a touch that begins
 on the left half, the thumb stick's half, never strikes, the stick itself or a second finger beside it).
 The hush starts 6 to 10 s later. The call cools down for 180 s and is refused during the storm or its
 quiet; a refused strike still thuds and rings the sand, and nothing comes. When it begins, a polite DOM

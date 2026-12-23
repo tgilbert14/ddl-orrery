@@ -16,19 +16,20 @@
 import * as THREE from 'three/webgpu';
 import { Fn, vec2, vec3, float, max, mix, abs, clamp, smoothstep, length, pow, exp, step, dot, normalize, uv, floor, fract, hash, select,
   cameraPosition, instancedDynamicBufferAttribute, mx_noise_float } from 'three/tsl';
-import { height, heightD } from './height.js';
+import { height as sandHeight, heightD as sandHeightD } from './height.js';
 
 export const POOL = 384;
-const GRAINY = { kick: 1, clump: 1, spray: 1, dust: 0, haze: 0 };
+const GRAINY = { kick: 1, clump: 1, spray: 1, sheet: 1, dust: 0, haze: 0 };
 // the albedo scale also picks a grain sprite's lattice (shape below): kick 4 grains across (a few
 // fine grains), clump 2 (fewer, larger), spray 5
-const ALB = { kick: 0.785, clump: 0.775, spray: 0.74, dust: 0.95, haze: 1.0 };
+const ALB = { kick: 0.785, clump: 0.775, spray: 0.74, sheet: 0.76, dust: 0.95, haze: 1.0 };
 
 // fog (optional, storm.js stormFog): the storm front's dust over the sprites
-export function createPuffs({ U, shade, scene, fog = null }) {
+// (another world may throw up its own ground: height, heightD, finish(col) and albedo, a node; Stormwall's spray.js)
+export function createPuffs({ U, shade, scene, fog = null, height = sandHeight, heightD = sandHeightD, finish: own = null, albedo = null }) {
   const aces = (x) => clamp(x.mul(x.mul(2.51).add(0.03)).div(x.mul(x.mul(2.43).add(0.59)).add(0.14)), 0.0, 1.0);
   const srgb = (c) => mix(c.mul(12.92), pow(c, vec3(1.0 / 2.4)).mul(1.055).sub(0.055), step(vec3(0.0031308), c));
-  const finish = (col) => srgb(aces(col.mul(U.uExposure)));
+  const finish = own || ((col) => srgb(aces(col.mul(U.uExposure))));
 
   const posA = new THREE.InstancedBufferAttribute(new Float32Array(POOL * 3), 3);
   const datA = new THREE.InstancedBufferAttribute(new Float32Array(POOL * 4), 4);   // scale x, scale y, alpha, seed
@@ -69,14 +70,16 @@ export function createPuffs({ U, shade, scene, fog = null }) {
   });
   mat.opacityNode = shape().mul(D.z);
   mat.colorNode = Fn(() => {
-    const alb = U.uSand.mul(abs(Rt.z));
+    const alb = (albedo || U.uSand).mul(abs(Rt.z));
     const grainy = step(Rt.z, 0.0), lit = Rt.w;
+    // the ride's sheet (ALB.sheet): thin and wind-torn, so the light comes through it
+    const sheet = grainy.mul(step(0.75, abs(Rt.z))).mul(step(abs(Rt.z), 0.765)).toVar();
     const V = normalize(cameraPosition.sub(P)).toVar();
     const sun = (L, Cc) => {
       const up = smoothstep(-0.02, 0.03, L.y);
       // a rough cluster or a thin veil: lit about like the sand under it; only the haze scatters forward
-      const fwd = pow(max(dot(V.negate(), L), 0.0), 4.0).mul(float(1.0).sub(grainy)).mul(0.5);
-      return Cc.mul(up).mul(lit).mul(max(L.y, 0.0).mul(0.5).add(0.32).add(fwd));
+      const fwd = pow(max(dot(V.negate(), L), 0.0), 4.0).mul(float(1.0).sub(grainy).add(sheet.mul(3.0))).mul(0.5);
+      return Cc.mul(up).mul(lit).mul(max(L.y, 0.0).mul(0.5).add(0.32).add(fwd).add(sheet.mul(0.35)));
     };
     const light = sun(U.uSun1Dir, U.uSun1Col).add(sun(U.uSun2Dir, U.uSun2Col)).add(U.uAmbSky.mul(0.6)).add(U.uAmbGround.mul(0.5)).toVar();
     const dv = uLamp.xyz.sub(P).toVar();
@@ -181,10 +184,34 @@ export function createPuffs({ U, shade, scene, fog = null }) {
     }
   }
 
+  // the ride: a low fan off both feet and, in a carve, a tall sheet thrown off the outside of the turn, with a veil that
+  // hangs in the wind behind; none in the air
+  function ride(dt, ws, wind) {
+    if (ws.airborne || ws.rideSpeed < 2) { sprayAcc = hazeAcc = 0; return; }
+    const v = ws.rideSpeed, dx = ws.sx / v, dz = ws.sz / v, rx = -dz, rz = dx, c = ws.carve, ac = Math.abs(c), k = Math.min(1.3, v / 12);
+    sprayAcc += dt * (90 + 170 * ac) * k;
+    while (sprayAcc >= 1) {
+      sprayAcc -= 1;
+      const sgn = rnd() < 0.5 + 0.5 * Math.min(1, ac * 2.5) ? (c > 0 ? -1 : 1) : (c > 0 ? 1 : -1);
+      const b = -0.1 - 0.9 * rnd(), side = sgn * (0.15 + 0.2 * rnd()), x = ws.x + dx * b + rx * side, z = ws.z + dz * b + rz * side;
+      const out = sgn * (0.8 + 1.4 * rnd() + ac * v * 0.42 * (0.5 + 0.7 * rnd())), sp = v * (0.35 + 0.4 * rnd());
+      spawn({ kind: 'sheet', x, y: height(x, z) + 0.04, z, vx: dx * sp + rx * out, vy: 0.8 + 1.4 * rnd() + ac * v * 0.24 * (0.4 + 0.8 * rnd()), vz: dz * sp + rz * out,
+        life: 0.45 + 0.35 * rnd() + 0.25 * ac, size: 0.2 + 0.16 * rnd() + 0.2 * ac, aspect: 0.7, alpha: 0.95, grow: 2.0, g: 9.0 });
+    }
+    hazeAcc += dt * (14 + 46 * ac) * k;
+    while (hazeAcc >= 1) {
+      hazeAcc -= 1;
+      const x = ws.x - dx * (0.5 + 1.6 * rnd()) + rx * (rnd() - 0.5) * 1.2, z = ws.z - dz * (0.5 + 1.6 * rnd()) + rz * (rnd() - 0.5) * 1.2, o = -Math.sign(c) * ac * v * 0.2;
+      spawn({ kind: 'haze', x, y: height(x, z) + 0.12 + 0.25 * rnd(), z, vx: wind.dir[0] * wind.strength * 0.7 + dx * v * 0.18 + rx * o, vy: 0.3 + 0.5 * rnd() * (1 + ac), vz: wind.dir[1] * wind.strength * 0.7 + dz * v * 0.18 + rz * o,
+        life: 1.4 + 1.2 * rnd(), size: 0.7 + 0.6 * rnd() + 0.5 * ac, aspect: 0.55, alpha: 0.16 + 0.1 * k + 0.26 * ac, grow: 3.4, g: 0 });
+    }
+  }
+
   // one frame: sliding emission, motion, and the upload. ws: the walker's state
   function update(dt, ws, wind, camera, reduced, sun) {
     if (sun) key = sun;
-    if (ws.sliding > 0.2 && dt > 0) {
+    if (ws.riding && dt > 0) ride(dt, ws, wind);
+    else if (ws.sliding > 0.2 && dt > 0) {
       const sv = Math.hypot(ws.sx, ws.sz) || 1;
       const dx = ws.sx / sv, dz = ws.sz / sv, rx = -dz, rz = dx;
       const tv = Math.hypot(ws.vx + ws.sx, ws.vz + ws.sz);   // the figure's whole speed

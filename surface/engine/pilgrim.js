@@ -22,7 +22,8 @@ import * as THREE from 'three/webgpu';
 import { Fn, uniform, attribute, vec3, vec4, float, normalize, dot, max, min, mix, clamp, abs, smoothstep, length, pow, exp, step, sqrt, sin, cos, cross, sign,
   normalWorld, normalGeometry, positionWorld, positionGeometry, cameraPosition, modelWorldMatrix, negateOnBackSide, varying, Discard, If, mx_noise_float, uv } from 'three/tsl';
 import { lathe, tube, blob, cloak, hood, lantern, C, LAMP, NCAP } from './figure.js';
-import { height, heightD, SH } from './world.js';
+import { height, heightD, SH, hemPlane } from './world.js';
+import { WALK } from './walker.js';
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -148,11 +149,16 @@ function terrainLitFor(U) {
 
 // fog (optional, storm.js stormFog): the storm front's dust over the figure's pixels, applied before
 // the tone map; without it the shaders are as before
-export function createPilgrim({ U, shade, scene, reduced = false, fog = null, eyes = 0 }) {
+// finish (optional): the world's own tone map and encoding, (linear colour node) -> display colour node;
+// without it the engine's ACES and sRGB, as on the Dust Sea
+// light (optional): the world's own light on the figure, { cloth(c), rigid(c) } -> linear colour node, given
+// the surface's nodes (c: alb, fcol, part, n, P, V, ndv, edge, dust, rough, lamp, lampCol, eyes, eyeMask; rigid:
+// alb, n, P, V, lamp, lampCol). Without it the Dust Sea's light below, unchanged
+export function createPilgrim({ U, shade, scene, reduced = false, fog = null, eyes = 0, finish: finishW = null, light: lightW = null }) {
   const terrainLit = terrainLitFor(U);
   const aces = (x) => clamp(x.mul(x.mul(2.51).add(0.03)).div(x.mul(x.mul(2.43).add(0.59)).add(0.14)), 0.0, 1.0);
   const srgb = (c) => mix(c.mul(12.92), pow(c, vec3(1.0 / 2.4)).mul(1.055).sub(0.055), step(vec3(0.0031308), c));
-  const finish = (col) => srgb(aces(col.mul(U.uExposure)));
+  const finish = finishW || ((col) => srgb(aces(col.mul(U.uExposure))));
   const { uLamp, uLampCol } = shade;
 
   // ---- per-frame uniforms
@@ -341,24 +347,28 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     alb.assign(mix(alb, vec3(0.058, 0.04, 0.026), dust.mul(0.55)));
     const rough = n2.mul(0.5).add(0.5);
     const edge = pow(float(1.0).sub(ndv), 3.0).toVar();
-    const sun = (L, Cc) => {
-      const upk = smoothstep(-0.02, 0.02, L.y);
-      const diff = max(dot(n, L).add(0.3), 0.0).div(1.3);
-      const thru = edge.mul(pow(max(dot(V.negate(), L), 0.0), 3.0));
-      const sheen = edge.mul(max(dot(n, L), 0.0)).mul(float(1.0).sub(rough)).mul(0.035).mul(smoothstep(0.012, 0.035, alb.x));   // none in the hood's hollow
-      return Cc.mul(upk).mul(alb.mul(diff).add(thru.mul(0.05)).add(sheen.mul(float(1.0).sub(dust.mul(0.6)))));
-    };
-    const [ts1, ts2] = terrSh(P);
-    const t1 = ts1.toVar();
-    const col = sun(U.uSun1Dir, U.uSun1Col).mul(t1).add(sun(U.uSun2Dir, U.uSun2Col).mul(ts2)).toVar();
-    col.addAssign(alb.mul(mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5))));
-    col.addAssign(alb.mul(U.uAmbSky).mul(edge).mul(0.5));
-    col.addAssign(shadeFill(alb, n, t1));
-    const dv = uLamp.xyz.sub(P).toVar();
-    const d2 = dot(dv, dv).toVar();
-    const l = dv.div(sqrt(d2));
-    col.addAssign(alb.mul(uLampCol).mul(uLamp.w).mul(max(dot(n, l).add(0.25), 0.0).div(1.25)).div(d2.add(0.02)));
-    if (eyes) col.assign(mix(col, vec3(1.0, 0.7, 0.36).mul(eyes), step(5.0, attribute('fcol', 'vec3').x)));
+    let col;
+    if (lightW) col = lightW.cloth({ alb, fcol: attribute('fcol', 'vec3'), part, n, P, V, ndv, edge, dust, rough, lamp: uLamp, lampCol: uLampCol, eyes, eyeMask: eyes ? step(5.0, attribute('fcol', 'vec3').x) : null }).toVar();
+    else {
+      const sun = (L, Cc) => {
+        const upk = smoothstep(-0.02, 0.02, L.y);
+        const diff = max(dot(n, L).add(0.3), 0.0).div(1.3);
+        const thru = edge.mul(pow(max(dot(V.negate(), L), 0.0), 3.0));
+        const sheen = edge.mul(max(dot(n, L), 0.0)).mul(float(1.0).sub(rough)).mul(0.035).mul(smoothstep(0.012, 0.035, alb.x));   // none in the hood's hollow
+        return Cc.mul(upk).mul(alb.mul(diff).add(thru.mul(0.05)).add(sheen.mul(float(1.0).sub(dust.mul(0.6)))));
+      };
+      const [ts1, ts2] = terrSh(P);
+      const t1 = ts1.toVar();
+      col = sun(U.uSun1Dir, U.uSun1Col).mul(t1).add(sun(U.uSun2Dir, U.uSun2Col).mul(ts2)).toVar();
+      col.addAssign(alb.mul(mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5))));
+      col.addAssign(alb.mul(U.uAmbSky).mul(edge).mul(0.5));
+      col.addAssign(shadeFill(alb, n, t1));
+      const dv = uLamp.xyz.sub(P).toVar();
+      const d2 = dot(dv, dv).toVar();
+      const l = dv.div(sqrt(d2));
+      col.addAssign(alb.mul(uLampCol).mul(uLamp.w).mul(max(dot(n, l).add(0.25), 0.0).div(1.25)).div(d2.add(0.02)));
+      if (eyes) col.assign(mix(col, vec3(1.0, 0.7, 0.36).mul(eyes), step(5.0, attribute('fcol', 'vec3').x)));
+    }
     if (fog) fog(col, P, { pos: uLamp, col: uLampCol });
     return vec4(finish(col), 1.0);
   })();
@@ -369,15 +379,19 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     const n = normalize(normalWorld).toVar();
     const P = positionWorld.toVar();
     const alb = attribute('fcol', 'vec3').toVar();
-    const sun = (L, Cc) => Cc.mul(smoothstep(-0.02, 0.02, L.y)).mul(alb).mul(max(dot(n, L).add(0.3), 0.0).div(1.3));
-    const [ts1, ts2] = terrSh(P);
-    const t1 = ts1.toVar();
-    const col = sun(U.uSun1Dir, U.uSun1Col).mul(t1).add(sun(U.uSun2Dir, U.uSun2Col).mul(ts2)).toVar();
-    col.addAssign(alb.mul(mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5))));
-    col.addAssign(shadeFill(alb, n, t1));
-    const dv = uLamp.xyz.sub(P).toVar();
-    const d2 = dot(dv, dv).toVar();
-    col.addAssign(alb.mul(uLampCol).mul(uLamp.w).mul(max(dot(n, dv.div(sqrt(d2))).add(0.25), 0.0).div(1.25)).div(d2.add(0.02)));
+    let col;
+    if (lightW) col = lightW.rigid({ alb, n, P, V: normalize(cameraPosition.sub(P)), lamp: uLamp, lampCol: uLampCol }).toVar();
+    else {
+      const sun = (L, Cc) => Cc.mul(smoothstep(-0.02, 0.02, L.y)).mul(alb).mul(max(dot(n, L).add(0.3), 0.0).div(1.3));
+      const [ts1, ts2] = terrSh(P);
+      const t1 = ts1.toVar();
+      col = sun(U.uSun1Dir, U.uSun1Col).mul(t1).add(sun(U.uSun2Dir, U.uSun2Col).mul(ts2)).toVar();
+      col.addAssign(alb.mul(mix(U.uAmbGround, U.uAmbSky, n.y.mul(0.5).add(0.5))));
+      col.addAssign(shadeFill(alb, n, t1));
+      const dv = uLamp.xyz.sub(P).toVar();
+      const d2 = dot(dv, dv).toVar();
+      col.addAssign(alb.mul(uLampCol).mul(uLamp.w).mul(max(dot(n, dv.div(sqrt(d2))).add(0.25), 0.0).div(1.25)).div(d2.add(0.02)));
+    }
     if (fog) fog(col, P, { pos: uLamp, col: uLampCol });
     return vec4(finish(col), 1.0);
   })();
@@ -412,7 +426,8 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     bob: 0, sway: 0, leanF: 0, leanS: 0, hood: 0, accF: 0, accR: 0, pvx: 0, pvz: 0, still: 0,
     tip: new THREE.Vector3(), tipMode: 'stand', planted: false, swingFrom: null, feet: 0,
     hang: new THREE.Vector3(), lamp: new THREE.Vector3(), lampD: new THREE.Vector3(0, -0.2, 0), lampV: new THREE.Vector3(), hv: new THREE.Vector3(), init: false,
-    hemLast: null, dragLast: null, flick: 0, slideSm: 0,
+    hemLast: null, dragLast: null, flick: 0, slideSm: 0, rideSm: 0,
+    fill: 0,              // the lights the lantern holds (lights.js), 0..about 1.3
     airSm: 0, landK: 0,   // the crest leap: airborne (smoothed), the last landing's weight 0..1
   };
   const M = new THREE.Matrix4(), Mi = new THREE.Matrix4(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
@@ -435,7 +450,9 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
   function update(dt, ws, { heading, angVel = 0, wind, t, wish = null, act = null }) {
     const stamps = [];
     const h = heading, fx = Math.cos(h), fz = Math.sin(h), rx = -fz, rz = fx;
-    const g = height(ws.x, ws.z);
+    // (a world may lay the hem on its own plane, world.hemPlane: [y, rise forward, rise right] at the centre)
+    const hp = hemPlane ? hemPlane(ws.x, ws.z, h) : null;
+    const g = hp ? hp[0] : height(ws.x, ws.z);
     // the crest leap: airborne, smoothed (quick off the sand, a little slower back onto it)
     const airNow = ws.airborne ? 1 : 0;
     st.airSm += (airNow - st.airSm) * (dt > 0 ? ease(dt, airNow > st.airSm ? 0.07 : 0.12) : 0);
@@ -444,7 +461,9 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     // the landing crouch: the body drops (about 0.12 m at a full landing) and recovers over 0.35 s
     const sl0 = ws.sinceLand ?? 99;
     const crouch = sl0 < 0.4 ? st.landK * sstep(0, 0.06, sl0) * (1 - sstep(0.06, 0.35, sl0)) : 0;
-    const slipBury = 0.035 * sstep(24, 31, ws.slopeDeg) * (1 - airS);
+    // (the hem buries itself in a slip face as the feet sink into it: walker.js WALK.sinkSlip, 0.045 on
+    // sand; a world whose feet do not sink there, Stormwall's ice, buries no hem there either)
+    const slipBury = 0.035 * (WALK.sinkSlip / 0.045) * sstep(24, 31, ws.slopeDeg) * (1 - airS);
     st.x = ws.x; st.z = ws.z; st.y = g - ws.sink * (1 - airS) - 0.01 + airH; st.heading = h;
     group.position.set(st.x, st.y, st.z);
     group.rotation.set(0, -h, 0);
@@ -461,12 +480,15 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     const aF = Math.max(-3, Math.min(3, ax * fx + az * fz)), aR = Math.max(-3, Math.min(3, ax * rx + az * rz));
     st.accF += (aF - st.accF) * k; st.accR += (aR - st.accR) * k;
     // the slope in the local frame
-    const [, gx, gz] = heightD(ws.x, ws.z);
-    const sF = gx * fx + gz * fz, sR = gx * rx + gz * rz;
+    const [, gx, gz] = hp ? [0, 0, 0] : heightD(ws.x, ws.z);
+    const sF = hp ? hp[1] : gx * fx + gz * fz, sR = hp ? hp[2] : gx * rx + gz * rz;
     // slide direction (downhill) in the local frame
     const sv = Math.hypot(ws.sx, ws.sz);
     const dF = sv > 0.01 ? (ws.sx * fx + ws.sz * fz) / sv : 0, dR = sv > 0.01 ? (ws.sx * rx + ws.sz * rz) / sv : 0;
     st.slideSm += (ws.sliding - st.slideSm) * ease(dt || 1e-3, 0.2);
+    // the ride (ride.js): low and forward over the way it goes, leaning into the carve
+    st.rideSm += ((ws.riding || 0) - st.rideSm) * ease(dt || 1e-3, 0.18);
+    const rd = st.rideSm, rv = rd > 0.001 ? Math.min(1, (ws.rideSpeed || 0) / 18) : 0;
     st.still = moving > 0.05 ? 0 : st.still + dt;
 
     // body: a clear bob (lowest at each footfall), the weight carried over the planted foot (a shift
@@ -479,11 +501,12 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     const land = Math.pow(Math.max(0, Math.cos(2 * gaitA)), 3);   // 1 at each footfall
     const climb = sstep(0.03, 0.2, sF) * gm * (1 - run);
     const bobT = -Math.cos(2 * gaitA) * (0.034 + 0.03 * run - 0.01 * climb) * gm - 0.012 * land * gm + 0.004 * Math.sin(t * 1.5) * breathe
-      - 0.07 * st.slideSm;
+      - 0.07 * st.slideSm - (0.08 + 0.07 * rv) * rd;
     const swayT = (0.042 - 0.012 * run) * Math.sin(gaitA) * gm + (reduced ? 0 : 0.006 * Math.sin(t * 0.55) * breathe);
     let leanFT = 0.03 * moving + 0.11 * run + Math.max(-0.08, Math.min(0.2, 0.5 * sF * moving)) + 0.02 * st.accF + (0.035 + 0.03 * run) * land * gm;
     let leanST = Math.max(-0.07, Math.min(0.07, 0.02 * angVel * walkSpeed)) + 0.01 * st.accR + 0.034 * Math.sin(gaitA - 0.25) * gm * (1 - 0.5 * run);
-    leanFT -= 0.24 * st.slideSm * dF; leanST -= 0.24 * st.slideSm * dR;     // sit back into the face
+    leanFT -= 0.24 * st.slideSm * dF * (1 - rd); leanST -= 0.24 * st.slideSm * dR * (1 - rd);
+    leanFT += rd * (0.14 + 0.2 * rv); leanST += rd * 0.46 * (ws.carve || 0);     // sit back into the face
     leanFT += reduced ? 0 : 0.004 * Math.sin(t * 0.7) * breathe;
     // the leap: leaning a little forward off the brink, back before landing; the crouch on landing
     leanFT += airS * (0.07 - 0.24 * fallN) + 0.06 * crouch;
@@ -510,12 +533,14 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
 
     // the wind in the local frame
     const wF = wind.dir[0] * fx + wind.dir[1] * fz, wR = wind.dir[0] * rx + wind.dir[1] * rz;
-    uWindL.value.set(wF, wR, wind.strength, reduced ? 0 : wind.gust);
-    uHoodW.value.set(wF, wR, sk * (reduced ? 0.8 : 0.7 + 0.5 * wind.gust));
+    // (riding, the wind of its own going takes the cloak and the hood: straight back)
+    const rw = rd * (0.35 + 0.65 * rv);
+    uWindL.value.set(lerp(wF, -1, rw), lerp(wR, -0.35 * (ws.carve || 0), rw), lerp(wind.strength, 1.15, rw), reduced ? 0 : lerp(wind.gust, 0.8, rw));
+    uHoodW.value.set(lerp(wF, -1, rw), lerp(wR, 0, rw), Math.max(sk * (reduced ? 0.8 : 0.7 + 0.5 * wind.gust), 0.75 * rw));
     uPose.value.set(st.bob, st.sway, st.leanF, st.leanS);
     uGait.value.set(gaitA, Math.min(1.5, walkSpeed / 1.6) * moving * (1 - 0.7 * st.slideSm) * (1 - airS), st.hood, reduced ? 0 : t);
     uRun.value = ws.running * (1 - st.slideSm);
-    uSlide.value.set(dF, dR, st.slideSm, (slipBury + 0.01) * (1 - airS));
+    uSlide.value.set(dF * (1 + 0.8 * rd * rv), dR, st.slideSm, (slipBury + 0.01) * (1 - airS));
     // in the air the hem is not laid on the slope under it
     uGround.value.set(sF * (1 - airS), sR * (1 - airS), st.accF, st.accR);
     // reduced motion: the leap keeps its pose (lean, crouch, staff), not the cloak's flare
@@ -555,8 +580,10 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
       st.planted = false;
       // dragged behind, uphill, as a brake
       const ux = -ws.sx / Math.max(sv, 0.01), uz = -ws.sz / Math.max(sv, 0.01);
-      const tx = ws.x + ux * 0.65 + rx * 0.3, tz = ws.z + uz * 0.65 + rz * 0.3;
-      approach(tx, height(tx, tz) - 0.03, tz, 10);
+      // (riding, further back and to the inside of the turn: a rudder)
+      const tb = 0.65 + 0.45 * rd, ts = 0.3 + rd * (0.3 + 0.35 * (ws.carve || 0));
+      const tx = ws.x + ux * tb + rx * ts, tz = ws.z + uz * tb + rz * ts;
+      approach(tx, height(tx, tz) - 0.03, tz, 10 + 40 * rd);
       st.tip.y = Math.min(st.tip.y, height(st.tip.x, st.tip.z) - 0.02);
       if (!st.dragLast) st.dragLast = [st.tip.x, st.tip.z];
       else if (Math.hypot(st.tip.x - st.dragLast[0], st.tip.z - st.dragLast[1]) > 0.15) {
@@ -620,7 +647,7 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
         const wf = reduced ? 0 : wind.strength * (0.4 + 0.6 * wind.gust);
         const acc = new THREE.Vector3(wind.dir[0] * wf, -9.81, wind.dir[1] * wf).sub(ap).addScaledVector(st.lampV, -damp);
         // sliding: the sand jolts the staff and the lantern swings hard
-        if (st.slideSm > 0.05) { const jt = t * 9.0 + i * 0.3; acc.x += st.slideSm * 22 * (Math.sin(jt * 1.7) + 0.6 * Math.sin(jt * 3.1 + 1)) * rx; acc.z += st.slideSm * 22 * (Math.sin(jt * 1.7) + 0.6 * Math.sin(jt * 3.1 + 1)) * rz; acc.y += st.slideSm * 14 * Math.sin(jt * 2.3); }
+        if (st.slideSm > 0.05 && rd < 0.5) { const jt = t * 9.0 + i * 0.3; acc.x += st.slideSm * 22 * (Math.sin(jt * 1.7) + 0.6 * Math.sin(jt * 3.1 + 1)) * rx; acc.z += st.slideSm * 22 * (Math.sin(jt * 1.7) + 0.6 * Math.sin(jt * 3.1 + 1)) * rz; acc.y += st.slideSm * 14 * Math.sin(jt * 2.3); }
         st.lampV.addScaledVector(acc, h4);
         st.lampD.addScaledVector(st.lampV, h4);
         st.lampD.multiplyScalar(Lc / Math.max(st.lampD.length(), 1e-4));          // the cord's length
@@ -636,8 +663,8 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     // the storm front: the pool brighter inside it (wind.storm.lamp), the glow sprite dimmed by the
     // dust between it and the eye (the glow in the dust itself is storm.js's)
     const lb = wind.storm ? wind.storm.lamp : 0;
-    uLamp.value.set(st.lamp.x, st.lamp.y, st.lamp.z, (st.pool ?? 1.6) * (1 + st.flick) * (st.visible ? 1 : 0) * (lb > 0 ? 1 + lb : 1));
-    uBody.value = (LAMP_BODY[curTime] ?? 1) * (1 + st.flick * 0.6) * (lb > 0 ? 1 + 0.5 * lb : 1);
+    uLamp.value.set(st.lamp.x, st.lamp.y, st.lamp.z, (st.pool ?? 1.6) * (1 + st.flick) * (st.visible ? 1 : 0) * (lb > 0 ? 1 + lb : 1) * (1 + 2.2 * st.fill));
+    uBody.value = (LAMP[curTime]?.body ?? LAMP_BODY[curTime] ?? 1) * (1 + st.flick * 0.6) * (lb > 0 ? 1 + 0.5 * lb : 1) * (1 + 0.9 * st.fill);
     uGlowT.value = wind.storm ? wind.storm.lampT : 1;
 
     // ---- the dunes' shadow at the figure's base and head (smoothed a little: the march is exact)
@@ -730,6 +757,7 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
 
   return {
     update, foot, land, strike, setTime: setTimeName, setVisible, reset, glowMat, glow, uGlow,
+    meshes: [group, staff, lampG],   // (scripts: the figure's meshes, for timing with them hidden)
     get state() { return { x: st.x, y: st.y, z: st.z, heading: st.heading, tip: st.tip.toArray(), planted: st.planted, mode: st.tipMode, lamp: st.lamp.toArray(), hang: st.hang.toArray(), bob: st.bob, sway: st.sway, leanF: st.leanF, still: st.still, air: st.airSm }; },
     triangles,
   };
