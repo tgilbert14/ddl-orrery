@@ -1844,6 +1844,52 @@ export function createTslMaterials(values, tex, opts = {}) {
     const jx = vec2(0.0).toVar(), jy = vec2(0.0).toVar();
     jx.assign(dFdx(xz)); jy.assign(dFdy(xz));
     const idet = float(1.0).div(select(abs(jx.x.mul(jy.y).sub(jx.y.mul(jy.x))).lessThan(1e-10), float(1e-10), jx.x.mul(jy.y).sub(jx.y.mul(jy.x)))).toVar();
+    // (lead2, walk) far off, a lead, its wet bank and a refrozen lead by the share of the pixel they cover, not by whatever the
+    // pixel's middle hit: a lead seen edge-on is a pixel or two high and its edges stepped a pixel at a time as the walker
+    // moved. fD is what the pixel spans ACROSS the edge (fw is mostly along the ray); leadK is 1 where that is coarse
+    const L2 = WALK && !PROF.has('nolead2');
+    const leadK = L2 ? float(0.0).toVar() : null, covW = L2 ? float(0.0).toVar() : null, covD = L2 ? float(0.0).toVar() : null, leadW = L2 ? float(0.0).toVar() : null;
+    const fD = L2 ? float(0.0).toVar() : null;
+    if (L2) {
+      const nE = normalize(select(less, B, A).zw.sub(select(less, A, B).zw)).toVar();
+      fD.assign(max(abs(dot(nE, jx)).add(abs(dot(nE, jy))), 1e-4));
+      // (the share of a strip of half width r that a pixel f wide, its middle u from the strip's line, covers)
+      const cover = (u1, f, r) => clamp(min(u1.add(f.mul(0.5)), r).sub(max(u1.sub(f.mul(0.5)), r.negate())).div(f), 0.0, 1.0);
+      // (how far out the open lead's wet dark ice goes, from its own numbers (iceGround: rimIn over wet[0] + wet[1] jag))
+      const wetR = (wv) => wv.x.add(wv.y.mul(0.5)).add(wv.y.mul(0.5).add(BANK ? bkW.z.mul(ICE.leadBank.w / ICE.seaBank.w) : 0.3).add(wv.z).mul(float(0.433).sub(wv.z.mul(0.41))));
+      const dark = float(0.0).toVar();
+      const seaLevel = step(abs(g.y), 1e-4).toVar();     // (not where a melt pool lies: its water stands at its own level)
+      If(and(kind.greaterThan(0.5), kind.lessThan(2.5)).and(g.y.greaterThan(-100.0)), () => {
+        leadK.assign(smoothstep(0.12, 0.4, fD).mul(seaLevel));
+        If(leadK.greaterThan(0.0), () => {
+          const open = kind.lessThan(1.5);
+          const wv = leadNoise(sE, hq).toVar();
+          const wRef = hq.mul(hq).mul(ICE.ref[1] - ICE.ref[0]).mul(sst(-0.5, 0.6, vnoise(vec2(sE.div(19.0).add(hq.mul(13.0)), 5.5))).mul(0.65).add(0.35)).add(ICE.ref[0]);
+          leadW.assign(select(open, wv.x, wRef));
+          covW.assign(select(open, cover(u, fD, wv.x), float(0.0)));
+          dark.assign(cover(u, fD, select(open, wetR(wv), wRef)));
+        });
+      });
+      // (a corner's other open leads cover their share of the pixel too: with the nearest edge's alone the water where
+      // leads meet was lost)
+      if (BANK && G0.XL) G0.XL.forEach((X, k) => If(X.x.lessThan(5e3).and(g.y.greaterThan(-100.0)), () => {
+        const du = k === 0 ? G0.CL.DU.xy : G0.CL.DU.zw;
+        const fX = max(abs(dot(du, jx)).add(abs(dot(du, jy))), 1e-4).toVar();
+        const rX = wetR(X.yzw).toVar();
+        const kX = smoothstep(0.12, 0.4, fX).mul(seaLevel).mul(float(1.0).sub(smoothstep(rX.add(fX.mul(0.5)), rX.add(fX.mul(0.5)).add(1.5), X.x))).toVar();
+        If(kX.greaterThan(0.0), () => {
+          leadK.assign(max(leadK, kX));
+          const cX = cover(X.x, fX, X.y).toVar();
+          If(cX.greaterThan(covW), () => { covW.assign(cX); });
+          leadW.assign(max(leadW, X.y));
+          dark.assign(max(dark, cover(X.x, fX, rX)));
+        });
+      }));
+      // (deep in the water by the height itself: a third lead past the corner's two, which the shares above do not know)
+      covW.assign(max(covW, smoothstep(-0.05, -0.3, g.x)));
+      // (what is dark and not water, as its share of the ice)
+      covD.assign(clamp(dark.sub(covW).div(max(float(1.0).sub(covW), 1e-3)), 0.0, 1.0));
+    }
     const slopeOf = (hv) => { const hx = dFdx(hv), hy = dFdy(hv); return vec2(hx.mul(jy.y).sub(hy.mul(jx.y)), jx.x.mul(hy).sub(jy.x.mul(hx))).mul(idet); };
     const gq = vec2(0.0).toVar();
     if (strip) {
@@ -1919,6 +1965,13 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (round eight) and the near ground's own relief (the lip, the fragments): its slope from the pixel
     // quad's differences of its height (taken at the top level; two more evaluations cost 0.6 ms)
     if (!strip) grad0.addAssign(slopeOf(G0.f));
+    // (lead2) a coarse pixel's slope beside a lead is the floe's: the quad's differences across the drop to the water drew the
+    // bank as a dark face one pixel and not the next
+    if (L2) grad0.assign(mix(grad0, gMicro, leadK));
+    // (lead2) and where a pixel spans metres of ground, the plates' and blocks' faces are far under it: their slope and their
+    // thin shadows fade to the plain's, they speckled the strip under the horizon as the camera turned
+    const farK = L2 ? smoothstep(0.8, 5.0, fw).toVar() : null;
+    if (L2 && !PROF.has('l2g')) grad0.assign(mix(grad0, gMicro, farK.mul(0.85)));
     const slope = length(grad0).toVar();
     const steep = smoothstep(0.35, 1.3, slope).toVar();
     // (walk 2) on the hummock: 0 off it, 1 on its mass. Its drifted flanks take snow, its broken faces
@@ -2011,7 +2064,8 @@ export function createTslMaterials(values, tex, opts = {}) {
     const patch = tnoise(vec2(pa.div(55.0), ab.y.div(4.5)).add(vec2(5.0, 2.0))).mul(0.62).add(fwK(tnoise(vec2((SWp ? pa.add(ab.y.mul(0.18)) : pa).div(13.0), ab.y.div(1.3))).mul(0.3), 1.3))
       .add(tnoise(xz.div(90.0)).mul(0.25)).add(fwK((WALK ? tnoise(vec2(ab.x.add(tailS.mul(0.35)).sub(SWp ? ab.y.mul(0.25) : 0.0).div(1.9), ab.y.div(0.6))) : tnoise(vec2(pa.div(3.0), ab.y.div(0.3)))).mul(0.07), 0.6)).toVar();
     if (DRW) drift = driftOf(max(u.add(isK(4.0).mul(patch).mul(1.4)), 0.0));
-    const thickF = float(1.0).sub(smoothstep(0.55, 0.95, thin).mul(0.92)).sub(step(0.5, thin).mul(step(thin, 0.7)).mul(0.45));
+    const thickF = float(1.0).sub(smoothstep(0.55, 0.95, thin).mul(0.92)).sub(step(0.5, thin).mul(step(thin, 0.7)).mul(0.45)).toVar();
+    if (L2) thickF.assign(mix(thickF, float(1.0), leadK));
     const snow0 = float(0.5).add(patch.mul(0.85)).add(tB.w.mul(0.15)).add(hS.mul(SW ? 2.2 : 1.0)).add(clamp(lee.mul(1.4), -0.6, 0.9)).add(drift.mul(0.9)).sub(steep.mul(0.7)).mul(thickF).toVar();
     // on the ridges: snow on the blocks' tops and between them, bare clean faces
     // (round eight) the snow's edge is crisp (a crust, not cotton). Round nine: a little more snow (round
@@ -2045,7 +2099,10 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (walk 4: on the hummock a fixed width: across the silhouette of one of its crests over its own far flank
     // a pixel quad spans two surfaces, and the snow's differences there drew a dotted line along every crest)
     if (WALK) snowW.assign(mix(snowW, float(0.1), smoothstep(0.0, 0.05, humK)));
+    // (lead2) the snow's edge as wide as snowA changes over a pixel, far off: the share of snow in it, not yes or no at its middle
+    if (L2 && !PROF.has('l2s')) { const sW = fwidth(snowA).mul(0.8).toVar(); snowW.assign(max(snowW, min(sW, 0.6).mul(smoothstep(0.15, 0.5, fw)))); }
     const snowM = smoothstep(float(0.5).sub(snowW), float(0.5).add(snowW), snowA).toVar();
+    if (L2) snowM.mulAssign(float(1.0).sub(leadK.mul(covD)));
     const rv0 = river(xz).toVar();
     // (round eight) the seam: the lit fracture, a strip of clear glazed ice scoured bare. Round nine: near
     // only (in far and after it read as a road), on the drifted joint a faded ridge leaves, entering from
@@ -2192,10 +2249,19 @@ export function createTslMaterials(values, tex, opts = {}) {
     // snow and the black water it reads as a bright line
     const albNew = mix(vec3(0.30, 0.33, 0.36), vec3(0.62, 0.66, 0.70), slush.mul(0.5).add(step(0.55, tF.w).mul(0.5))).mul(tI.w.mul(0.3).add(0.85));
     const albRef = vec3(0.035, 0.045, 0.055).mul(tF.w.mul(0.6).add(0.7)).add(vec3(0.5, 0.55, 0.6).mul(step(0.62, tF.w)).mul(0.25));
-    albIce.assign(mix(albIce, albRef, smoothstep(0.7, 0.85, thin).mul(step(thin, 0.9))));
-    albIce.assign(mix(albIce, albNew, step(0.9, thin)));
+    if (L2) {
+      const nr = float(1.0).sub(leadK);
+      albIce.assign(mix(albIce, albRef, mix(smoothstep(0.7, 0.85, thin).mul(step(thin, 0.9)), covD, leadK)));
+      albIce.assign(mix(albIce, albNew, step(0.9, thin).mul(nr)));
+    } else {
+      albIce.assign(mix(albIce, albRef, smoothstep(0.7, 0.85, thin).mul(step(thin, 0.9))));
+      albIce.assign(mix(albIce, albNew, step(0.9, thin)));
+    }
     // a plain joint: a fine crack only in stretches, mostly drifted over
-    const jc = isK(0.0).mul(float(1.0).sub(smoothstep(0.012, fw.mul(0.8).add(0.03), u))).mul(smoothstep(0.1, 0.5, vnoise(vec2(sE.div(2.3).add(hq.mul(29.0)), 6.6)))).toVar();
+    // (lead2: as wide as the pixel is across it, and fainter as it is spread wider than it is: it had stayed a full dark pixel
+    // at any distance, dashed along its length)
+    const jw2 = L2 ? fD.mul(0.8).add(0.03).toVar() : null;
+    const jc = isK(0.0).mul(float(1.0).sub(smoothstep(0.012, L2 ? jw2 : fw.mul(0.8).add(0.03), u))).mul(L2 ? min(float(0.06).div(jw2), 1.0) : float(1.0)).mul(smoothstep(0.1, 0.5, vnoise(vec2(sE.div(2.3).add(hq.mul(29.0)), 6.6)))).toVar();
     albIce.assign(mix(albIce, vec3(0.05, 0.22, 0.29), jc.mul(0.8)));
     // (round eight) the seam's clear ice: glazed, darker than the snow, deep blue-green, cloudy in places.
     // Round nine: depth in it (the baked fractures are cracks inside the ice, pale where they catch the
@@ -2270,6 +2336,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (round six: as strong as the look's key is a sun (uIce.x): under far's and near's overcast a
     // ridge casts only a soft, faint shade, not a hard ten-metre shadow)
     const shadow = step(d.mul(cS), 0.0).mul(smoothstep(Hs.mul(mix(1.6, 0.95, U.uIce.x)), Hs.mul(mix(0.1, 0.55, U.uIce.x)), Ds)).mul(U.uIce.x).toVar();
+    if (L2 && !PROF.has('l2h')) shadow.mulAssign(float(1.0).sub(farK.mul(0.75)));
     const keyVis = float(1.0).sub(shadow.mul(0.9));
     // (round six) under overcast the sky is brighter toward the band of light low on one side: the
     // small relief (sastrugi, scour, facets) facing that way takes more of it, so it reads without a sun
@@ -2382,7 +2449,7 @@ export function createTslMaterials(values, tex, opts = {}) {
     col.mulAssign(mix(vec3(1.0), vec3(0.42, 0.56, 0.78), cav.mul(0.8)));
 
     // ---- gloss: bare ice shows a soft, blurred sky at glancing angles; refrozen and new ice are glassy
-    const rough = mix(mix(mix(float(0.07), float(0.04), smoothstep(0.5, 0.85, thin)), float(0.07), inSC), float(0.6), snowM).toVar();
+    const rough = mix(mix(mix(float(0.07), float(0.04), L2 ? mix(smoothstep(0.5, 0.85, thin), covD, leadK) : smoothstep(0.5, 0.85, thin)), float(0.07), inSC), float(0.6), snowM).toVar();
     const fr = pow(float(1.0).sub(ndv), 5.0).mul(0.96).add(0.04);
     const nG = normalize(mix(vec3(0.0, 1.0, 0.0), n, 0.5)).toVar();
     const Rs = reflect(rd, nG).toVar();
@@ -2583,7 +2650,10 @@ export function createTslMaterials(values, tex, opts = {}) {
     // (round nine) far out in the loose pack a pixel spans many floes along the ray: there the water's share
     // is the share of floes gone (floeLevel: h2 > 1.04 - 1.1 o), and the ice's part a drifted floe, not
     // whatever one point sampled (the point samples drew the far sea in streaks)
+    if (L2) wAmt.assign(mix(wAmt, covW, leadK));
     const kAA = smoothstep(1.5, 8.0, fw).mul(smoothstep(0.03, 0.25, oW)).toVar();
+    // (lead2: metres into the lead, for a coarse pixel some way in wherever its middle fell)
+    const gzL = L2 ? mix(g.z, max(leadW.sub(u), leadW.mul(0.4)), leadK).toVar() : g.z;
     col.assign(mix(col, lightOnS(albSnow.mul(0.97), vec3(0.0, 1.0, 0.0), 1.0).mul(0.96), kAA.mul(wAmt)));
     wAmt.assign(mix(wAmt, clamp(oW.mul(1.1).sub(0.04), 0.0, 1.0), kAA));
     const outc = col.toVar();
@@ -2624,9 +2694,9 @@ export function createTslMaterials(values, tex, opts = {}) {
       // water joined to it: there g.z, metres into the lead from its rim, is 0, so rays toward that rim met a bank
       // at distance 0 and rays away from it one across the lead, and the bank's share jumped along the ray that
       // runs with the lead: a hard vertical seam in the water)
-      If(WALK ? and(isK(1.0).greaterThan(0.5), g.z.greaterThan(0.0)) : isK(1.0).greaterThan(0.5), () => {
+      If(WALK ? and(isK(1.0).greaterThan(0.5), gzL.greaterThan(0.0)) : isK(1.0).greaterThan(0.5), () => {
         const c = dot(normalize(R.xz), nC).mul(sign(d)).toVar();
-        const across = select(c.greaterThan(0.0), g.z, g.z.add(u.mul(2.0)));
+        const across = select(c.greaterThan(0.0), gzL, gzL.add(u.mul(2.0)));
         const D = across.div(max(abs(c), 0.05)).toVar();
         const hb = float(0.32).add(tI.x.mul(0.06)).add(vnoise(vec2(sE.div(1.7), 3.3)).mul(0.08));
         const tanE = R.y.div(max(length(R.xz), 1e-4));
@@ -2650,9 +2720,9 @@ export function createTslMaterials(values, tex, opts = {}) {
       // band at the foot of the sky where the pack ends
       water.assign(mix(water, min(water, fc.mul(0.3)).add(deep), sea.mul(0.85)));
       // slush along the rim, and loose fragments of ice floating near it
-      const wd = g.z.toVar();                                    // metres into the water from the rim
+      const wd = gzL.toVar();                                    // metres into the water from the rim
       const rimS = exp(wd.negate().div(0.12)).mul(slush.mul(0.7).add(0.3)).mul(float(1.0).sub(kAA));
-      water.assign(mix(water, lightOnS(vec3(0.16, 0.17, 0.18), vec3(0.0, 1.0, 0.0), 1.0).add(refl.mul(0.05)), rimS.mul(0.55)));
+      water.assign(mix(water, lightOnS(vec3(0.16, 0.17, 0.18), vec3(0.0, 1.0, 0.0), 1.0).add(refl.mul(0.05)), rimS.mul(L2 ? float(1.0).sub(leadK) : float(1.0)).mul(0.55)));
       const fq = rot(xz, 0.4).div(0.6).toVar();
       const fcell = floor(fq).toVar();
       const fi = int(fcell.x), fj = int(fcell.y);
