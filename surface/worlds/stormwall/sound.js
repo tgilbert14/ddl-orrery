@@ -766,7 +766,9 @@ export function createSound(opts = {}) {
     const cl = MIX.cloak * P.cloak * Math.pow(k, 1.3) * (0.6 + 0.6 * clamp(st.speed / 3)) * (0.8 + 0.4 * st.gust) * (1 - 0.85 * dome);
     set(L.cloak.v.gain, cl, tau); set(L.cloak.depth.gain, cl * 0.6, tau);
     set(L.cloak.bp.frequency, 550 + 450 * Math.min(k, 1.6) + 200 * clamp(st.speed / 3), tau);
-    set(L.slide.v.gain, 0.08 * st.sliding, 0.1);
+    // (the ride: a blade's hiss, higher and harder with speed)
+    set(L.slide.v.gain, 0.08 * st.sliding * (1 + 0.6 * clamp((st.speed - 5) / 12)), 0.1);
+    if (st.speed > 5) set(L.slide.bp.frequency, 2000 + 1700 * clamp((st.speed - 5) / 12), 0.15); else set(L.slide.bp.frequency, 2600, 0.3);
     // the dome: the outer world as if a door closed (fast down, slower back), the staff's ring, a close pressure
     const dT = st.domeIn > st.dome ? 0.25 : 0.6;
     set(g.domeV.gain, lerp(1, MIX.dome.duck, dome), dT);
@@ -1026,6 +1028,32 @@ export function createSound(opts = {}) {
     } catch { /* silent */ }
   }
 
+  // the lantern takes a light (engine lights.js; k 0..1, how full it is): a breath through frost over a low swell that
+  // deepens as it fills. No bell, no tune
+  function gather(k = 0) {
+    if (!alive()) return;
+    try {
+      const t0 = now(), r = rndStep(), q = clamp(k);
+      const src = ctx.createBufferSource(); src.buffer = gatherNoise(); src.loop = true;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 2.2;
+      bp.frequency.setValueAtTime(700 + 200 * r, t0); bp.frequency.exponentialRampToValueAtTime(2300 + 600 * r, t0 + 0.26);
+      const v = ctx.createGain(); v.gain.setValueAtTime(0.0001, t0); v.gain.exponentialRampToValueAtTime(0.06, t0 + 0.24); v.gain.setTargetAtTime(0.0001, t0 + 0.25, 0.06);
+      src.connect(bp); bp.connect(v); v.connect(g.stepBus); src.start(t0, r); src.stop(t0 + 0.8);
+      const o = ctx.createOscillator(), og = ctx.createGain(); o.type = 'sine';
+      o.frequency.setValueAtTime(66 - 20 * q + 4 * r, t0); o.frequency.linearRampToValueAtTime(55 - 18 * q, t0 + 1.0);
+      og.gain.setValueAtTime(0.0001, t0); og.gain.exponentialRampToValueAtTime(0.1 + 0.1 * q, t0 + 0.22); og.gain.setTargetAtTime(0.0001, t0 + 0.26, 0.24);
+      o.connect(og); og.connect(g.stepBus); o.start(t0); o.stop(t0 + 1.8);
+      o.onended = () => { try { v.disconnect(); og.disconnect(); } catch { /* gone */ } };
+    } catch { /* silent */ }
+  }
+  let gatherBuf = null;
+  function gatherNoise() {
+    if (gatherBuf) return gatherBuf;
+    gatherBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = gatherBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = rndStep() * 2 - 1;
+    return gatherBuf;
+  }
+
   function setMuted(m) {
     muted = !!m;
     if (!ctx || !g || dead) return;
@@ -1053,5 +1081,5 @@ export function createSound(opts = {}) {
   function stats() { return { ...counts, ice: iceLog.slice(), state: ctx ? ctx.state : 'none', water: { ...st.water, near: st.waterNear }, w: { ...st.w } }; }
   function test(kind, dist = 600, bearing = 0) { if (!alive()) return null; return playIce(kind, dist, bearing); }
 
-  return { start, update, step, land, strike, setMuted, dispose, stats, test };
+  return { start, update, step, land, strike, gather, setMuted, dispose, stats, test };
 }

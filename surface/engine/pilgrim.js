@@ -426,7 +426,8 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     bob: 0, sway: 0, leanF: 0, leanS: 0, hood: 0, accF: 0, accR: 0, pvx: 0, pvz: 0, still: 0,
     tip: new THREE.Vector3(), tipMode: 'stand', planted: false, swingFrom: null, feet: 0,
     hang: new THREE.Vector3(), lamp: new THREE.Vector3(), lampD: new THREE.Vector3(0, -0.2, 0), lampV: new THREE.Vector3(), hv: new THREE.Vector3(), init: false,
-    hemLast: null, dragLast: null, flick: 0, slideSm: 0,
+    hemLast: null, dragLast: null, flick: 0, slideSm: 0, rideSm: 0,
+    fill: 0,              // the lights the lantern holds (lights.js), 0..about 1.3
     airSm: 0, landK: 0,   // the crest leap: airborne (smoothed), the last landing's weight 0..1
   };
   const M = new THREE.Matrix4(), Mi = new THREE.Matrix4(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
@@ -485,6 +486,9 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     const sv = Math.hypot(ws.sx, ws.sz);
     const dF = sv > 0.01 ? (ws.sx * fx + ws.sz * fz) / sv : 0, dR = sv > 0.01 ? (ws.sx * rx + ws.sz * rz) / sv : 0;
     st.slideSm += (ws.sliding - st.slideSm) * ease(dt || 1e-3, 0.2);
+    // the ride (ride.js): low and forward over the way it goes, leaning into the carve
+    st.rideSm += ((ws.riding || 0) - st.rideSm) * ease(dt || 1e-3, 0.18);
+    const rd = st.rideSm, rv = rd > 0.001 ? Math.min(1, (ws.rideSpeed || 0) / 18) : 0;
     st.still = moving > 0.05 ? 0 : st.still + dt;
 
     // body: a clear bob (lowest at each footfall), the weight carried over the planted foot (a shift
@@ -497,11 +501,12 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     const land = Math.pow(Math.max(0, Math.cos(2 * gaitA)), 3);   // 1 at each footfall
     const climb = sstep(0.03, 0.2, sF) * gm * (1 - run);
     const bobT = -Math.cos(2 * gaitA) * (0.034 + 0.03 * run - 0.01 * climb) * gm - 0.012 * land * gm + 0.004 * Math.sin(t * 1.5) * breathe
-      - 0.07 * st.slideSm;
+      - 0.07 * st.slideSm - (0.08 + 0.07 * rv) * rd;
     const swayT = (0.042 - 0.012 * run) * Math.sin(gaitA) * gm + (reduced ? 0 : 0.006 * Math.sin(t * 0.55) * breathe);
     let leanFT = 0.03 * moving + 0.11 * run + Math.max(-0.08, Math.min(0.2, 0.5 * sF * moving)) + 0.02 * st.accF + (0.035 + 0.03 * run) * land * gm;
     let leanST = Math.max(-0.07, Math.min(0.07, 0.02 * angVel * walkSpeed)) + 0.01 * st.accR + 0.034 * Math.sin(gaitA - 0.25) * gm * (1 - 0.5 * run);
-    leanFT -= 0.24 * st.slideSm * dF; leanST -= 0.24 * st.slideSm * dR;     // sit back into the face
+    leanFT -= 0.24 * st.slideSm * dF * (1 - rd); leanST -= 0.24 * st.slideSm * dR * (1 - rd);
+    leanFT += rd * (0.14 + 0.2 * rv); leanST += rd * 0.46 * (ws.carve || 0);     // sit back into the face
     leanFT += reduced ? 0 : 0.004 * Math.sin(t * 0.7) * breathe;
     // the leap: leaning a little forward off the brink, back before landing; the crouch on landing
     leanFT += airS * (0.07 - 0.24 * fallN) + 0.06 * crouch;
@@ -528,12 +533,14 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
 
     // the wind in the local frame
     const wF = wind.dir[0] * fx + wind.dir[1] * fz, wR = wind.dir[0] * rx + wind.dir[1] * rz;
-    uWindL.value.set(wF, wR, wind.strength, reduced ? 0 : wind.gust);
-    uHoodW.value.set(wF, wR, sk * (reduced ? 0.8 : 0.7 + 0.5 * wind.gust));
+    // (riding, the wind of its own going takes the cloak and the hood: straight back)
+    const rw = rd * (0.35 + 0.65 * rv);
+    uWindL.value.set(lerp(wF, -1, rw), lerp(wR, -0.35 * (ws.carve || 0), rw), lerp(wind.strength, 1.15, rw), reduced ? 0 : lerp(wind.gust, 0.8, rw));
+    uHoodW.value.set(lerp(wF, -1, rw), lerp(wR, 0, rw), Math.max(sk * (reduced ? 0.8 : 0.7 + 0.5 * wind.gust), 0.75 * rw));
     uPose.value.set(st.bob, st.sway, st.leanF, st.leanS);
     uGait.value.set(gaitA, Math.min(1.5, walkSpeed / 1.6) * moving * (1 - 0.7 * st.slideSm) * (1 - airS), st.hood, reduced ? 0 : t);
     uRun.value = ws.running * (1 - st.slideSm);
-    uSlide.value.set(dF, dR, st.slideSm, (slipBury + 0.01) * (1 - airS));
+    uSlide.value.set(dF * (1 + 0.8 * rd * rv), dR, st.slideSm, (slipBury + 0.01) * (1 - airS));
     // in the air the hem is not laid on the slope under it
     uGround.value.set(sF * (1 - airS), sR * (1 - airS), st.accF, st.accR);
     // reduced motion: the leap keeps its pose (lean, crouch, staff), not the cloak's flare
@@ -573,8 +580,10 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
       st.planted = false;
       // dragged behind, uphill, as a brake
       const ux = -ws.sx / Math.max(sv, 0.01), uz = -ws.sz / Math.max(sv, 0.01);
-      const tx = ws.x + ux * 0.65 + rx * 0.3, tz = ws.z + uz * 0.65 + rz * 0.3;
-      approach(tx, height(tx, tz) - 0.03, tz, 10);
+      // (riding, further back and to the inside of the turn: a rudder)
+      const tb = 0.65 + 0.45 * rd, ts = 0.3 + rd * (0.3 + 0.35 * (ws.carve || 0));
+      const tx = ws.x + ux * tb + rx * ts, tz = ws.z + uz * tb + rz * ts;
+      approach(tx, height(tx, tz) - 0.03, tz, 10 + 40 * rd);
       st.tip.y = Math.min(st.tip.y, height(st.tip.x, st.tip.z) - 0.02);
       if (!st.dragLast) st.dragLast = [st.tip.x, st.tip.z];
       else if (Math.hypot(st.tip.x - st.dragLast[0], st.tip.z - st.dragLast[1]) > 0.15) {
@@ -638,7 +647,7 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
         const wf = reduced ? 0 : wind.strength * (0.4 + 0.6 * wind.gust);
         const acc = new THREE.Vector3(wind.dir[0] * wf, -9.81, wind.dir[1] * wf).sub(ap).addScaledVector(st.lampV, -damp);
         // sliding: the sand jolts the staff and the lantern swings hard
-        if (st.slideSm > 0.05) { const jt = t * 9.0 + i * 0.3; acc.x += st.slideSm * 22 * (Math.sin(jt * 1.7) + 0.6 * Math.sin(jt * 3.1 + 1)) * rx; acc.z += st.slideSm * 22 * (Math.sin(jt * 1.7) + 0.6 * Math.sin(jt * 3.1 + 1)) * rz; acc.y += st.slideSm * 14 * Math.sin(jt * 2.3); }
+        if (st.slideSm > 0.05 && rd < 0.5) { const jt = t * 9.0 + i * 0.3; acc.x += st.slideSm * 22 * (Math.sin(jt * 1.7) + 0.6 * Math.sin(jt * 3.1 + 1)) * rx; acc.z += st.slideSm * 22 * (Math.sin(jt * 1.7) + 0.6 * Math.sin(jt * 3.1 + 1)) * rz; acc.y += st.slideSm * 14 * Math.sin(jt * 2.3); }
         st.lampV.addScaledVector(acc, h4);
         st.lampD.addScaledVector(st.lampV, h4);
         st.lampD.multiplyScalar(Lc / Math.max(st.lampD.length(), 1e-4));          // the cord's length
@@ -654,8 +663,8 @@ export function createPilgrim({ U, shade, scene, reduced = false, fog = null, ey
     // the storm front: the pool brighter inside it (wind.storm.lamp), the glow sprite dimmed by the
     // dust between it and the eye (the glow in the dust itself is storm.js's)
     const lb = wind.storm ? wind.storm.lamp : 0;
-    uLamp.value.set(st.lamp.x, st.lamp.y, st.lamp.z, (st.pool ?? 1.6) * (1 + st.flick) * (st.visible ? 1 : 0) * (lb > 0 ? 1 + lb : 1));
-    uBody.value = (LAMP[curTime]?.body ?? LAMP_BODY[curTime] ?? 1) * (1 + st.flick * 0.6) * (lb > 0 ? 1 + 0.5 * lb : 1);
+    uLamp.value.set(st.lamp.x, st.lamp.y, st.lamp.z, (st.pool ?? 1.6) * (1 + st.flick) * (st.visible ? 1 : 0) * (lb > 0 ? 1 + lb : 1) * (1 + 2.2 * st.fill));
+    uBody.value = (LAMP[curTime]?.body ?? LAMP_BODY[curTime] ?? 1) * (1 + st.flick * 0.6) * (lb > 0 ? 1 + 0.5 * lb : 1) * (1 + 0.9 * st.fill);
     uGlowT.value = wind.storm ? wind.storm.lampT : 1;
 
     // ---- the dunes' shadow at the figure's base and head (smoothed a little: the march is exact)

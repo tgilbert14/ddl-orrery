@@ -51,6 +51,9 @@ export const FOLLOW = {
   // drySlide: the player's orbit, turned toward the water, stops at the limit itself (searched along the turn)
   // instead of where the frame before left it, and so slides along the limit as the limit moves
   dryHold: false, drySlide: false,
+  // the ride (ride.js): the boom behind the way it goes, let out with speed ([slow, at rideTop m/s], m); how quickly it
+  // swings there (per s, at most rideSwing rad/s) after rideAfter s without the player's own look
+  ride: [6.6, 10.5], rideTop: 18, rideTurn: 2.4, rideSwing: 2.0, rideAfter: 0.6, rideElev: 0.14, rideRoll: 0.07,
 };
 
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -63,6 +66,7 @@ export function createFollow({ reduced = false } = {}) {
     still: 0, sinceLook: 99, init: false, raised: 0, shortened: 0, lift: 0, shake: 0, towardOff: null,
     look: [0, 0, 0], viewYaw: 0, viewPitch: 0, base: [0, 0, 0],
     sm: 0, cut: false, slideOn: false, slideSide: 1, slideOff: 0, slideElev: 0, sdir: [1, 0], fig: [0, 0, 0], gv: 0, lv: [0, 0],
+    ride: 0, roll: 0,
     air: 0, cap: Infinity, dryYaw: null, dryAge: 0,
   };
 
@@ -173,6 +177,10 @@ export function createFollow({ reduced = false } = {}) {
   // shake 0..1 (at most 0.3 degrees) }; look: { dx, dy } radians
   function update(dt, f, look) {
     if (!s.init) snap(f);
+    // (the ride: eased in and out; every use below is nothing at 0)
+    if (dt > 0) { s.ride += ((f.riding ? 1 : 0) - s.ride) * (1 - Math.exp(-dt / 0.35)); if (s.ride < 1e-3 && !f.riding) s.ride = 0; }
+    const rk = s.ride, rs = clamp(f.speed / FOLLOW.rideTop, 0, 1), dry = water && rk === 0;
+    s.roll += ((reduced ? 0 : (f.carve || 0) * rk * rs * FOLLOW.rideRoll) - s.roll) * (1 - Math.exp(-dt / 0.25)); if (rk === 0 && Math.abs(s.roll) < 1e-5) s.roll = 0;
     // the crest leap (none of it under reduced motion: the camera does as it would without the leap)
     const airOn = !reduced && f.airborne ? 1 : 0;
     if (dt > 0) s.air += (airOn - s.air) * (1 - Math.exp(-dt / (airOn > s.air ? FOLLOW.airIn : FOLLOW.airOutTau)));
@@ -221,7 +229,7 @@ export function createFollow({ reduced = false } = {}) {
         // (world.water) the player's orbit stops at the water: a turn that would put the boom's end over it, and
         // leave less dry ground behind the figure than now, is not taken
         let dx = look.dx;
-        if (water && dx) {
+        if (dry && dx) {
           const ce = Math.cos(s.elev), need = s.Lt * FOLLOW.dryMin * ce;
           const r1 = dryReach(f.x, f.z, s.yaw + dx, need), r0 = dryReach(f.x, f.z, s.yaw, need);
           if (r1 < need - 0.01 && r1 < r0 - 0.01) {
@@ -255,7 +263,13 @@ export function createFollow({ reduced = false } = {}) {
     const moving = f.speed > 0.3;
     s.still = moving ? 0 : s.still + dt;
     // swing gently behind a walker who has been moving for a while without the player orbiting
-    if (!reduced && moving && f.travelYaw !== null && s.sinceLook > FOLLOW.swingAfter) {
+    if (f.riding) {
+      if (!reduced && f.travelYaw !== null && s.sinceLook > FOLLOW.rideAfter) {
+        const ease = clamp((s.sinceLook - FOLLOW.rideAfter) / 0.8, 0, 1);
+        s.yaw = wrapPi(s.yaw + clamp(wrapPi(f.travelYaw - s.yaw) * FOLLOW.rideTurn, -FOLLOW.rideSwing, FOLLOW.rideSwing) * ease * dt);
+        s.elev += (FOLLOW.rideElev - s.elev) * (1 - Math.exp(-dt / 1.5)) * ease;
+      }
+    } else if (!reduced && moving && f.travelYaw !== null && s.sinceLook > FOLLOW.swingAfter) {
       const d = wrapPi(f.travelYaw - s.yaw);
       if (Math.abs(d) < 1.9) s.yaw = wrapPi(s.yaw + clamp(d, -1, 1) * FOLLOW.swingRate * Math.min(1, f.speed / 1.6) * dt);
     }
@@ -265,6 +279,7 @@ export function createFollow({ reduced = false } = {}) {
       if (s.still > FOLLOW.idleWide) Lt = FOLLOW.wide;
       Lt += (FOLLOW.close - FOLLOW.boom) * f.running;
     }
+    if (f.riding) Lt = reduced ? FOLLOW.ride[1] : FOLLOW.ride[0] + (FOLLOW.ride[1] - FOLLOW.ride[0]) * rs;
     if (!moving && !reduced) Lt = Math.max(Lt, s.L);   // standing never pulls the camera back in
     Lt += FOLLOW.airOut * airK;
     // the storm front: inside it the boom comes in (to f.stormBoom m), so the figure and its lantern
@@ -278,7 +293,7 @@ export function createFollow({ reduced = false } = {}) {
     const tauL = Lt > s.L ? (airK > 0.1 ? 0.7 : 2.2) : 0.9;
     s.L += (Lt - s.L) * (1 - Math.exp(-dt / tauL));
     // (world.water) the boom's end over dry ground: shortened, and past dryMin swung round, both eased
-    if (water && dt > 0) {
+    if (dry && dt > 0) {
       const ce = Math.cos(s.elev), need = Lt * FOLLOW.dryMin * ce;
       // (dryHold) the stretch of dry ground the boom's end is on: it stays on it (it may not grow across water to the
       // next, nor shorten across water to a nearer one); null while the end is over water (then as before)
@@ -319,11 +334,13 @@ export function createFollow({ reduced = false } = {}) {
     }
     // the pivot: no bob, smoothed (faster across, slower in height). In a leap it follows the figure
     // itself, more slowly, so the drop shows in frame
-    const pt = [f.x, f.ground + (airOn ? f.airHeight || 0 : 0) + FOLLOW.pivotUp, f.z];
+    // (the ride: at its speeds the springs' own lag would leave the figure far ahead, so most of it is fed forward)
+    const pt = [f.x, f.ground + (airOn || f.riding ? f.airHeight || 0 : 0) + FOLLOW.pivotUp, f.z];
+    const rvx = rk > 0 && f.vel ? f.vel[0] * rk : 0, rvz = rk > 0 && f.vel ? f.vel[1] * rk : 0;
     if (dt > 0) {
-      [s.piv[0], s.pv[0]] = spring(s.piv[0], s.pv[0], pt[0], 9, dt);
-      [s.piv[2], s.pv[2]] = spring(s.piv[2], s.pv[2], pt[2], 9, dt);
-      [s.piv[1], s.pv[1]] = spring(s.piv[1], s.pv[1], pt[1], (4.5 + 4.5 * s.sm) * (1 - (1 - FOLLOW.airLag) * airK), dt);
+      [s.piv[0], s.pv[0]] = spring(s.piv[0], s.pv[0], pt[0] + rvx * (2 / 9), 9, dt);
+      [s.piv[2], s.pv[2]] = spring(s.piv[2], s.pv[2], pt[2] + rvz * (2 / 9), 9, dt);
+      [s.piv[1], s.pv[1]] = spring(s.piv[1], s.pv[1], pt[1], (4.5 + 4.5 * Math.max(s.sm, rk)) * (1 - (1 - FOLLOW.airLag) * airK * (1 - 0.8 * rk)), dt);
     }
     // in a leap the boom also tilts up a little, so the landing past a brink is seen over its lip
     const b = clearBoom(s.piv, s.yaw, Math.min(FOLLOW.elevMax, s.evUp ? s.elev + FOLLOW.airTilt * airK + s.evUp : s.elev + FOLLOW.airTilt * airK), s.L);
@@ -350,12 +367,13 @@ export function createFollow({ reduced = false } = {}) {
       if (ny > b.c[1]) b.c[1] += (ny - b.c[1]) * (1 - relax);
     }
     if (dt > 0) {
-      [s.cam[0], s.cv[0]] = spring(s.cam[0], s.cv[0], b.c[0], FOLLOW.omega, dt);
-      [s.cam[2], s.cv[2]] = spring(s.cam[2], s.cv[2], b.c[2], FOLLOW.omega, dt);
+      const om = FOLLOW.omega + 2.3 * rk, ld = 1.7 / om;
+      [s.cam[0], s.cv[0]] = spring(s.cam[0], s.cv[0], b.c[0] + rvx * ld, om, dt);
+      [s.cam[2], s.cv[2]] = spring(s.cam[2], s.cv[2], b.c[2] + rvz * ld, om, dt);
       // height: for where the camera is now (it trails the boom), not only where the boom ends
       const nyc = needY(s.piv, s.cam[0], s.cam[2]);
       const yT = Math.max(b.c[1], b.c[1] + (nyc - b.c[1]) * (1 - relax));
-      const wy = yT > s.cam[1] ? FOLLOW.omegaUp : FOLLOW.omegaDown;
+      const wy = yT > s.cam[1] ? FOLLOW.omegaUp : FOLLOW.omegaDown + 2.6 * rk;
       [s.cam[1], s.cv[1]] = spring(s.cam[1], s.cv[1], yT, wy + (FOLLOW.omega - wy) * sm * (1 - airK), dt);
     }
     if (s.cut) {   // a cut: no glide to the new view
@@ -366,7 +384,7 @@ export function createFollow({ reduced = false } = {}) {
     // (world.water) the camera itself, trailing its boom on the spring (a fast turn sweeps it along a chord
     // inside the boom's arc), is drawn in toward the pivot while it is over water, at most dryPull m/s more
     // than its spring, so it never jumps (a last guard: the boom's margin keeps it from acting at a bank)
-    if (water && dt > 0 && water(s.cam[0], s.cam[2])) {
+    if (dry && dt > 0 && water(s.cam[0], s.cam[2])) {
       const dx = s.piv[0] - s.cam[0], dz = s.piv[2] - s.cam[2], dl = Math.hypot(dx, dz) || 1;
       for (let d = 0.25; d < dl; d += 0.25) if (!water(s.cam[0] + dx / dl * d, s.cam[2] + dz / dl * d)) {
         const m = Math.min(d + 0.25, FOLLOW.dryPull * dt);

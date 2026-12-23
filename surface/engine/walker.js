@@ -7,13 +7,15 @@
 //     third person only: wish [x, z] (a world direction, length 0..1, replaces fwd/strafe) and
 //     face bool (walk only where you face: the wish is projected onto the heading, and the caller
 //     turns the heading toward s.wishX, s.wishZ at a limited rate), climbStride k (third person:
-//     the stride is divided by 1 + k * rise per metre while walking uphill) }
+//     the stride is divided by 1 + k * rise per metre while walking uphill), glide bool (third person: the ride,
+//     ride.js) }
 // and the walker reports footfalls (for prints and sound) and slide marks (for the trough) as events.
 //
 // Units: metres, seconds, radians. Heading is the look test's convention: x toward z, forward is
 // (cos h, sin h), right is (-sin h, cos h).
 
 import { height, heightD, WIND, DEG, blocked } from './world.js';
+import { createRide } from './ride.js';
 
 export const WALK = {
   eye: 1.7,             // eye above the ground under the feet (before sink and bob)
@@ -172,6 +174,7 @@ export function createWalker({ x, z, headingDeg = 0, pitchDeg = 0, reducedMotion
     feetY: height(x, z), air: null,
   };
   s.eyeY = s.ground + WALK.eye - s.sink;
+  const ride = createRide(s, { reduced: reducedMotion });   // the ride (ride.js): third person, intent.glide held
   let lipPrev = null;   // the crest leap: the rise per metre along the run at the end of the last frame
   let lipState = 0;     // ... 0 looking for a lip, 1 past the lip of a brink too round for the spring
                         // there, 2 given up on this brink (both until the slope rises past lipDeg again)
@@ -200,6 +203,20 @@ export function createWalker({ x, z, headingDeg = 0, pitchDeg = 0, reducedMotion
     // ---- look
     s.yaw = wrapPi(s.yaw + (intent.turn || 0) * WALK.turnRate * dt + (intent.lookX || 0));
     s.pitch = clamp(s.pitch + (intent.lookY || 0), WALK.pitchMin, WALK.pitchMax);
+
+    // ---- the ride, in place of all the walking below (never begun by standing still: the key is the staff's there)
+    if (ride.active && !intent.leap) ride.stop();
+    if (intent.leap && (ride.active || (intent.glide && (s.speed > 0.5 || intent.glideGo || (intent.wish && Math.hypot(intent.wish[0], intent.wish[1]) > 0.1))))) {
+      lipPrev = null; lipState = 0; s.target = null;
+      ride.update(dt, intent, events);
+      s.wishX = intent.wish ? intent.wish[0] : 0; s.wishZ = intent.wish ? intent.wish[1] : 0;
+      s.sink += (WALK.sinkBase - s.sink) * (1 - Math.exp(-dt / 0.1)); s.bob = 0; s.swayX = 0;
+      s.groundPoint = height(s.x, s.z); s.ground = footHeight(s.x, s.z);
+      s.eyeY = s.ground + s.airHeight + WALK.eye - s.sink;
+      s.exposureT += dt;
+      if (s.exposureT > 0.25) { s.exposureT = 0; s.exposure += (exposureAt(s.x, s.z) - s.exposure) * 0.5; }
+      return events;
+    }
 
     // ---- the wish: keys or thumb, else the tap target
     const fx = Math.cos(s.yaw), fz = Math.sin(s.yaw), rx = -fz, rz = fx;
@@ -448,7 +465,7 @@ export function createWalker({ x, z, headingDeg = 0, pitchDeg = 0, reducedMotion
     if (p.z !== undefined) s.z = p.z;
     if (p.headingDeg !== undefined) s.yaw = p.headingDeg * DEG;
     if (p.pitchDeg !== undefined) s.pitch = p.pitchDeg * DEG;
-    s.vx = s.vz = s.sx = s.sz = 0; s.target = null;
+    s.vx = s.vz = s.sx = s.sz = 0; s.target = null; ride.stop();
     s.airborne = 0; s.air = null; s.airHeight = 0; s.airVy = 0; s.sinceLand = 99; lipPrev = null; lipState = 0;
     s.ground = footHeight(s.x, s.z); s.groundPoint = height(s.x, s.z); s.feetY = s.groundPoint;
     s.exposure = exposureAt(s.x, s.z);

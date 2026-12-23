@@ -1095,6 +1095,8 @@ export function createColossus({ reduced = false, rnd, mode = null } = {}) {
 
   const r1 = (v) => Math.round(v * 10) / 10;
   const self = {
+    // a full lantern's call (engine lights.js): as the three strikes'
+    summon() { st.called = true; return 2.5; },
     COL, update, prepare, uniforms, modify, release, wind, camera, trace, figure, strike, sound,
     // (the time of day's blend waits while it eases out: no day shading ever shows on it)
     holdTime: () => st.phase !== 'none' && st.gone && st.pres > 0.001,

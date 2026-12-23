@@ -72,7 +72,7 @@ export const surface = iceOrWater;
 // the frame's height: at a quarter it had been a third, a flat black cut-out); past that it swings to the nearest
 // dry bearing. Its end stays on the stretch of dry ground it is on (dryHold), and the player's orbit turned toward
 // the sea stops at the limit itself and slides along it (drySlide)
-export const follow = { boom: 21, wide: 24, close: 16, elev: 0.14, elevMax: 0.55, frameDown: 11 * Math.PI / 180, dryMin: 0.88, dryHold: true, drySlide: true };
+export const follow = { boom: 21, wide: 24, close: 16, elev: 0.14, elevMax: 0.55, frameDown: 11 * Math.PI / 180, dryMin: 0.88, dryHold: true, drySlide: true, ride: [10.5, 15], rideElev: 0.15 };
 // (fig2) open water: the follow camera's boom keeps its end over the ice (engine follow.js dry*), so it never
 // looks back at a floe's bank from the sea (the ground is shaded for the ice side only)
 export const water = wet;
@@ -117,6 +117,11 @@ export const hintFirst = { desk: 'Click to look around. W A S D to walk, Shift t
 // be walked up (a ridge's steepest plates, a broken face of the hummock); the feet sink 2 cm into snow,
 // never into a slip face (walker.js reads sinkSlip from 22 to 31 degrees)
 export const walker = { slideLoDeg: 34, slideHiDeg: 44, noClimbDeg: 38, sinkSlip: 0 };
+// The ride on ice (engine ride.js): skating. It hardly slows, it is pushed off harder and goes faster on the flat than
+// sand lets it, its turns are wider, and it leaps a lead when there is ice in reach on the far side
+// The lights (engine lights.js): the violet of what moves under the ice; a full lantern brings the wall over
+export const lights = { calls: 'transit', core: [0.86, 0.84, 1.0], glow: [0.42, 0.3, 1.0], bright: 0.95, size: 1.6, wind: 0.3, reach: 4.6, reachUp: 4.5, gap: 9, weave: 0.6, full: 30 };
+export const ride = { roll: 0.004, drag: 0.0012, push: 6.5, cruise: 17, wind: 0.8, grip: 12, turnTau: 0.17, scrub: 0.035, coast: 5, vMax: 21, pop: 0.5, vyMax: 4.6 };
 
 const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 // (walk 2) one camera for every time: the Dust Sea's first-person field of view (48 degrees, 66 on a
@@ -166,8 +171,8 @@ export async function graphics() {
     createScene: G.createScene,
     // (trace1) the walker's trace on the snow (trace.js; the ground draws it only in a walk started in third person)
     trace: await import('./trace.js'),
-    // (no snow puffs yet: an inert stand-in for the engine's calls)
-    pour: null, puffs: { createPuffs: () => ({ live: 0, sprite: { visible: false }, clear() {}, land() {}, foot() {}, update() {} }) }, air: null,
+    // (the ride's snow: spray.js; walking throws none)
+    pour: null, puffs: { createPuffs: G.createPuffs }, air: null,
     events: [transit.def],
   };
 }

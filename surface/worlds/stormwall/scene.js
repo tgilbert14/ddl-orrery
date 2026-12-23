@@ -18,6 +18,7 @@
 //    through a window in the middle, the ground's set swapped at its middle (no cross-fade of the canvas).
 // No shadow map: the look's ridge shadows are closed forms. The engine's map is fed a tiny stand-in.
 
+import { createPuffsFor } from './spray.js';
 import { createTslMaterials } from './tsl-material.js';
 import { lookUniforms, GRID, RIDGE_MESH, LOOKS, POSES, DEG, WALK_SKY, FIGURE, UNIFORM_TYPES, GLINTS } from './params.js';
 import * as LT from './light.js';
@@ -658,5 +659,5 @@ export async function makeGraphics(opts = {}) {
     };
   }
 
-  return { createMaterials, createScene };
+  return { createMaterials, createScene, createPuffs: createPuffsFor(figLight.finish) };
 }

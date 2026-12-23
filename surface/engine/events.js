@@ -245,6 +245,15 @@ export function createDirector({ defs, seed = null, url = null, testMode = false
   }
 
   // ---------------------------------------------------------------- scripts and the readout
+  // a full lantern (lights.js) calls one: true once it is coming; false while another is on, in the quiet after one, or cooling
+  function summon(name) {
+    const e = byName(name);
+    if (!e || e.mode === 'off' || live() || clock < quiet.until || e.C.clock < e.C.cooldown) return false;
+    const d = e.ev.summon ? e.ev.summon() : 0;
+    e.C.next = e.C.clock + (d || 0); e.C.cooldown = e.C.clock + ((e.def.call && e.def.call.cooldown) || 0);
+    return true;
+  }
+  const busy = () => !!live();
   function start(name, o = {}) { const e = byName(name); if (!e) return false; begin(e, o); return true; }
   function skipTo(name, phase) {
     const e = byName(name); if (!e) return;
@@ -288,7 +297,7 @@ export function createDirector({ defs, seed = null, url = null, testMode = false
 
   return {
     update, wind, walk, camera, trace, sound, figure, light, strike, holdTime, timeKey,
-    list: () => list.map((e) => e.def.name), start, skipTo, hold, state, raw,
+    list: () => list.map((e) => e.def.name), start, summon, busy, skipTo, hold, state, raw,
     has: (n) => !!byName(n), event: (n) => byName(n)?.ev || null, defs: () => list.map((e) => e.def),
     get live() { const e = live(); return e ? e.def.name : null; },
     readout,

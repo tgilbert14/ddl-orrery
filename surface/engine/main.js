@@ -23,6 +23,7 @@
 
 import { setWorld, DEG } from './world.js';
 import { createWalker, raycastGround, WALK } from './walker.js';
+import { RIDE } from './ride.js';
 import { createInput } from './input.js';
 import { createDirector, createEventGraphics, eventDefs } from './events.js';
 
@@ -66,6 +67,8 @@ export async function start(world) {
   const STARTS = world.starts();
   // (a world may set its own walker limits, world.walker: laid over walker.js WALK once, before the walker is made)
   if (world.walker) Object.assign(WALK, world.walker);
+  // (and its own ride, world.ride, over ride.js RIDE)
+  if (world.ride) Object.assign(RIDE, world.ride);
   const startPose = START_VIEW === 'third' ? STARTS.third : STARTS.first;
   const walker = createWalker({ ...startPose, reducedMotion: reduced });
   const ws = walker.state;
@@ -109,6 +112,17 @@ export async function start(world) {
   if (START_VIEW === 'first' && !FIGURE && !FIGURELESS) hintEl.querySelector('.desk-only').textContent = world.hintFirst?.desk || 'Click to look around. W A S D to walk, Shift to run. Click the sand to walk there.';
   if (START_VIEW === 'first' && !FIGURE && !FIGURELESS) hintEl.querySelector('.touch-only').textContent = world.hintFirst?.touch || 'Left thumb walks, right thumb looks. Tap the sand to walk there.';
   for (const b of document.querySelectorAll('[data-time]')) b.addEventListener('click', () => { onGesture(); userTime(b.dataset.time); });
+  // the ride's button (touch): held; a keyboard press holds it too
+  const rideEl = document.querySelector('#ride button');
+  if (rideEl) {
+    const set = (on) => { rideEl.classList.toggle('on', on); input.ride(on); if (on) onGesture(); };
+    rideEl.addEventListener('pointerdown', (e) => { e.preventDefault(); rideEl.setPointerCapture?.(e.pointerId); set(true); });
+    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) rideEl.addEventListener(n, () => set(false));
+    rideEl.addEventListener('keydown', (e) => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); set(true); } });
+    rideEl.addEventListener('keyup', () => set(false));
+    rideEl.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
   function markTimeButtons(name) { for (const b of document.querySelectorAll('[data-time]')) b.setAttribute('aria-pressed', String(b.dataset.time === name)); }
   markTimeButtons(startName);
 
@@ -234,6 +248,8 @@ export async function start(world) {
       g.follow = followMod.createFollow({ reduced });
       g.follow.setYaw(figYaw);
       g.pil.setVisible(viewMode === 'third');
+      // the lights to follow (lights.js): off for scripts unless ?lights=1, off with ?lights=0
+      if (world.lights && q.get('lights') !== '0' && (!testMode || q.get('lights') === '1')) g.lights = (await import('./lights.js')).createLights({ scene, reduced, opts: world.lights, seed: SEED ?? 1 + Math.floor(Math.random() * 1e6) });
     }
     EG.makeParticles({ U: mats.uniforms, scene, fns: mats.fns });
     if (figMod) {
@@ -265,6 +281,12 @@ export async function start(world) {
       cam.position.set(c[0], c[1], c[2]);
       const h = lookOv ? lookOv.headingDeg * DEG : F.viewYaw, p = lookOv ? lookOv.pitchDeg * DEG : F.viewPitch;
       cam.lookAt(c[0] + Math.cos(h) * Math.cos(p), c[1] + Math.sin(p), c[2] + Math.sin(h) * Math.cos(p));
+      // the ride: the view leans with a carve and opens with speed (neither under reduced motion)
+      if (F.roll) cam.rotateZ(-F.roll);
+      const open = reduced ? 0 : F.ride * Math.min(1, ws.rideSpeed / 18) ** 1.5, fv = (cam.aspect < 1 ? CAM.vfovPortrait : CAM.vfov) + 13 * open;
+      fovOpen += (fv - (cam.aspect < 1 ? CAM.vfovPortrait : CAM.vfov) - fovOpen) * 0.06; if (fovOpen < 0.01) fovOpen = 0;
+      const fn = (cam.aspect < 1 ? CAM.vfovPortrait : CAM.vfov) + fovOpen;
+      if (Math.abs(cam.fov - fn) > 1e-4) { cam.fov = fn; cam.updateProjectionMatrix(); }
       G.sky.position.set(c[0], c[1], c[2]);
       G.uCam.value.set(c[0] + meshOff[0], c[2] + meshOff[1]);
       return;
@@ -280,6 +302,8 @@ export async function start(world) {
     G.uCam.value.set(mx, mz);
     if (polar) { G.ground.position.set(mx, 0, mz); G.mats.set('uGridOrigin', [mx, mz]); }
   }
+  let callT = 0;          // seconds the lights stay out while a called event is on its way
+  let fovOpen = 0;        // the ride's wider view (degrees)
   let meshOff = [0, 0];   // evidence only: move the ground mesh without moving the view
 
   // ---------------------------------------------------------------- figure look test (figure= only)
@@ -502,25 +526,27 @@ export async function start(world) {
     const wish = [cfx * (intent.fwd || 0) + crx * (intent.strafe || 0), cfz * (intent.fwd || 0) + crz * (intent.strafe || 0)];
     // the figure turns toward where it wants to go: limited rate, eased in and out (no snapping)
     let want = null;
+    const riding = ws.riding === 1;
+    if (riding) want = ws.rideYaw; else
     if (Math.hypot(wish[0], wish[1]) > 0.05) want = Math.atan2(wish[1], wish[0]);
     else if (ws.target && Math.hypot(ws.target.x - ws.x, ws.target.z - ws.z) > 0.35) want = Math.atan2(ws.target.z - ws.z, ws.target.x - ws.x);
     else if (intent.target) want = Math.atan2(intent.target.z - ws.z, intent.target.x - ws.x);
     const spd = Math.hypot(ws.vx, ws.vz);
-    const maxRate = spd < 0.5 ? 4.2 : 3.0 + 1.2 * ws.running;
+    const maxRate = riding ? 5 : spd < 0.5 ? 4.2 : 3.0 + 1.2 * ws.running;
     const targetVel = want === null ? 0 : Math.max(-maxRate, Math.min(maxRate, Math.atan2(Math.sin(want - figYaw), Math.cos(want - figYaw)) * 5));
     figAngVel += (targetVel - figAngVel) * (1 - Math.exp(-dt / 0.12));
     figYaw = Math.atan2(Math.sin(figYaw + figAngVel * dt), Math.cos(figYaw + figAngVel * dt));
     ws.yaw = figYaw;
     // climbing, the steps are shorter (third person only: the walker's default stride is unchanged)
     // the crest leap is third person only (intent.leap)
-    const events = walker.update(dt, { wish, run: intent.run, target: intent.target, cancelTarget: intent.cancelTarget, face: true, reducedMotion: reduced, climbStride: 2.2, leap: true, ...eventWalk() });
+    const events = walker.update(dt, { wish, run: intent.run, target: intent.target, cancelTarget: intent.cancelTarget, face: true, reducedMotion: reduced, climbStride: 2.2, leap: true, glide: intent.glide, glideGo: intent.glideGo, ...eventWalk() });
     ws.yaw = figYaw;
     const wind = windNow();
     for (const e of events) if (e.type === 'land') G.pil.land(e);
     const stamps = G.pil.update(dt, ws, { heading: figYaw, angVel: figAngVel, wind, t: animTime, wish: [ws.wishX, ws.wishZ], act: director ? director.figure() : null });
     for (const st of stamps) G.trace.stamp(st);
     for (const e of events) {
-      if (e.type === 'leap') { e.noPrint = true; continue; }
+      if (e.type === 'leap' || e.type === 'skip') { e.noPrint = true; if (e.type === 'skip') G.puffs.land({ ...e, vy: -3, dirX: Math.cos(ws.rideYaw), dirZ: Math.sin(ws.rideYaw) }, wind); continue; }
       if (e.type !== 'land') continue;
       e.noPrint = true;
       const k = Math.min(1, Math.max(0, (Math.abs(e.vy) - 1) / 4));
@@ -539,10 +565,11 @@ export async function start(world) {
       if (sm) G.trace.stamp(sm);
       if (!reduced && !(e.slide > 0.5)) G.puffs.foot(e, wind, [e.dirX, e.dirZ]);
     }
-    const tv = Math.hypot(ws.vx, ws.vz) > 0.3 ? Math.atan2(ws.vz, ws.vx) : null;
+    const rideNow = ws.riding === 1;
+    const tv = rideNow ? ws.rideYaw : Math.hypot(ws.vx, ws.vz) > 0.3 ? Math.atan2(ws.vz, ws.vx) : null;
     const sd = timeNow.uSun1Dir, sh = Math.hypot(sd[0], sd[2]) || 1;
-    F.update(dt, { x: ws.x, z: ws.z, ground: ws.ground, speed: Math.hypot(ws.vx + ws.sx, ws.vz + ws.sz), sliding: ws.sliding, running: ws.running, travelYaw: tv,
-      slide: [ws.sx, ws.sz], sun: [sd[0] / sh, sd[2] / sh], wind: WIND, airborne: ws.airborne, airHeight: ws.airHeight,
+    F.update(dt, { x: ws.x, z: ws.z, ground: ws.ground, speed: Math.hypot(ws.vx + ws.sx, ws.vz + ws.sz), sliding: rideNow ? 0 : ws.sliding, running: ws.running, travelYaw: tv,
+      slide: rideNow ? [0, 0] : [ws.sx, ws.sz], riding: rideNow, vel: [ws.sx, ws.sz], carve: ws.carve, sun: [sd[0] / sh, sd[2] / sh], wind: WIND, airborne: ws.airborne, airHeight: ws.airHeight,
       ...(director ? director.camera() : {}) }, look);
     // the slide scar: no prints while sliding, a broad shallow groove with raised edges instead,
     // scaled with the slide speed (first person keeps the walker's own trough)
@@ -651,6 +678,15 @@ export async function start(world) {
       const c1 = timeNow.uSun1Col, c2 = timeNow.uSun2Col, b1 = c1[0] + c1[1] + c1[2], b2 = c2[0] + c2[1] + c2[2];
       G.puffs.update(dt, ws, windNow(), G.camera, reduced, b1 >= b2 ? timeNow.uSun1Dir : timeNow.uSun2Dir);
     }
+    if (G.lights) {
+      const lp = G.pil.state.lamp, L = G.lights;
+      const r = L.update(dt, ws, third ? Math.atan2(G.follow.forward[1], G.follow.forward[0]) : ws.yaw, third ? lp : { x: ws.x, y: ws.eyeY - 0.4, z: ws.z }, G.camera, window.innerHeight, !!director && (director.busy() || callT > 0));
+      if (r.took) { try { sound?.gather?.(L.count / L.need); } catch { /* no sound */ } API.events.light = (API.events.light || 0) + r.took; }
+      // full: it calls the giant as soon as one can come, and is spent as it answers
+      if (callT > 0) callT -= dt;
+      else if (L.full && director && L.calls && director.summon(L.calls)) { L.spend(); callT = 6; }
+      G.pil.state.fill = L.glow;
+    }
     updateTime(dt);
     applyEventLight(dt);
     const fogBase = ws.ground;
@@ -660,7 +696,7 @@ export async function start(world) {
     // figure look test: the prints do not heal, so the 20 m approach reads as if just walked
     pourKick *= Math.exp(-dt / 0.3);
     if (pourKick < 0.03) pourKick = 0;
-    if (G.pour) G.pour.update(dt, { x: ws.x, z: ws.z, sx: ws.sx, sz: ws.sz, amount: third ? Math.max(ws.sliding, pourKick) : 0, speed: Math.hypot(ws.vx + ws.sx, ws.vz + ws.sz) });
+    if (G.pour) G.pour.update(dt, { x: ws.x, z: ws.z, sx: ws.sx, sz: ws.sz, amount: third ? Math.max(ws.riding ? (ws.slopeDeg > 24 && !ws.airborne ? 0.8 : 0) : ws.sliding, pourKick) : 0, speed: Math.hypot(ws.vx + ws.sx, ws.vz + ws.sz) });
     const tc = traceCentre();
     G.traceMod.TRACE.healMul = director ? director.trace().healMul : 1;
     // (a world's trace may age by the time on screen, or under reduced motion by the distance walked, and lay its own
@@ -676,7 +712,7 @@ export async function start(world) {
       // (sound1) and where the walker is, the time of day (and while it changes, where to and how far the blend is) and
       // the view: a world's sound may read the ground and the time (Stormwall's does; the Dust Sea's ignores them)
       const tfS = timeFade && timeFade.phase === 'fading' ? Math.min(1, timeFade.t / TIME_FADE) : 0;
-      const si = { windSpeed: wnd.windSpeed, windDirRel: wnd.windDirRel, exposure: ws.exposure, walkerSpeed: ws.speed, sliding: ws.sliding, listenerYaw: Math.atan2(-ce[10], -ce[8]),
+      const si = { windSpeed: wnd.windSpeed, windDirRel: wnd.windDirRel, exposure: ws.exposure, walkerSpeed: ws.speed, sliding: ws.riding ? (ws.airborne ? 0 : Math.min(1, 0.25 + ws.rideSpeed / 16 + 0.3 * Math.abs(ws.carve))) : ws.sliding, listenerYaw: Math.atan2(-ce[10], -ce[8]),
         x: ws.x, z: ws.z, timeName: timeNow.name, timeTo: timeFade ? timeFade.to.name : null, timeF: tfS * tfS * (3 - 2 * tfS), view: viewMode,
         // (a world whose times change continuously gives the light's own weights of its times)
         ...(world.times.weights ? { timeW: world.times.weights() } : {}),
@@ -876,9 +912,10 @@ export async function start(world) {
   API.setPose = (p) => {
     walker.setPose(p);
     figYaw = ws.yaw; figAngVel = 0; traceC = null; pourKick = 0;
-    if (G && G.pil) { G.pil.reset(); G.puffs.clear(); G.follow.setYaw(p.camYawDeg !== undefined ? p.camYawDeg * DEG : ws.yaw); G.follow.state.init = false; G.follow.state.still = 0; G.follow.resetSlide(); primeThird(); }
+    if (G && G.pil) { G.pil.reset(); G.puffs.clear(); G.follow.setYaw(p.camYawDeg !== undefined ? p.camYawDeg * DEG : ws.yaw); G.follow.state.init = false; G.follow.state.still = 0; G.follow.resetSlide(); G.lights?.clear(); primeThird(); }
     if (G) { placeCamera(); G.shadows.cancelJobs(); G.shadows.reset([ws.x, ws.z], timeNow.shadow); if (p.clearTrace !== false) { G.trace.clear(); G.pour?.clear(); } const tc = traceCentre(); G.trace.update(0, tc[0], tc[1], false); }
   };
+  API.lights = { list: () => (G && G.lights ? G.lights.list() : []), get count() { return G && G.lights ? G.lights.count : 0; }, add: (n) => G.lights?.add(n) };
   API.setTime = (name, instant = true) => setTime(name, instant);
   // step n frames at a fixed dt with the loop paused; each frame is timed from its start until the
   // GPU has finished it (so the figure is the frame's cost, not a vsync interval)

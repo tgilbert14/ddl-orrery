@@ -809,6 +809,26 @@ export function createSound(opts = {}) {
     } catch (err) { /* silent */ }
   }
 
+  // the lantern takes a light (engine lights.js; k 0..1, how full it is): a short breath drawn in, sand-dry, over a low
+  // soft swell that deepens as it fills. No bell, no tune
+  function gather(k = 0) {
+    if (!ctx || !g || dead || disposed) return;
+    if (!external && (ctx.state !== 'running' || hidden)) return;
+    try {
+      const t0 = now(), r = rndStep(), q = clamp(k);
+      const src = ctx.createBufferSource(); src.buffer = g.brown.buf; src.loop = true; src.loopEnd = g.brown.loopEnd;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.1;
+      bp.frequency.setValueAtTime(320 + 90 * r, t0); bp.frequency.exponentialRampToValueAtTime(1150 + 350 * r, t0 + 0.26);
+      const v = ctx.createGain(); v.gain.setValueAtTime(0.0001, t0); v.gain.exponentialRampToValueAtTime(0.5, t0 + 0.24); v.gain.setTargetAtTime(0.0001, t0 + 0.25, 0.05);
+      src.connect(bp); bp.connect(v); v.connect(g.stepBus); src.start(t0, r * 4); src.stop(t0 + 0.7);
+      const o = ctx.createOscillator(), og = ctx.createGain(); o.type = 'sine';
+      o.frequency.setValueAtTime(74 - 22 * q + 5 * r, t0); o.frequency.linearRampToValueAtTime(62 - 22 * q, t0 + 0.9);
+      og.gain.setValueAtTime(0.0001, t0); og.gain.exponentialRampToValueAtTime(0.12 + 0.12 * q, t0 + 0.2); og.gain.setTargetAtTime(0.0001, t0 + 0.24, 0.2);
+      o.connect(og); og.connect(g.stepBus); o.start(t0); o.stop(t0 + 1.6);
+      o.onended = () => { try { v.disconnect(); og.disconnect(); } catch (e) { /* gone */ } };
+    } catch (err) { /* silent */ }
+  }
+
   function step(strength) {
     if (!ctx || !g || dead || disposed) return;
     if (!external && (ctx.state !== 'running' || hidden)) return;
@@ -896,5 +916,5 @@ export function createSound(opts = {}) {
     dead = true;
   }
 
-  return { start, update, step, land, strike, setMuted, dispose };
+  return { start, update, step, land, strike, gather, setMuted, dispose };
 }
